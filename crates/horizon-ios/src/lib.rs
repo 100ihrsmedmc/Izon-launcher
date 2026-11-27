@@ -1,0 +1,206 @@
+//! The iOS app's Rust side, a static library the Swift app links (`ios/`).
+//!
+//! Swift's `main` calls [`hz_run`], which never returns: winit starts `UIApplicationMain` and
+//! the loop calls back `hz_swift_show_launcher` (Swift shows its SwiftUI launcher window). Play
+//! calls [`hz_play`] with the game's command line; the game starts inside the same loop
+//! (`horizon_client::ios`). The touch controls send control lines with [`hz_input`].
+//!
+//! C declarations: `ios/Horizon/Bridge/HorizonCore.h`.
+
+use std::ffi::{CStr, CString, c_char};
+use std::sync::Mutex;
+
+unsafe extern "C" {
+    /// iOS 13+: how much more this process may allocate before iOS ends it (jetsam).
+    fn os_proc_available_memory() -> usize;
+    fn hz_swift_show_launcher();
+    fn hz_swift_game_started();
+    fn hz_swift_game_failed();
+}
+
+fn show_launcher() {
+    // Safety: a Swift `@_cdecl` function with no arguments, called on the main thread.
+    unsafe { hz_swift_show_launcher() }
+}
+fn game_started() {
+    // Safety: as above.
+    unsafe { hz_swift_game_started() }
+}
+fn game_failed() {
+    // Safety: as above.
+    unsafe { hz_swift_game_failed() }
+}
+
+/// Reads a C string from Swift; `None` for null or text that isn't UTF-8.
+///
+/// # Safety
+/// `ptr` is null or a NUL-terminated string valid for the call.
+unsafe fn text(ptr: *const c_char) -> Option<String> {
+    if ptr.is_null() {
+        return None;
+    }
+    // Safety: the caller's contract.
+    unsafe { CStr::from_ptr(ptr) }
+        .to_str()
+        .ok()
+        .map(str::to_owned)
+}
+
+/// Runs the app. Call once, from `main`, on the main thread; returns only if the loop could not start.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_run() -> i32 {
+    install_panic_note();
+    let hooks = horizon_client::ios::Hooks {
+        show_launcher,
+        game_started,
+        game_failed,
+    };
+    match horizon_client::ios::run(hooks) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("Horizon: the event loop did not start: {e}");
+            1
+        }
+    }
+}
+
+/// Play: `args_json` is a JSON array of the game's arguments, e.g.
+/// `["--game-dir", "/…/Documents/game", "--resources", "/…/Documents/resources/26.3",
+/// "--home", "/…/Library/Horizon", "--session-file", "/…/tmp/session.json"]`.
+/// The working directory becomes `--game-dir`'s, where the game keeps its files.
+///
+/// # Safety
+/// `args_json` is null or a NUL-terminated string valid for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hz_play(args_json: *const c_char) -> bool {
+    // Safety: the caller's contract.
+    let Some(json) = (unsafe { text(args_json) }) else {
+        return false;
+    };
+    let Ok(args) = serde_json::from_str::<Vec<String>>(&json) else {
+        return false;
+    };
+    // The start's steps, written as each ends: the last one in the file is where a start that
+    // vanished got to (Documents/logs/startup-trace.json).
+    if let Some(home) = args.iter().skip_while(|a| *a != "--home").nth(1) {
+        let _ = std::fs::create_dir_all(home);
+        // Safety: before the game starts its threads; only this thread runs Rust yet.
+        unsafe { std::env::set_var("HORIZON_STARTUP_TRACE", std::path::Path::new(home).join("startup-trace.json")) };
+    }
+    if let Some(dir) = args
+        .iter()
+        .skip_while(|a| *a != "--game-dir")
+        .nth(1)
+    {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::env::set_current_dir(dir);
+    }
+    watch_memory();
+    horizon_client::ios::request_play(args);
+    true
+}
+
+/// Logs the memory iOS still allows this process every second and each time it falls by 32 MiB,
+/// flushing the log each time: iOS ends a process over its limit without a word, and
+/// these lines show whether that is what happened (a fast fall just before the log ends).
+fn watch_memory() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("memory-watch".into())
+            .spawn(|| {
+                let mib = |b: usize| b / (1024 * 1024);
+                let mut logged = usize::MAX;
+                let mut at = std::time::Instant::now();
+                loop {
+                    // Safety: no arguments; reads the process's own memory limit.
+                    let left = unsafe { os_proc_available_memory() };
+                    // Also every second: the first lines may come before the log opens.
+                    if logged == usize::MAX
+                        || left + 32 * 1024 * 1024 < logged
+                        || left > logged + 256 * 1024 * 1024
+                        || at.elapsed().as_secs() >= 1
+                    {
+                        at = std::time::Instant::now();
+                        log::info!("Horizon iOS: {} MiB left before the memory limit", mib(left));
+                        horizon_client::logging::flush();
+                        logged = left;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+    });
+}
+
+/// A touch control's control line (`key space down`, `mouse left click`, `turn 2.5 -1`), run at
+/// the next frame. Any thread.
+///
+/// # Safety
+/// `line` is null or a NUL-terminated string valid for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hz_input(line: *const c_char) {
+    // Safety: the caller's contract.
+    if let Some(line) = unsafe { text(line) } {
+        horizon_client::ios::push_input(line);
+    }
+}
+
+/// Whether the player is in the world with no screen open: the touch controls show only then,
+/// and elsewhere a finger is the pointer.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_playing() -> bool {
+    horizon_client::ios::playing()
+}
+
+static LAST_ERROR: Mutex<Option<CString>> = Mutex::new(None);
+
+/// Why the last Play stopped before the game opened, or null. The text stays valid until the
+/// next call.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_last_error() -> *const c_char {
+    let mut kept = LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner());
+    *kept = horizon_client::ios::take_error()
+        .map(|e| CString::new(e.replace('\0', " ")).unwrap_or_default());
+    kept.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
+}
+
+/// The virtual mouse: the cursor at (x, y), in pixels from the game view's top left.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_pointer_move(x: f64, y: f64) {
+    horizon_client::ios::pointer_move(x, y);
+}
+
+/// The virtual mouse's button: 0 left, 1 right, 2 middle.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_pointer_button(button: u8, pressed: bool) {
+    horizon_client::ios::pointer_button(button, pressed);
+}
+
+/// The virtual mouse's wheel, in lines (up is positive).
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_pointer_wheel(lines: f32) {
+    horizon_client::ios::pointer_wheel(lines);
+}
+
+/// Before anything else hooks panics: write the message, the thread and a backtrace to
+/// Documents/logs/panic.txt and the log, flushed, then go on to the next hook (the game's crash
+/// report and the default message). A panic on iOS often ends the process before buffered
+/// lines reach the log.
+fn install_panic_note() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
+        let text = format!(
+            "panic on thread {thread}: {info}\n\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
+        if let Some(home) = std::env::var_os("HOME") {
+            let dir = std::path::Path::new(&home).join("Documents/logs");
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join("panic.txt"), &text);
+        }
+        log::error!("Horizon iOS: {text}");
+        horizon_client::logging::flush();
+        previous(info);
+    }));
+}
