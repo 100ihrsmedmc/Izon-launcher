@@ -75,7 +75,7 @@ struct LauncherView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             HorizonMark(size: 16)
-            Text("Horizon").font(HZ.sans(14, .medium)).foregroundStyle(HZ.ink)
+            Text("IZON").font(HZ.sans(14, .medium)).foregroundStyle(HZ.ink)
             Spacer(minLength: 12)
             HStack(spacing: 2) {
                 ForEach(Page.allCases, id: \.self) { p in
@@ -153,10 +153,10 @@ struct PlayPage: View {
             Eyebrow(text: "Minecraft 26.3",
                     status: model.resourcesReady ? "Готово" : "Нужны файлы",
                     statusColor: model.resourcesReady ? HZ.ready : HZ.warn)
-            Text("Horizon")
+            Text("IZON")
                 .font(HZ.sans(44, .medium)).foregroundStyle(HZ.ink)
                 .padding(.top, 10)
-            Text("Minecraft: Java Edition 26.3, переписанный на Rust. Порт для iPhone: тот же мир, те же правила, без Java.")
+            Text("Minecraft: Java Edition 26.3, переписанный на Rust. Сборка IZON на основе Horizon iOS (MIT): тот же мир, те же правила, без Java.")
                 .font(HZ.sans(14)).foregroundStyle(HZ.muted).lineSpacing(3)
                 .frame(maxWidth: 520, alignment: .leading)
                 .padding(.top, 8)
@@ -717,6 +717,7 @@ struct SignInView: View {
                         .padding(.horizontal, 24).padding(.vertical, 10)
                         .background(HZ.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .textSelection(.enabled)
+                    Text(url.absoluteString).font(HZ.mono(12)).foregroundStyle(HZ.faint)
                     Text("Код уже скопирован.").font(HZ.sans(12)).foregroundStyle(HZ.faint)
                     Button(copied ? "Скопировано" : "Скопировать код") {
                         UIPasteboard.general.string = code

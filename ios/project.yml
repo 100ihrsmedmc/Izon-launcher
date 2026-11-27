@@ -49,7 +49,7 @@ targets:
     info:
       path: Horizon/Info.plist
       properties:
-        CFBundleDisplayName: Horizon
+        CFBundleDisplayName: IZON
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # The original launcher's typefaces (crates/horizon-theme/fonts, OFL).

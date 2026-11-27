@@ -142,13 +142,13 @@ jobs:
           cd ios
           rm -rf Payload && mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Horizon.app Payload/
-          zip -qry ../Horizon-unsigned.ipa Payload
-          ls -lh ../Horizon-unsigned.ipa
+          zip -qry ../IZON-unsigned.ipa Payload
+          ls -lh ../IZON-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Horizon-ios-unsigned-${{ github.run_number }}
-          path: Horizon-unsigned.ipa
+          name: IZON-ios-unsigned-${{ github.run_number }}
+          path: IZON-unsigned.ipa
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/ios-v') || inputs.release != ''
@@ -160,8 +160,8 @@ jobs:
           gh release view "$tag" >/dev/null 2>&1 \
             || gh release create "$tag" --target "$GITHUB_SHA" --title "Horizon iOS ${tag#ios-v}" \
               --notes-file ios/RELEASE_NOTES.md --latest
-          cp Horizon-unsigned.ipa "Horizon-${tag#ios-v}.ipa"
-          gh release upload "$tag" "Horizon-${tag#ios-v}.ipa" --clobber
+          cp IZON-unsigned.ipa "IZON-${tag#ios-v}.ipa"
+          gh release upload "$tag" "IZON-${tag#ios-v}.ipa" --clobber
           # AltStore / SideStore source, every ios-v release in it:
           # https://github.com/<repo>/releases/latest/download/altstore.json
           python3 ios/altstore_source.py "$GITHUB_REPOSITORY" > altstore.json

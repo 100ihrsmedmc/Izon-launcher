@@ -1,22 +1,23 @@
-<h1 align="center">Horizon для iOS</h1>
+<h1 align="center">IZON Launcher</h1>
 
 <p align="center">
-  <b>Minecraft: Java Edition 26.3, переписанный на Rust, теперь на iPhone.</b><br>
-  Неофициальный порт <a href="https://github.com/horizon-rust/horizon">Horizon</a> с нативным лаунчером и сенсорным управлением.
+  <b>Minecraft: Java Edition 26.3, переписанный на Rust, теперь на iPad и iPhone.</b><br>
+  Сборка IZON на основе <a href="https://github.com/neosay-dev/horizon-ios">Horizon iOS</a> (MIT):
+  тот же движок, лаунчер и сенсорное управление. Исходный код и лицензии Horizon сохранены.
 </p>
 
 <p align="center">
-  <a href="https://github.com/neosay-dev/horizon-ios/releases/latest"><b>Скачать</b></a> ·
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/releases/latest"><b>Скачать</b></a> ·
   <a href="#установка"><b>Установка</b></a> ·
   <a href="ios/README.md"><b>Как устроено</b></a> ·
-  <a href="https://github.com/neosay-dev/horizon-ios/issues"><b>Сообщить об ошибке</b></a> ·
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/issues"><b>Сообщить об ошибке</b></a> ·
   <a href="#english"><b>English</b></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/neosay-dev/horizon-ios/releases/latest"><img src="https://img.shields.io/github/v/release/neosay-dev/horizon-ios?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=7C5CFF" alt="Последний релиз"></a>
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/100ihrsmedmc/Izon-launcher?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=7C5CFF" alt="Последний релиз"></a>
   <img src="https://img.shields.io/badge/iOS-17%2B-black" alt="iOS 17+">
-  <a href="https://github.com/neosay-dev/horizon-ios/actions/workflows/ios.yml"><img src="https://github.com/neosay-dev/horizon-ios/actions/workflows/ios.yml/badge.svg?branch=ios-port" alt="Сборка iOS"></a>
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/actions/workflows/ios.yml"><img src="https://github.com/100ihrsmedmc/Izon-launcher/actions/workflows/ios.yml/badge.svg" alt="Сборка iOS"></a>
 </p>
 
 <p align="center">
@@ -39,7 +40,7 @@
 
 ## Установка
 
-1. Скачай `Horizon-<версия>.ipa` из [последнего релиза](https://github.com/neosay-dev/horizon-ios/releases/latest).
+1. Скачай `IZON-<версия>.ipa` из [последнего релиза](https://github.com/100ihrsmedmc/Izon-launcher/releases/latest).
 2. Поставь его через AltStore, SideStore, Sideloadly или TrollStore. Нужен iOS 17 или новее.
 3. Игре нужны файлы из **твоей** копии Minecraft: Java Edition 26.3 (их готовит `horizon-prepare` на ПК). Импортируй папку в лаунчере (раздел «Файлы») или скопируй её в `Documents/resources/26.3` через Finder.
 
@@ -47,7 +48,7 @@
 
 ## Сборка
 
-GitHub Actions: **Actions → iOS → Run workflow**. Получится `Horizon-unsigned.ipa` в артефактах. Если в поле **release** указать версию, CI сам выложит релиз с описанием из [`ios/RELEASE_NOTES.md`](ios/RELEASE_NOTES.md).
+GitHub Actions: **Actions → iOS → Run workflow**. Получится `IZON-unsigned.ipa` в артефактах. Если в поле **release** указать версию, CI сам выложит релиз с описанием из [`ios/RELEASE_NOTES.md`](ios/RELEASE_NOTES.md).
 
 На Mac:
 
@@ -68,6 +69,6 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 
 ## Благодарности и лицензия
 
-Игра — это [Horizon](https://github.com/horizon-rust/horizon) от его авторов, лицензия MIT ([LICENSE](LICENSE)). Порт на iOS сделал [neosay-dev](https://github.com/neosay-dev).
+Игра — это [Horizon](https://github.com/horizon-rust/horizon) от его авторов, лицензия MIT ([LICENSE](LICENSE)). Порт на iOS сделал [neosay-dev](https://github.com/neosay-dev). Сборка IZON — форк этого порта; изменения и ограничения описаны в [ios/README.md](ios/README.md).
 
 Проект не связан с Mojang и Microsoft. Minecraft — их товарный знак, играть нужно со своей копией Java Edition ([EULA](https://www.minecraft.net/en-us/eula)).

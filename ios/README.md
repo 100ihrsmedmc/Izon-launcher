@@ -1,7 +1,9 @@
-# Horizon for iOS
+# IZON Launcher (Horizon for iOS)
 
-An unofficial iOS port of Horizon: the Rust game as a static library (`crates/horizon-ios`), with a
-SwiftUI launcher in Liquid Glass (iOS 26; a material fallback from iOS 17) and touch controls.
+IZON is a fork of Horizon's unofficial iOS port, built and named IZON: the Rust game as a static
+library (`crates/horizon-ios`), with a SwiftUI launcher in Liquid Glass (iOS 26; a material fallback
+from iOS 17) and touch controls. Upstream code, its MIT licence and attribution are unchanged; only
+the app's display name and the launcher's title say IZON.
 
 ## How it fits together
 
@@ -52,7 +54,11 @@ workspace the app cannot link.
 These are the **inputs** of preparation, not the prepared resources: `horizon-prepare` runs
 vanilla's own exporters, which need a JDK, and iOS has no Java. Point
 `horizon-prepare --minecraft-dir` at `Documents/minecraft` on a computer, then import the `26.3`
-folder it writes as above.
+folder it writes as above. [PREPARATION.md](PREPARATION.md) records what those exporters are, why
+the app cannot run them yet, and what an on-device preparation would need.
+
+The download checks free space before it starts and says how much is missing; it keeps whole files,
+resumes `.part` files and re-fetches a body that does not match Mojang's SHA-1.
 
 ## Local account
 
@@ -75,10 +81,19 @@ A port may not use Horizon's client ID (docs/forking.md). Register your own:
 3. Put the client ID in the repository variable `HZ_MSA_CLIENT_ID` (Settings → Variables →
    Actions). The workflow passes it into `Info.plist`.
 
+[AZURE_APP.md](AZURE_APP.md) has the full registration (public client flows, no secret, no redirect
+URI, Mojang's App ID review) and shows how to test a registration with `curl` before building.
+
+## Mods
+
+Content mods, resource packs and shader packs install from Modrinth. The built-in registry
+(`horizon-rust/horizon-mods`) is private, so the six native mods it holds are not in this build:
+[MODS.md](MODS.md) lists them and what restoring them takes.
+
 ## Build
 
 GitHub Actions: **Actions → iOS → Run workflow**. It builds the Rust library, generates the Xcode
-project and makes `Horizon-unsigned.ipa` (an artifact). Sideload it with AltStore, SideStore,
+project and makes `IZON-unsigned.ipa` (an artifact). Sideload it with AltStore, SideStore,
 Sideloadly or TrollStore.
 
 On a Mac:
@@ -95,5 +110,11 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 - Quitting the game ends the app. iOS can't restart a winit loop, so there is no way back to the launcher.
 - The system clipboard: text copied in the game pastes only in the game.
 - Preparing the resources on the device: `horizon-prepare` runs Java exporters, and iOS has no Java,
-  so the downloaded files are prepared on a computer (Resources above).
-- Nothing here has been compiled yet. Expect a round of build fixes on the first CI run.
+  so the downloaded files are prepared on a computer (Resources above, and
+  [PREPARATION.md](PREPARATION.md) for what that would take).
+- The built-in native mods (FPS counter, Keystrokes, Zoom, Minimap, Recipes, Coordinates HUD) are
+  missing: their registry is private ([MODS.md](MODS.md)).
+- Microsoft sign-in needs this fork's own Azure app registration and Mojang's approval of it
+  ([AZURE_APP.md](AZURE_APP.md)); until then only local accounts work.
+- Nothing here has been run on a device: no live Microsoft sign-in, no full asset download, no
+  gameplay check. CI builds the app and runs the Swift tests.

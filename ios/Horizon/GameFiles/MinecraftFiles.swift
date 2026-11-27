@@ -60,6 +60,7 @@ enum MinecraftFiles {
         case wrongHash(URL)
         case incomplete(String)
         case failed(URL, String)
+        case notEnoughSpace(needed: Int64, free: Int64)
 
         var errorDescription: String? {
             switch self {
@@ -81,6 +82,8 @@ enum MinecraftFiles {
                 return String(localized: "Скачивание не закончено: \(name)")
             case .failed(let url, let why):
                 return String(localized: "Не скачалось: \(url.lastPathComponent) — \(why)")
+            case .notEnoughSpace(let needed, let free):
+                return String(localized: "Не хватает места: нужно \(MinecraftFiles.gigabytes(needed)), свободно \(MinecraftFiles.gigabytes(free)). Освободи место и повтори.")
             }
         }
     }
@@ -147,7 +150,11 @@ enum MinecraftFiles {
         // The asset index first: it names the objects that make up the rest of the download.
         try await fetch([planned.index], transport: transport, jobs: 1, progress: nil)
         let objects = try self.objects(index: try readJSON(planned.index.path), dir: dir)
-        try await fetch(planned.files + objects, transport: transport, jobs: jobs, progress: progress)
+        let pending = planned.files + objects
+        if let problem = spaceProblem(needed: neededBytes(for: pending), free: freeSpace(at: dir)) {
+            throw problem
+        }
+        try await fetch(pending, transport: transport, jobs: jobs, progress: progress)
     }
 
     /// The version file at `path`, from piston-meta by its SHA-1 unless a pinned copy is there.
@@ -344,6 +351,32 @@ enum MinecraftFiles {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = attributes[.size] as? NSNumber else { return nil }
         return size.int64Value
+    }
+
+    /// Bytes free where `dir` lives, or nil when the system does not say (a test's folder).
+    static func freeSpace(at dir: URL) -> Int64? {
+        guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: dir.path),
+              let free = attributes[.systemFreeSize] as? NSNumber else { return nil }
+        return free.int64Value
+    }
+
+    /// Why `needed` more bytes would not fit in `free`, or nil when they would (or when the
+    /// free space is unknown: the download then fails on the write, with its own message).
+    static func spaceProblem(needed: Int64, free: Int64?) -> DownloadError? {
+        guard let free, needed > free else { return nil }
+        return .notEnoughSpace(needed: needed, free: free)
+    }
+
+    /// The bytes still to write for `files`: a file that is there whole needs none.
+    static func neededBytes(for files: [File]) -> Int64 {
+        files.reduce(0) { sum, file in
+            guard let size = file.size else { return sum }
+            return sum + max(0, size - (sizeOf(file.path) ?? 0))
+        }
+    }
+
+    static func gigabytes(_ bytes: Int64) -> String {
+        String(format: "%.1f ГБ", Double(bytes) / 1_000_000_000)
     }
 
     private static func readJSON(_ url: URL) throws -> [String: Any] {

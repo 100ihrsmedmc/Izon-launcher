@@ -204,6 +204,41 @@ struct MinecraftFilesTests {
             check(false, "append: \(error)")
         }
 
+        // MARK: Room on the disk
+
+        check(MinecraftFiles.spaceProblem(needed: 100, free: 200) == nil, "a download that fits starts")
+        if case .notEnoughSpace(let needed, let free)? = MinecraftFiles.spaceProblem(needed: 300, free: 200) {
+            check(needed == 300 && free == 200, "a download that does not fit reports both numbers")
+        } else {
+            check(false, "a download that does not fit is refused")
+        }
+        check(MinecraftFiles.spaceProblem(needed: 300, free: nil) == nil,
+              "an unknown free space does not block the download")
+        check(MinecraftFiles.spaceProblem(needed: 0, free: 0) == nil, "nothing to write needs no room")
+
+        // A file already whole needs no bytes; a missing or partial one needs the rest.
+        let wholeFile = fixture.dir.appendingPathComponent("whole.bin")
+        let partialFile = fixture.dir.appendingPathComponent("partial.bin")
+        do {
+            try Data(count: 10).write(to: wholeFile)
+            try Data(count: 4).write(to: partialFile)
+            let files = [
+                MinecraftFiles.File(url: URL(string: "https://example.invalid/a")!, sha1: "",
+                                    size: 10, path: wholeFile),
+                MinecraftFiles.File(url: URL(string: "https://example.invalid/b")!, sha1: "",
+                                    size: 10, path: partialFile),
+                MinecraftFiles.File(url: URL(string: "https://example.invalid/c")!, sha1: "",
+                                    size: 10, path: fixture.dir.appendingPathComponent("missing.bin")),
+                MinecraftFiles.File(url: URL(string: "https://example.invalid/d")!, sha1: "",
+                                    size: nil, path: fixture.dir.appendingPathComponent("unknown.bin")),
+            ]
+            check(MinecraftFiles.neededBytes(for: files) == 16,
+                  "a whole file needs nothing, a partial one the rest, an unknown size is not counted")
+        } catch {
+            check(false, "needed bytes: \(error)")
+        }
+        check(MinecraftFiles.gigabytes(1_500_000_000) == "1.5 ГБ", "bytes are shown in gigabytes")
+
         if failures == 0 {
             print("Minecraft file tests passed")
         } else {
