@@ -1,74 +1,78 @@
 <h1 align="center">IZON Launcher</h1>
 
 <p align="center">
-  <b>Minecraft: Java Edition 26.3, переписанный на Rust, теперь на iPad и iPhone.</b><br>
-  Сборка IZON на основе <a href="https://github.com/neosay-dev/horizon-ios">Horizon iOS</a> (MIT):
-  тот же движок, лаунчер и сенсорное управление. Исходный код и лицензии Horizon сохранены.
+  <b>English</b> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.ar.md">العربية</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/100ihrsmedmc/Izon-launcher/releases/latest"><b>Скачать</b></a> ·
-  <a href="#установка"><b>Установка</b></a> ·
-  <a href="ios/README.md"><b>Как устроено</b></a> ·
-  <a href="https://github.com/100ihrsmedmc/Izon-launcher/issues"><b>Сообщить об ошибке</b></a> ·
-  <a href="#english"><b>English</b></a>
+  <b>Minecraft: Java Edition 26.3, rewritten in Rust, now on iPad and iPhone.</b><br>
+  IZON is a build of the <a href="https://github.com/neosay-dev/horizon-ios">Horizon iOS</a> port (MIT):
+  the same engine, launcher and touch controls. Horizon's source code and licences are preserved.
 </p>
 
 <p align="center">
-  <a href="https://github.com/100ihrsmedmc/Izon-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/100ihrsmedmc/Izon-launcher?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=7C5CFF" alt="Последний релиз"></a>
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/releases/latest"><b>Download</b></a> ·
+  <a href="#installation"><b>Install</b></a> ·
+  <a href="ios/README.md"><b>How it works</b></a> ·
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/issues"><b>Report a bug</b></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/100ihrsmedmc/Izon-launcher?label=release&color=7C5CFF" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/iOS-17%2B-black" alt="iOS 17+">
-  <a href="https://github.com/100ihrsmedmc/Izon-launcher/actions/workflows/ios.yml"><img src="https://github.com/100ihrsmedmc/Izon-launcher/actions/workflows/ios.yml/badge.svg" alt="Сборка iOS"></a>
+  <a href="https://github.com/100ihrsmedmc/Izon-launcher/actions/workflows/ios.yml"><img src="https://github.com/100ihrsmedmc/Izon-launcher/actions/workflows/ios.yml/badge.svg" alt="iOS build"></a>
 </p>
 
 <p align="center">
-  <img src="docs/media/ios/gameplay.jpg" alt="Мир на iPhone: саванна и пустыня, сенсорные кнопки управления" width="100%">
+  <img src="docs/media/ios/gameplay.jpg" alt="A world on iPhone: savanna and desert, with the on-screen touch controls" width="100%">
 </p>
 
-## Что умеет
+## What it does
 
-- **Настоящий Java Edition 26.3.** Выживание, творчество, генерация мира, мобы, редстоун и команды как в Java, без Java-машины. Миры с ПК открываются как есть.
-- **Нативный лаунчер на SwiftUI.** Liquid Glass на iOS 26, вход по нику (локально) или через Microsoft, импорт файлов игры, настройки.
-- **Сенсорное управление.** Крестовина или стик, кнопки прыжка, атаки, использования, бега и приседания. Раскладку можно менять в редакторе: двигать, менять размер и прозрачность, добавлять свои кнопки на любую клавишу.
-- **Виртуальная мышь** для меню, инвентаря и сундуков: курсор как на трекпаде, ЛКМ, ПКМ и колёсико.
-- **Шустро.** 60 fps на iPhone с A13 при дальности прорисовки 128 чанков.
-- **Бережно к миру.** При сворачивании игра встаёт на паузу и сохраняется. При нехватке памяти сама снижает дальность, чтобы iOS не закрыла игру.
-- **Мультиплеер.** Серверы и LAN-миры в локальной сети.
+- **The real Java Edition 26.3.** Survival, creative mode, world generation, mobs, redstone and commands behave as they do in Java, without a Java VM. Worlds made on a PC open as they are.
+- **A native SwiftUI launcher.** Liquid Glass on iOS 26, sign-in with a nickname (local) or with Microsoft, game-file import, settings.
+- **Touch controls.** A D-pad or a stick, plus jump, attack, use, sprint and sneak buttons. The layout is editable: move, resize and fade the buttons, and add your own for any key.
+- **A virtual mouse** for menus, the inventory and chests: a trackpad-like cursor with the left and right buttons and the wheel.
+- **Fast.** 60 fps on an iPhone with an A13 at a 128-chunk render distance.
+- **Careful with your world.** The game pauses and saves when the app goes to the background. On low memory it lowers the render distance itself, so iOS does not close the game.
+- **Multiplayer.** Servers and LAN worlds on the local network.
 
 <p align="center">
-  <img src="docs/media/ios/settings.jpg" alt="Настройки графики Horizon на iPhone с виртуальной мышью" width="100%">
+  <img src="docs/media/ios/settings.jpg" alt="Horizon graphics settings on iPhone, with the virtual mouse" width="100%">
 </p>
 
-## Установка
+## Installation
 
-1. Скачай `IZON-<версия>.ipa` из [последнего релиза](https://github.com/100ihrsmedmc/Izon-launcher/releases/latest).
-2. Поставь его через AltStore, SideStore, Sideloadly или TrollStore. Нужен iOS 17 или новее.
-3. Игре нужны файлы из **твоей** копии Minecraft: Java Edition 26.3 (их готовит `horizon-prepare` на ПК). Импортируй папку в лаунчере (раздел «Файлы») или скопируй её в `Documents/resources/26.3` через Finder.
+1. Download `IZON-<version>.ipa` from the [latest release](https://github.com/100ihrsmedmc/Izon-launcher/releases/latest).
+2. Install it with AltStore, SideStore, Sideloadly or TrollStore. iOS 17 or newer is required.
+3. The game needs the files from **your own** copy of Minecraft: Java Edition 26.3, which `horizon-prepare` builds on a PC. Import that folder in the launcher (the Files section), or copy it to `Documents/resources/26.3` with Finder.
 
-Подробнее о входе, управлении и сборке: [ios/README.md](ios/README.md).
+Sign-in, controls and building are described in detail in [ios/README.md](ios/README.md).
 
-## Сборка
+## Build from source
 
-GitHub Actions: **Actions → iOS → Run workflow**. Получится `IZON-unsigned.ipa` в артефактах. Если в поле **release** указать версию, CI сам выложит релиз с описанием из [`ios/RELEASE_NOTES.md`](ios/RELEASE_NOTES.md).
+GitHub Actions: **Actions → iOS → Run workflow**. The run produces `IZON-unsigned.ipa` as an artifact. If you type a version into the **release** field, CI publishes the release itself, with the notes from [`ios/RELEASE_NOTES.md`](ios/RELEASE_NOTES.md).
 
-На Mac:
+On a Mac:
 
 ```sh
 ios/build-rust.sh
 cd ios && xcodegen generate && open Horizon.xcodeproj
 ```
 
-## Пока не готово
+## Not ready yet
 
-- Геймпады на iOS.
-- Discord, друзья и другие онлайн-дополнения Horizon.
-- Выход из игры закрывает приложение: вернуться в лаунчер без перезапуска нельзя.
+- Gamepads on iOS.
+- Discord, friends and Horizon's other online extras.
+- Quitting the game closes the app: there is no way back to the launcher without restarting it.
+- Microsoft sign-in needs an Azure app registration of this fork's own, approved by Mojang ([ios/AZURE_APP.md](ios/AZURE_APP.md)). Until then only local profiles work.
+- The game files are prepared on a computer: iOS has no Java, and the exporters that build the resources are Java ([ios/PREPARATION.md](ios/PREPARATION.md)).
+- The built-in native mods (FPS counter, Keystrokes, Zoom, Minimap, Recipes, Coordinates HUD) are missing, because their registry is private ([ios/MODS.md](ios/MODS.md)).
 
-## English
+## Credits and licence
 
-**Horizon for iOS** is an unofficial iPhone port of [Horizon](https://github.com/horizon-rust/horizon), Minecraft: Java Edition 26.3 rewritten in Rust. It adds a native SwiftUI launcher, touch controls with a layout editor, and a virtual mouse for menus. Download the IPA from [Releases](https://github.com/neosay-dev/horizon-ios/releases/latest) and sideload it (iOS 17+). You need the game files prepared from your own copy of Java Edition. Details: [ios/README.md](ios/README.md).
+The game is Horizon by its authors, under the MIT licence ([LICENSE](LICENSE)). The iOS port was made by [neosay-dev](https://github.com/neosay-dev). IZON is a fork of that port; its changes and limitations are described in [ios/README.md](ios/README.md).
 
-## Благодарности и лицензия
-
-Игра — это [Horizon](https://github.com/horizon-rust/horizon) от его авторов, лицензия MIT ([LICENSE](LICENSE)). Порт на iOS сделал [neosay-dev](https://github.com/neosay-dev). Сборка IZON — форк этого порта; изменения и ограничения описаны в [ios/README.md](ios/README.md).
-
-Проект не связан с Mojang и Microsoft. Minecraft — их товарный знак, играть нужно со своей копией Java Edition ([EULA](https://www.minecraft.net/en-us/eula)).
+This project is not affiliated with Mojang or Microsoft. Minecraft is their trademark; play it with your own copy of Java Edition ([EULA](https://www.minecraft.net/en-us/eula)).
