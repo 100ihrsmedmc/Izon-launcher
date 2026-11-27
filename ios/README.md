@@ -96,6 +96,8 @@ GitHub Actions: **Actions → iOS → Run workflow**. It builds the Rust library
 project and makes `IZON-unsigned.ipa` (an artifact). Sideload it with AltStore, SideStore,
 Sideloadly or TrollStore.
 
+What CI covers and what to check on a device: [TESTING.md](TESTING.md).
+
 On a Mac:
 
 ```sh
