@@ -29,7 +29,7 @@ enum MicrosoftAuth {
         var expires: Date
     }
 
-    enum AuthError: LocalizedError {
+    enum AuthError: LocalizedError, Equatable {
         case notConfigured
         case declined
         case expired
@@ -38,6 +38,7 @@ enum MicrosoftAuth {
         case notApproved
         case doesNotOwn
         case noProfile
+        case network(String)
         case http(String)
 
         var errorDescription: String? {
@@ -51,6 +52,8 @@ enum MicrosoftAuth {
             case .notApproved: return String(localized: "Это приложение ещё не одобрено Mojang для входа (App ID review).")
             case .doesNotOwn: return String(localized: "На этом аккаунте не куплен Minecraft: Java Edition.")
             case .noProfile: return String(localized: "Создай профиль Minecraft на minecraft.net.")
+            case .network(let s):
+                return String(localized: "Нет связи с Microsoft: \(s). Проверь подключение и попробуй ещё раз.")
             case .http(let s): return s
             }
         }
@@ -63,71 +66,160 @@ enum MicrosoftAuth {
 
     private static let scope = "XboxLive.signin offline_access"
     private static let tokenURL = URL(string: "https://login.microsoftonline.com/consumers/oauth2/v2.0/token")!
+    private static let deviceCodeURL = URL(string: "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")!
+
+    /// Polls that may fail in a row (no network, 429, 5xx) before the sign-in gives up. One poll
+    /// failing does not end the sign-in: the user is still on Microsoft's page.
+    static let pollFailureLimit = 5
+    /// Tries a refresh gets while the network fails.
+    static let refreshAttempts = 3
+
+    // MARK: Endpoints
+
+    /// HTTP for the sign-in's requests: the app's URLSession, or a test's answers.
+    protocol Transport: Sendable {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    }
+
+    struct URLSessionTransport: Transport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw AuthError.http("No HTTP response") }
+            return (data, http)
+        }
+    }
+
+    /// What a sign-in talks to: the Azure app's client ID, the HTTP, and the clock (tests answer
+    /// at once instead of sleeping).
+    struct Endpoints {
+        var clientID: String?
+        var http: Transport
+        var sleep: @Sendable (UInt64) async throws -> Void
+
+        init(clientID: String? = MicrosoftAuth.clientID,
+             http: Transport = URLSessionTransport(),
+             sleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }) {
+            self.clientID = clientID
+            self.http = http
+            self.sleep = sleep
+        }
+
+        static var live: Endpoints { Endpoints() }
+    }
 
     // MARK: Microsoft
 
-    static func deviceCode() async throws -> DeviceCode {
-        guard let clientID else { throw AuthError.notConfigured }
-        let url = URL(string: "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")!
-        return try await form(url, ["client_id": clientID, "scope": scope])
+    static func deviceCode(_ endpoints: Endpoints = .live) async throws -> DeviceCode {
+        guard let clientID = endpoints.clientID else { throw AuthError.notConfigured }
+        let (data, response) = try await post(deviceCodeURL,
+                                              form: ["client_id": clientID, "scope": scope],
+                                              http: endpoints.http)
+        guard response.statusCode == 200 else { throw AuthError.http(reason(data, response)) }
+        do {
+            return try JSONDecoder().decode(DeviceCode.self, from: data)
+        } catch {
+            throw AuthError.http("Microsoft's device code response could not be read")
+        }
     }
 
-    static func poll(_ code: DeviceCode) async throws -> MicrosoftTokens {
-        guard let clientID else { throw AuthError.notConfigured }
+    /// Polls the token endpoint until the user finishes, declines, or the code expires. A poll
+    /// that fails on the network, or answers 429 or 5xx, is tried again: on iOS the app can sit
+    /// in the background behind the browser, and one lost request must not end the sign-in.
+    static func poll(_ code: DeviceCode, _ endpoints: Endpoints = .live) async throws -> MicrosoftTokens {
+        guard let clientID = endpoints.clientID else { throw AuthError.notConfigured }
         var interval = UInt64(max(code.interval, 1))
         let deadline = Date().addingTimeInterval(TimeInterval(code.expires_in))
+        var failures = 0
         while Date() < deadline {
-            try await Task.sleep(nanoseconds: interval * 1_000_000_000)
-            let (data, _) = try await post(tokenURL, form: [
-                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-                "client_id": clientID,
-                "device_code": code.device_code,
-            ])
+            try await endpoints.sleep(interval * 1_000_000_000)
+            try Task.checkCancellation()
+            let data: Data
+            let response: HTTPURLResponse
+            do {
+                (data, response) = try await post(tokenURL, form: [
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                    "client_id": clientID,
+                    "device_code": code.device_code,
+                ], http: endpoints.http)
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                failures += 1
+                if failures >= pollFailureLimit { throw AuthError.network(error.localizedDescription) }
+                continue
+            }
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             if let access = json["access_token"] as? String, let refresh = json["refresh_token"] as? String {
                 return MicrosoftTokens(accessToken: access, refreshToken: refresh)
             }
             switch json["error"] as? String {
-            case "authorization_pending": continue
-            case "slow_down": interval += 5
+            case "authorization_pending":
+                failures = 0
+                continue
+            case "slow_down":
+                // RFC 8628 §3.5: back off by five seconds.
+                failures = 0
+                interval += 5
+                continue
             case "authorization_declined": throw AuthError.declined
             case "expired_token", "bad_verification_code": throw AuthError.expired
-            default: throw AuthError.http(json["error_description"] as? String ?? "Microsoft sign-in failed")
+            default:
+                if (500...599).contains(response.statusCode) || response.statusCode == 429 {
+                    failures += 1
+                    if failures >= pollFailureLimit { throw AuthError.network("HTTP \(response.statusCode)") }
+                    continue
+                }
+                throw AuthError.http(json["error_description"] as? String ?? "Microsoft sign-in failed")
             }
         }
         throw AuthError.expired
     }
 
-    static func refresh(_ tokens: MicrosoftTokens) async throws -> MicrosoftTokens {
-        guard let clientID else { throw AuthError.notConfigured }
-        let (data, _) = try await post(tokenURL, form: [
-            "grant_type": "refresh_token",
-            "client_id": clientID,
-            "refresh_token": tokens.refreshToken,
-            "scope": scope,
-        ])
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        guard let access = json["access_token"] as? String else {
-            throw AuthError.http(json["error_description"] as? String ?? "Microsoft refresh failed")
+    static func refresh(_ tokens: MicrosoftTokens, _ endpoints: Endpoints = .live) async throws -> MicrosoftTokens {
+        guard let clientID = endpoints.clientID else { throw AuthError.notConfigured }
+        var attempt = 1
+        while true {
+            do {
+                let (data, _) = try await post(tokenURL, form: [
+                    "grant_type": "refresh_token",
+                    "client_id": clientID,
+                    "refresh_token": tokens.refreshToken,
+                    "scope": scope,
+                ], http: endpoints.http)
+                let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+                guard let access = json["access_token"] as? String else {
+                    throw AuthError.http(json["error_description"] as? String ?? "Microsoft refresh failed")
+                }
+                return MicrosoftTokens(accessToken: access,
+                                       refreshToken: json["refresh_token"] as? String ?? tokens.refreshToken)
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                if let auth = error as? AuthError {
+                    // Microsoft's refusal is final; a lost request is not.
+                    guard case .network = auth else { throw auth }
+                }
+                attempt += 1
+                if attempt > refreshAttempts { throw error }
+                try await endpoints.sleep(1_000_000_000)
+            }
         }
-        return MicrosoftTokens(accessToken: access, refreshToken: json["refresh_token"] as? String ?? tokens.refreshToken)
     }
 
     // MARK: Xbox Live → Minecraft
 
     /// From a Microsoft access token to a Minecraft session, checking the account owns the game.
-    static func minecraft(_ msAccessToken: String) async throws -> Session {
+    static func minecraft(_ msAccessToken: String, _ endpoints: Endpoints = .live) async throws -> Session {
+        let http = endpoints.http
         let xbl: [String: Any] = try await json(
             URL(string: "https://user.auth.xboxlive.com/user/authenticate")!,
             body: ["Properties": ["AuthMethod": "RPS", "SiteName": "user.auth.xboxlive.com",
                                   "RpsTicket": "d=\(msAccessToken)"],
-                   "RelyingParty": "http://auth.xboxlive.com", "TokenType": "JWT"])
+                   "RelyingParty": "http://auth.xboxlive.com", "TokenType": "JWT"], http: http)
         guard let xblToken = xbl["Token"] as? String else { throw AuthError.http("Xbox Live sign-in failed") }
 
         let (xstsData, xstsResponse) = try await post(
             URL(string: "https://xsts.auth.xboxlive.com/xsts/authorize")!,
             json: ["Properties": ["SandboxId": "RETAIL", "UserTokens": [xblToken]],
-                   "RelyingParty": "rp://api.minecraftservices.com/", "TokenType": "JWT"])
+                   "RelyingParty": "rp://api.minecraftservices.com/", "TokenType": "JWT"], http: http)
         let xsts = (try? JSONSerialization.jsonObject(with: xstsData)) as? [String: Any] ?? [:]
         if xstsResponse.statusCode == 401 {
             switch xsts["XErr"] as? Int {
@@ -144,7 +236,7 @@ enum MicrosoftAuth {
 
         let (loginData, loginResponse) = try await post(
             URL(string: "https://api.minecraftservices.com/authentication/login_with_xbox")!,
-            json: ["identityToken": "XBL3.0 x=\(uhs);\(xstsToken)"])
+            json: ["identityToken": "XBL3.0 x=\(uhs);\(xstsToken)"], http: http)
         if loginResponse.statusCode == 403 { throw AuthError.notApproved }
         let login = (try? JSONSerialization.jsonObject(with: loginData)) as? [String: Any] ?? [:]
         guard let mcToken = login["access_token"] as? String else { throw AuthError.http("Minecraft sign-in failed") }
@@ -152,7 +244,7 @@ enum MicrosoftAuth {
 
         // The owner gate: the game only starts for an account that owns Java Edition.
         let entitlements: [String: Any] = try await get(
-            URL(string: "https://api.minecraftservices.com/entitlements/mcstore")!, bearer: mcToken)
+            URL(string: "https://api.minecraftservices.com/entitlements/mcstore")!, bearer: mcToken, http: http)
         let items = entitlements["items"] as? [[String: Any]] ?? []
         let names = Set(items.compactMap { $0["name"] as? String })
         guard names.contains("game_minecraft") || names.contains("product_minecraft") else {
@@ -160,7 +252,7 @@ enum MicrosoftAuth {
         }
 
         let (profileData, profileResponse) = try await request(
-            URL(string: "https://api.minecraftservices.com/minecraft/profile")!, bearer: mcToken)
+            URL(string: "https://api.minecraftservices.com/minecraft/profile")!, bearer: mcToken, http: http)
         if profileResponse.statusCode == 404 { throw AuthError.noProfile }
         let profile = (try? JSONSerialization.jsonObject(with: profileData)) as? [String: Any] ?? [:]
         guard let id = profile["id"] as? String, let name = profile["name"] as? String else {
@@ -172,16 +264,14 @@ enum MicrosoftAuth {
 
     // MARK: HTTP
 
-    private static func form<T: Decodable>(_ url: URL, _ fields: [String: String]) async throws -> T {
-        let (data, response) = try await post(url, form: fields)
-        guard response.statusCode == 200 else {
-            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            throw AuthError.http(json?["error_description"] as? String ?? "HTTP \(response.statusCode)")
-        }
-        return try JSONDecoder().decode(T.self, from: data)
+    /// Microsoft's own words for a refused request, else the status.
+    private static func reason(_ data: Data, _ response: HTTPURLResponse) -> String {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return json?["error_description"] as? String ?? "HTTP \(response.statusCode)"
     }
 
-    private static func post(_ url: URL, form fields: [String: String]) async throws -> (Data, HTTPURLResponse) {
+    private static func post(_ url: URL, form fields: [String: String],
+                             http: Transport) async throws -> (Data, HTTPURLResponse) {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -190,39 +280,51 @@ enum MicrosoftAuth {
         req.httpBody = fields.map { k, v in
             "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)"
         }.joined(separator: "&").data(using: .utf8)
-        return try await send(req)
+        return try await send(req, http)
     }
 
-    private static func post(_ url: URL, json body: [String: Any]) async throws -> (Data, HTTPURLResponse) {
+    private static func post(_ url: URL, json body: [String: Any],
+                             http: Transport) async throws -> (Data, HTTPURLResponse) {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        return try await send(req)
+        return try await send(req, http)
     }
 
-    private static func json(_ url: URL, body: [String: Any]) async throws -> [String: Any] {
-        let (data, response) = try await post(url, json: body)
-        guard (200..<300).contains(response.statusCode) else { throw AuthError.http("HTTP \(response.statusCode) \(url.host ?? "")") }
+    private static func json(_ url: URL, body: [String: Any], http: Transport) async throws -> [String: Any] {
+        let (data, response) = try await post(url, json: body, http: http)
+        guard (200..<300).contains(response.statusCode) else {
+            throw AuthError.http("HTTP \(response.statusCode) \(url.host ?? "")")
+        }
         return (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
-    private static func request(_ url: URL, bearer: String) async throws -> (Data, HTTPURLResponse) {
+    private static func request(_ url: URL, bearer: String,
+                                http: Transport) async throws -> (Data, HTTPURLResponse) {
         var req = URLRequest(url: url)
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
-        return try await send(req)
+        return try await send(req, http)
     }
 
-    private static func get(_ url: URL, bearer: String) async throws -> [String: Any] {
-        let (data, response) = try await request(url, bearer: bearer)
+    private static func get(_ url: URL, bearer: String, http: Transport) async throws -> [String: Any] {
+        let (data, response) = try await request(url, bearer: bearer, http: http)
         guard response.statusCode == 200 else { throw AuthError.http("HTTP \(response.statusCode) \(url.path)") }
         return (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
-    private static func send(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await URLSession.shared.data(for: req)
-        guard let http = response as? HTTPURLResponse else { throw AuthError.http("No HTTP response") }
-        return (data, http)
+    /// One request through the transport: a network failure reads as `network`, a cancelled one
+    /// as cancellation (the sheet's Close), never as a sign-in failure.
+    private static func send(_ req: URLRequest, _ http: Transport) async throws -> (Data, HTTPURLResponse) {
+        do {
+            return try await http.send(req)
+        } catch let error as AuthError {
+            throw error
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            if let urlError = error as? URLError, urlError.code == .cancelled { throw CancellationError() }
+            throw AuthError.network(error.localizedDescription)
+        }
     }
 }

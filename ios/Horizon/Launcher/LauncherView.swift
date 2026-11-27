@@ -27,6 +27,7 @@ struct LauncherView: View {
     @State private var showAccount = false
     @State private var showSignIn = false
     @State private var showControls = false
+    @State private var showGameFiles = false
     @State private var picking = false
 
     var body: some View {
@@ -37,11 +38,12 @@ struct LauncherView: View {
                 Group {
                     switch page {
                     case .play: PlayPage(mods: mods, page: $page, showAccount: $showAccount,
-                                         showControls: $showControls, picking: $picking)
+                                         showControls: $showControls, showGameFiles: $showGameFiles,
+                                         picking: $picking)
                     case .mods: ModsPage(mods: mods)
                     case .news: NewsPage(news: news)
                     case .settings: SettingsPage(showAccount: $showAccount, showControls: $showControls,
-                                                 picking: $picking)
+                                                 showGameFiles: $showGameFiles, picking: $picking)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -50,11 +52,13 @@ struct LauncherView: View {
         .preferredColorScheme(.dark)
         .tint(HZ.accent)
         .environmentObject(model.settings)
+        .environmentObject(model.gameFiles)
         .sheet(isPresented: $showAccount) {
             AccountSheet(showSignIn: $showSignIn)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $showSignIn) { SignInView().presentationDetents([.large]) }
+        .sheet(isPresented: $showGameFiles) { GameFilesView().presentationDetents([.large]) }
         .fullScreenCover(isPresented: $showControls) {
             ZStack {
                 LauncherBackdrop()
@@ -140,6 +144,7 @@ struct PlayPage: View {
     @Binding var page: LauncherView.Page
     @Binding var showAccount: Bool
     @Binding var showControls: Bool
+    @Binding var showGameFiles: Bool
     @Binding var picking: Bool
     @State private var world: String?
 
@@ -181,8 +186,11 @@ struct PlayPage: View {
                             "Не найдены. Нужна папка .local/horizon-client/26.3 из horizon-prepare.",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
                 if model.importing { ProgressView() } else {
-                    Button(model.resourcesReady ? "Заменить…" : "Импорт…") { picking = true }
-                        .buttonStyle(HZButton(kind: model.resourcesReady ? .text : .pill))
+                    HStack(spacing: 4) {
+                        Button("Скачать…") { showGameFiles = true }.buttonStyle(HZButton(kind: .text))
+                        Button(model.resourcesReady ? "Заменить…" : "Импорт…") { picking = true }
+                            .buttonStyle(HZButton(kind: model.resourcesReady ? .text : .pill))
+                    }
                 }
             }
             NumberedRow(number: 2, title: "Играешь как", detail: playingAs) {
@@ -533,6 +541,7 @@ struct SettingsPage: View {
     @EnvironmentObject var settings: LauncherSettings
     @Binding var showAccount: Bool
     @Binding var showControls: Bool
+    @Binding var showGameFiles: Bool
     @Binding var picking: Bool
 
     var body: some View {
@@ -566,7 +575,11 @@ struct SettingsPage: View {
             NumberedRow(number: 10, title: "Файлы игры",
                         detail: model.resourcesReady ? "Готовы для Minecraft 26.3" : "Не найдены",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
-                Button(model.resourcesReady ? "Заменить…" : "Импорт…") { picking = true }.buttonStyle(HZButton(kind: .text))
+                HStack(spacing: 4) {
+                    Button("Скачать…") { showGameFiles = true }.buttonStyle(HZButton(kind: .text))
+                    Button(model.resourcesReady ? "Заменить…" : "Импорт…") { picking = true }
+                        .buttonStyle(HZButton(kind: .text))
+                }
             }
             NumberedRow(number: 11, title: "Папка игры",
                         detail: "Миры, моды и логи: «Файлы» → На iPhone → Horizon.")
@@ -683,6 +696,7 @@ struct SignInView: View {
     @EnvironmentObject var account: AccountStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @State private var copied = false
 
     var body: some View {
         ZStack {
@@ -704,6 +718,11 @@ struct SignInView: View {
                         .background(HZ.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .textSelection(.enabled)
                     Text("Код уже скопирован.").font(HZ.sans(12)).foregroundStyle(HZ.faint)
+                    Button(copied ? "Скопировано" : "Скопировать код") {
+                        UIPasteboard.general.string = code
+                        copied = true
+                    }
+                    .buttonStyle(HZButton(kind: .pill))
                     Button("Открыть \(url.host ?? "microsoft.com")") { openURL(url) }
                         .buttonStyle(HZButton(kind: .accent))
                     ProgressView("Ждём подтверждения…").font(HZ.sans(12))

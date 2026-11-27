@@ -39,6 +39,21 @@ The game needs the resources `horizon-prepare` builds from **your own** copy of 
 (`.local/horizon-client/26.3`). Import that folder in the launcher (Files), or copy it to
 `Documents/resources/26.3` with Finder (file sharing is on). Never commit or share it.
 
+### Downloading Minecraft's own files
+
+**Файлы игры → Скачать…** (Play or Settings) downloads the pinned version's files from Mojang into
+`Documents/minecraft`, in the official launcher's layout: the version file, the client jar, the
+libraries, the logging setup, the asset index and every asset object it names. Each file is checked
+against the size and SHA-1 Mojang lists; a file already there and whole is not downloaded again, a
+stopped download resumes from its `.part`, and a body that does not match is fetched again. The
+downloader follows the launcher's own (`launcher/src/mojang.rs`), which lives in a desktop-only
+workspace the app cannot link.
+
+These are the **inputs** of preparation, not the prepared resources: `horizon-prepare` runs
+vanilla's own exporters, which need a JDK, and iOS has no Java. Point
+`horizon-prepare --minecraft-dir` at `Documents/minecraft` on a computer, then import the `26.3`
+folder it writes as above.
+
 ## Local account
 
 Enter a nickname and tap **Войти локально**. Names use 3–16 ASCII letters, digits or underscores;
@@ -79,4 +94,6 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 - Horizon's extras (Discord, friends, heartbeat) are off.
 - Quitting the game ends the app. iOS can't restart a winit loop, so there is no way back to the launcher.
 - The system clipboard: text copied in the game pastes only in the game.
+- Preparing the resources on the device: `horizon-prepare` runs Java exporters, and iOS has no Java,
+  so the downloaded files are prepared on a computer (Resources above).
 - Nothing here has been compiled yet. Expect a round of build fixes on the first CI run.

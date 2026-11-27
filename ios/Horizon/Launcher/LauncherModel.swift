@@ -99,6 +99,7 @@ final class LauncherSettings: ObservableObject {
 @MainActor
 final class LauncherModel: ObservableObject {
     let account = AccountStore()
+    let gameFiles = GameFilesStore()
     let controls = ControlLayout()
     let settings = LauncherSettings.load()
 

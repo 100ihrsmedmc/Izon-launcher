@@ -51,6 +51,20 @@ jobs:
           swiftc ios/Horizon/Account/LocalAccount.swift ios/Tests/LocalAccountTests.swift -o "$test_dir/local-account-tests"
           "$test_dir/local-account-tests"
 
+      - name: Microsoft sign-in tests
+        run: |
+          test_dir=$(mktemp -d)
+          swiftc ios/Horizon/Account/MicrosoftAuth.swift ios/Tests/MicrosoftAuthTests.swift \
+            -o "$test_dir/microsoft-auth-tests"
+          "$test_dir/microsoft-auth-tests"
+
+      - name: Game files tests
+        run: |
+          test_dir=$(mktemp -d)
+          swiftc ios/Horizon/GameFiles/MinecraftFiles.swift ios/Tests/MinecraftFilesTests.swift \
+            -o "$test_dir/minecraft-files-tests"
+          "$test_dir/minecraft-files-tests"
+
       - name: Rust for iOS
         run: |
           rustup toolchain install stable --profile minimal
