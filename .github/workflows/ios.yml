@@ -88,13 +88,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 https://github.com/horizon-rust/horizon-mods "$RUNNER_TEMP/horizon-mods"
-          feature=$(python3 ios/registry_mods.py --registry "$RUNNER_TEMP/horizon-mods" --out ios/registry-out \
-            2> >(tee registry-mods.log >&2))
-          echo "HZ_MODS_FEATURE=$feature" >> "$GITHUB_ENV"
-          python3 -c "import json; r = json.load(open('ios/registry-out/Registry/registry.json')); \
-            print('native:', ', '.join(m['id'] for m in r['native']) or '-'); \
-            print('content:', len(r['content']), 'left out:', len(r['left_out']))"
+          # horizon-mods is private: a fork without access builds without the built-in mods
+          # instead of failing here.
+          if git clone --depth 1 https://github.com/horizon-rust/horizon-mods "$RUNNER_TEMP/horizon-mods" 2>registry-clone.log; then
+            feature=$(python3 ios/registry_mods.py --registry "$RUNNER_TEMP/horizon-mods" --out ios/registry-out \
+              2> >(tee registry-mods.log >&2))
+            echo "HZ_MODS_FEATURE=$feature" >> "$GITHUB_ENV"
+            python3 -c "import json; r = json.load(open('ios/registry-out/Registry/registry.json')); \
+              print('native:', ', '.join(m['id'] for m in r['native']) or '-'); \
+              print('content:', len(r['content']), 'left out:', len(r['left_out']))"
+          else
+            echo "HZ_MODS_FEATURE=0" >> "$GITHUB_ENV"
+            echo "::warning title=Mods registry::horizon-rust/horizon-mods is not reachable (private); building without the built-in mods."
+            cat registry-clone.log >&2
+          fi
 
       - name: Game library (crates/horizon-ios)
         run: |
