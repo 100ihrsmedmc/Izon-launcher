@@ -101,6 +101,8 @@ jobs:
             echo "HZ_MODS_FEATURE=0" >> "$GITHUB_ENV"
             echo "::warning title=Mods registry::horizon-rust/horizon-mods is not reachable (private); building without the built-in mods."
             cat registry-clone.log >&2
+            # project.yml points at both folders; empty ones keep the resource copy from failing.
+            mkdir -p ios/registry-out/Registry ios/registry-out/native-content
           fi
 
       - name: Game library (crates/horizon-ios)
