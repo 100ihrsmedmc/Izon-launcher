@@ -102,9 +102,8 @@ enum MinecraftFiles {
             let existing = MinecraftFiles.sizeOf(path) ?? 0
             var request = URLRequest(url: url)
             // A body that stalls fails in a minute and is resumed from the part file, instead of
-            // holding one of the four downloads for the system's seven-day default.
-            request.timeoutIntervalForRequest = 60
-            request.timeoutIntervalForResource = 6 * 60 * 60
+            // holding one of the four downloads for the session's seven-day default.
+            request.timeoutInterval = 60
             if existing > 0 { request.setValue("bytes=\(existing)-", forHTTPHeaderField: "Range") }
             let (temp, response) = try await URLSession.shared.download(for: request)
             guard let http = response as? HTTPURLResponse else { throw DownloadError.http(url, 0) }
