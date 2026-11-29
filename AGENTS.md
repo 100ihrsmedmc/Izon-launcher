@@ -260,3 +260,26 @@ python3 tools/parity.py dedicated_server server_entities server_player_damage
 [docs/server-levels.md](docs/server-levels.md) (levels per dimension) ·
 [docs/rust-parity.md](docs/rust-parity.md) (what is ported) · [docs/known-issues.md](docs/known-issues.md) ·
 [docs/release-flow.md](docs/release-flow.md) · [docs/README.md](docs/README.md) (index).
+
+## iOS app (`ios/`, `crates/horizon-ios`)
+
+The app is the same game as a static library: `crates/horizon-ios` is the C surface the Swift launcher
+calls (`ios/Horizon/Bridge/HorizonCore.h`), the game itself is `horizon-client`'s `ios` module
+(`#[cfg(target_os = "ios")]`, so `cargo check -p horizon-ios` needs `--target aarch64-apple-ios`).
+The launcher's parts that do not need UIKit (sign-in, the game files' download, the graphics switches)
+are `enum`s in `ios/Horizon/**` with a `@main` test in `ios/Tests/`, built by `swiftc` alone: the CI
+step in `.github/workflows/ios.yml` is the whole harness, no simulator. On Linux the same tests build
+with `swiftc` plus a `FoundationNetworking` import and a SHA-1 stand-in for CryptoKit.
+- Allocator: the desktop's mimalloc (`horizon_threads::GAME_ALLOCATOR`, `#[global_allocator]` in
+  `crates/horizon-ios/src/lib.rs`; a static library has no `main`). Measure it with
+  `cargo run --release -p horizon-threads --example alloc_bench` (system heap against mimalloc).
+- Memory: `horizon-threads/src/memory_budget.rs` turns `os_proc_available_memory` into a render
+  distance ceiling; the loading window caps the setting with it and a memory warning lowers it
+  (`game/window_handler.rs`, `on_memory_warning`). `hz_max_render_distance` is the same figure for the
+  launcher's slider.
+- Launcher → game, one shot: `presetRequest:<preset>` in `horizon-graphics.txt` makes `Settings::load`
+  apply that preset's table once and clear the line (`graphics.rs`, `parse_into`). The launcher writes it
+  in `ios/Horizon/Launcher/GraphicsPrefs.swift`.
+- The game files download is `ios/Horizon/GameFiles/MinecraftFiles.swift`: Mojang's own layout, SHA-1 and
+  size checked, `.part` resume. `natives: false` in the app: only the desktop game runs a natives jar,
+  and `horizon-prepare` reads the jars alone.

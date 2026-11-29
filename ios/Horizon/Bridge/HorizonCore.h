@@ -10,6 +10,8 @@ bool hz_play(const char *args_json);
 void hz_input(const char *line);
 /// Whether the player is in the world with no screen open.
 bool hz_playing(void);
+/// The largest render distance this device's memory allows, in chunks; 0: iOS reports no limit.
+int hz_max_render_distance(void);
 /// Why the last Play stopped before the game opened, or NULL. Valid until the next call.
 const char *hz_last_error(void);
 /// The virtual mouse: cursor position in pixels of the game view, buttons (0 left, 1 right,

@@ -408,6 +408,26 @@ impl Settings {
         // Horizon's own key bindings live in horizon-extras.txt, not in options.txt.
         let emote = settings.extras.emote_key.clone();
         settings.keys.set("key.emote", &emote);
+        // A preset the launcher asked for (`presetRequest`, the iOS launcher's performance
+        // switch): applied once, here, then cleared, so the player's later changes in the game's
+        // own Graphics screen stay. The file's own keys are read again over the preset, so the
+        // switches written beside the request (resolution scale, frame generation) still win.
+        if let Some(preset) = settings.horizon.preset_request {
+            crate::graphics::apply_preset(preset, &mut settings);
+            if let Some(dir) = path.parent()
+                && let Ok(text) = fs::read_to_string(dir.join(crate::graphics::FILE))
+            {
+                settings.horizon.parse_into(&text);
+                // The request is what names the preset now; the file's `preset:` line is older.
+                settings.horizon.preset = preset;
+            }
+            settings.horizon.preset_request = None;
+            settings.save(path);
+            log::info!(
+                "Horizon: applied the {} graphics preset the launcher asked for",
+                preset.label()
+            );
+        }
         // `Options.load`: `sharePresence` decides what the friends service posts.
         crate::social::set_share_presence(crate::social::SharePresence::of(
             settings.file.int("sharePresence").clamp(0, 2) as u8,
@@ -906,6 +926,45 @@ pub enum Opt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The launcher's `presetRequest` is applied once: the preset's own values arrive, the
+    /// switches written beside it stay on top, and the request leaves the file afterwards.
+    #[test]
+    fn the_launchers_preset_request_is_applied_once() {
+        let dir = std::env::temp_dir().join(format!("horizon-preset-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("options.txt");
+        fs::write(&path, "renderDistance:4\nsimulationDistance:5\n").unwrap();
+        fs::write(
+            dir.join(crate::graphics::FILE),
+            "preset:custom\npresetRequest:performance\nresolutionScale:75\ndynamicResolution:true\n",
+        )
+        .unwrap();
+
+        let s = Settings::load(&path);
+        // The Performance table (graphics_preset::table).
+        assert_eq!(s.render_distance, 8);
+        assert_eq!(s.simulation_distance, 6);
+        assert_eq!(s.clouds, "false");
+        assert_eq!(s.mipmap_levels, 0);
+        assert_eq!(
+            s.horizon.entity_culling,
+            crate::graphics::EntityCullingMode::Asynchronous
+        );
+        assert!(s.horizon.cache_chests);
+        // What the launcher wrote beside the request stays on top of the preset.
+        assert_eq!(s.horizon.resolution_scale, 75);
+        assert!(s.horizon.dynamic_resolution);
+        // The request is consumed: the file holds the settings, not the request.
+        let text = fs::read_to_string(dir.join(crate::graphics::FILE)).unwrap();
+        assert!(!text.contains("presetRequest"), "{text}");
+        assert!(text.contains("preset:performance"), "{text}");
+        // And it is not applied again: a later change of the player's stays.
+        fs::write(&path, "renderDistance:14\nsimulationDistance:5\n").unwrap();
+        assert_eq!(Settings::load(&path).render_distance, 14);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_narrator_reads_its_status_and_the_voice_under_master() {
         let s = Settings::parse("narrator:2\nsoundCategory_master:0.5\nsoundCategory_voice:0.5\n");

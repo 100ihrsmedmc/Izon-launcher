@@ -552,8 +552,10 @@ struct SettingsPage: View {
             NumberedRow(number: 1, title: "Аккаунт", detail: accountLine) {
                 Button("Аккаунт…") { showAccount = true }.buttonStyle(HZButton(kind: .text))
             }
-            sliderRow(2, "Дальность прорисовки", "\(Int(settings.renderDistance)) чанков. Больше: дальше видно, больше памяти.",
-                      value: $settings.renderDistance, range: 2...128, step: 1)
+            sliderRow(2, "Дальность прорисовки",
+                      "\(Int(settings.renderDistance)) чанков из \(LauncherSettings.memoryRenderDistance), которые выдержит память телефона.",
+                      value: $settings.renderDistance,
+                      range: 2...Double(LauncherSettings.memoryRenderDistance), step: 1)
             sliderRow(3, "Чувствительность обзора", "Насколько быстро поворачивает свайп.",
                       value: $settings.sensitivity, range: 0.05...1)
             sliderRow(4, "Размер кнопок", "\(Int(settings.controlScale * 100)) %",

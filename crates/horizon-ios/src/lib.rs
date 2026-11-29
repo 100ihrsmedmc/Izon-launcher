@@ -10,6 +10,14 @@
 use std::ffi::{CStr, CString, c_char};
 use std::sync::Mutex;
 
+/// mimalloc, as on the desktop: world generation, meshing and the tick allocate and free small
+/// blocks on every worker at once, and the system heap serialises those (16 % of a chunk's
+/// generation time on Windows, a quarter more memory held). The game's own binary sets this in
+/// `horizon-client/src/main.rs`; a static library has no `main`, so it is set here, in the crate
+/// the app links. `horizon-threads` is the same allocator the desktop uses.
+#[global_allocator]
+static ALLOCATOR: horizon_threads::GameAllocator = horizon_threads::GAME_ALLOCATOR;
+
 unsafe extern "C" {
     /// iOS 13+: how much more this process may allocate before iOS ends it (jetsam).
     fn os_proc_available_memory() -> usize;
@@ -150,6 +158,16 @@ pub unsafe extern "C" fn hz_input(line: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn hz_playing() -> bool {
     horizon_client::ios::playing()
+}
+
+/// The largest render distance this device's memory allows, in chunks, for the launcher's
+/// slider; 0 when iOS reports no limit. The game caps itself with the same figure
+/// (`horizon_threads::memory_budget`), so this only shows the player what fits.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_max_render_distance() -> i32 {
+    horizon_threads::memory_budget::headroom()
+        .map(horizon_threads::memory_budget::safe_render_distance)
+        .unwrap_or(0)
 }
 
 static LAST_ERROR: Mutex<Option<CString>> = Mutex::new(None);

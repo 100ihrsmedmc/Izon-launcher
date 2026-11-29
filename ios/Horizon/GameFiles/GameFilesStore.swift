@@ -34,7 +34,9 @@ final class GameFilesStore: ObservableObject {
         }
         download = Task { [weak self] in
             do {
-                try await MinecraftFiles.download(into: directory, progress: box)
+                // `natives: false`: iOS never runs the desktop game's native libraries, and
+                // `horizon-prepare` reads only the jars.
+                try await MinecraftFiles.download(into: directory, natives: false, progress: box)
                 self?.finish(.done(files: box.current.filesTotal))
             } catch is CancellationError {
                 self?.finish(.idle)

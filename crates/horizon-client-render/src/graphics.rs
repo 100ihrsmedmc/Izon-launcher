@@ -894,6 +894,10 @@ pub struct Graphics {
     /// not `shaderPack`, which versions before the clean-room rewrite saved and which stays
     /// ignored.
     pub shader_pack: String,
+    /// A preset another program asked for (`presetRequest:performance`, the iOS launcher's
+    /// switch), applied once by `Settings::load` and cleared there. Never saved: the file holds
+    /// the settings the preset produced, not the request.
+    pub preset_request: Option<Preset>,
 }
 impl Default for Graphics {
     fn default() -> Self {
@@ -951,6 +955,7 @@ impl Default for Graphics {
             translucent_batching: true,
             hdr_smooth_gradients: true,
             shader_pack: String::new(),
+            preset_request: None,
         }
     }
 }
@@ -1016,6 +1021,14 @@ impl Graphics {
     }
     pub fn parse(text: &str) -> Self {
         let mut g = Self::default();
+        g.parse_into(text);
+        g
+    }
+    /// Reads `text`'s keys over this value: what the file names wins, what it leaves out stays
+    /// as it is here. `Settings::load` reads a file twice with it, so that the launcher's own
+    /// switches stay on top of a preset it asked for (`presetRequest`).
+    pub fn parse_into(&mut self, text: &str) {
+        let g = self;
         // UI Brightness: `hdrUiNits`, else an older file's share of Paper White.
         let (mut ui_nits, mut ui_share) = (None, None);
         for line in text.lines() {
@@ -1031,6 +1044,11 @@ impl Graphics {
             let number = |d: u32| value.parse().unwrap_or(d);
             match key.trim() {
                 "preset" => g.preset = Preset::parse(value),
+                // A preset the launcher asks for, applied once by `Settings::load`; a name that
+                // is no preset (`custom`) asks for nothing.
+                "presetRequest" => {
+                    g.preset_request = Some(Preset::parse(value)).filter(|p| *p != Preset::Custom)
+                }
                 "lodDistance" => {
                     g.lod_distance = number(g.lod_distance).min(crate::lod::MAX_CHUNKS)
                 }
@@ -1145,7 +1163,6 @@ impl Graphics {
             }
             _ => 0,
         });
-        g
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
@@ -1548,6 +1565,7 @@ mod tests {
             translucent_batching: false,
             hdr_smooth_gradients: false,
             shader_pack: "Golden Hour".into(),
+            preset_request: None,
         };
         assert_eq!(Graphics::parse(&g.serialize()), g);
         // A legacy marker's hold, which names no driver, round-trips too; none writes no line.

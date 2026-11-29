@@ -13,9 +13,11 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 # No controllers (gilrs has no iOS backend; GameController.framework later). Horizon's extras are
 # on: its Settings and Mods pages (the built-in mods' switches and settings), Play with Friends.
-horizon-client = { path = "../horizon-client", default-features = false, features = ["audio", "system-allocator", "horizon-extras"] }
+horizon-client = { path = "../horizon-client", default-features = false, features = ["audio", "horizon-extras"] }
 serde_json = "1"
 log = "0.4"
+# The game's allocator (mimalloc) and the memory budget the render distance fits.
+horizon-threads = { path = "../horizon-threads" }
 
 [lints]
 workspace = true

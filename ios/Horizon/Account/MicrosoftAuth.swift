@@ -35,6 +35,8 @@ enum MicrosoftAuth {
         case expired
         case noXbox
         case child
+        case regionUnavailable
+        case adultVerification
         case notApproved
         case doesNotOwn
         case noProfile
@@ -49,6 +51,10 @@ enum MicrosoftAuth {
             case .expired: return String(localized: "Код истёк. Попробуй ещё раз.")
             case .noXbox: return String(localized: "У аккаунта нет профиля Xbox. Создай его на xbox.com.")
             case .child: return String(localized: "Детский аккаунт: нужно разрешение в семейной группе Microsoft.")
+            case .regionUnavailable:
+                return String(localized: "Xbox Live недоступен в стране этого аккаунта.")
+            case .adultVerification:
+                return String(localized: "Аккаунту нужно подтвердить возраст на xbox.com.")
             case .notApproved: return String(localized: "Это приложение ещё не одобрено Mojang для входа (App ID review).")
             case .doesNotOwn: return String(localized: "На этом аккаунте не куплен Minecraft: Java Edition.")
             case .noProfile: return String(localized: "Создай профиль Minecraft на minecraft.net.")
@@ -222,8 +228,12 @@ enum MicrosoftAuth {
                    "RelyingParty": "rp://api.minecraftservices.com/", "TokenType": "JWT"], http: http)
         let xsts = (try? JSONSerialization.jsonObject(with: xstsData)) as? [String: Any] ?? [:]
         if xstsResponse.statusCode == 401 {
+            // Xbox Live's refusals, by code (Pomme's `xsts_error`, pomme-auth/src/lib.rs): the
+            // same four an Xbox sign-in meets.
             switch xsts["XErr"] as? Int {
             case 2148916233: throw AuthError.noXbox
+            case 2148916235: throw AuthError.regionUnavailable
+            case 2148916236, 2148916237: throw AuthError.adultVerification
             case 2148916238: throw AuthError.child
             default: throw AuthError.http("XSTS: \(xsts["XErr"] ?? xstsResponse.statusCode)")
             }

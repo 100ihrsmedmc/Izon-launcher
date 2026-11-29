@@ -65,6 +65,13 @@ jobs:
             -o "$test_dir/minecraft-files-tests"
           "$test_dir/minecraft-files-tests"
 
+      - name: Graphics switches tests
+        run: |
+          test_dir=$(mktemp -d)
+          swiftc ios/Horizon/Launcher/GraphicsPrefs.swift ios/Tests/GraphicsPrefsTests.swift \
+            -o "$test_dir/graphics-prefs-tests"
+          "$test_dir/graphics-prefs-tests"
+
       - name: Rust for iOS
         run: |
           rustup toolchain install stable --profile minimal

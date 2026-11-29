@@ -59,6 +59,20 @@ struct MinecraftFilesTests {
             check(false, "plan: \(error)")
         }
 
+        // The iOS app leaves the natives out: they are the desktop game's, and
+        // `horizon-prepare` reads only the jars.
+        do {
+            let planned = try MinecraftFiles.plan(version: fixture.manifest, pins: fixture.pins,
+                                                  dir: fixture.dir, natives: false)
+            check(planned.files.count == 3, "without natives: the client, one library, the logging setup")
+            check(!planned.files.contains { $0.path.path.contains("native.jar") },
+                  "the natives' classifier is left out")
+            check(planned.files.contains { $0.path.path.hasSuffix("/libraries/org/example/x.jar") },
+                  "the library's jar is still there")
+        } catch {
+            check(false, "plan without natives: \(error)")
+        }
+
         // A path that could leave the folder is refused.
         do {
             var manifest = fixture.manifest
@@ -142,6 +156,20 @@ struct MinecraftFilesTests {
             check(net.requests.isEmpty, "files already there and whole are not asked for again")
         } catch {
             check(false, "second download: \(error)")
+        }
+
+        // Without natives, the classifier is never asked for: the iOS app downloads for
+        // `horizon-prepare`, whose classpath holds jars only.
+        do {
+            let app = Fixture()
+            let net = FakeNet(app.bodies)
+            try await MinecraftFiles.download(into: app.dir, pins: app.pins, natives: false,
+                                              transport: net, jobs: 2)
+            check(!net.requests.contains { $0.contains("native.jar") },
+                  "the natives are not downloaded when they are left out")
+            check(app.file("libraries/org/example/x.jar") == app.library, "the library is still downloaded")
+        } catch {
+            check(false, "download without natives: \(error)")
         }
 
         // A damaged file is fetched again.

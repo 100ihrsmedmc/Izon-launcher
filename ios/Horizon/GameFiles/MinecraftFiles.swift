@@ -101,6 +101,10 @@ enum MinecraftFiles {
         func download(_ url: URL, to path: URL) async throws {
             let existing = MinecraftFiles.sizeOf(path) ?? 0
             var request = URLRequest(url: url)
+            // A body that stalls fails in a minute and is resumed from the part file, instead of
+            // holding one of the four downloads for the system's seven-day default.
+            request.timeoutIntervalForRequest = 60
+            request.timeoutIntervalForResource = 6 * 60 * 60
             if existing > 0 { request.setValue("bytes=\(existing)-", forHTTPHeaderField: "Range") }
             let (temp, response) = try await URLSession.shared.download(for: request)
             guard let http = response as? HTTPURLResponse else { throw DownloadError.http(url, 0) }
@@ -136,8 +140,8 @@ enum MinecraftFiles {
     /// Downloads the pinned version into `dir`: the version file, the client jar, this system's
     /// libraries, the logging setup, the asset index and every object it names.
     static func download(into dir: URL, pins: Pins = MinecraftFiles.pinned, os: String = "osx",
-                         transport: Transport = URLSessionTransport(), jobs: Int = 4,
-                         progress: ProgressBox = ProgressBox()) async throws {
+                         natives: Bool = true, transport: Transport = URLSessionTransport(),
+                         jobs: Int = 4, progress: ProgressBox = ProgressBox()) async throws {
         let versions = dir.appendingPathComponent("versions", isDirectory: true)
             .appendingPathComponent(pins.version, isDirectory: true)
         try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
@@ -145,7 +149,7 @@ enum MinecraftFiles {
         let manifestURL = versions.appendingPathComponent("\(pins.version).json")
         try await versionFile(pins: pins, at: manifestURL, transport: transport)
         let manifest = try readJSON(manifestURL)
-        let planned = try plan(version: manifest, pins: pins, dir: dir, os: os)
+        let planned = try plan(version: manifest, pins: pins, dir: dir, os: os, natives: natives)
 
         // The asset index first: it names the objects that make up the rest of the download.
         try await fetch([planned.index], transport: transport, jobs: 1, progress: nil)
@@ -170,7 +174,7 @@ enum MinecraftFiles {
     /// The files a version file lists, laid out as the official launcher does; `index` is the
     /// asset index, whose objects come next.
     static func plan(version manifest: [String: Any], pins: Pins, dir: URL,
-                     os: String = "osx") throws -> (files: [File], index: File) {
+                     os: String = "osx", natives: Bool = true) throws -> (files: [File], index: File) {
         let versions = dir.appendingPathComponent("versions", isDirectory: true)
             .appendingPathComponent(pins.version, isDirectory: true)
         guard let downloads = manifest["downloads"] as? [String: Any],
@@ -189,8 +193,10 @@ enum MinecraftFiles {
             if let artifact = (library["downloads"] as? [String: Any])?["artifact"] as? [String: Any] {
                 artifacts.append(artifact)
             }
-            // Before 1.19 a library's natives for this system are a classifier of its own.
-            if let key = nativeClassifier(library, os: os),
+            // Before 1.19 a library's natives for this system are a classifier of its own. They
+            // are only needed by the desktop game; `horizon-prepare` reads the jars alone (its
+            // classpath never names a natives jar), so the iOS app leaves them out.
+            if natives, let key = nativeClassifier(library, os: os),
                let native = ((library["downloads"] as? [String: Any])?["classifiers"] as? [String: Any])?[key] as? [String: Any] {
                 artifacts.append(native)
             }

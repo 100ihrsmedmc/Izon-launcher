@@ -282,6 +282,22 @@ pub(super) fn start_game<'a>(
     if let Some(d) = options.distance_override {
         settings.render_distance = d;
     }
+    // iOS: the app's own memory limit caps the distance, whatever set it (the launcher's flag,
+    // options.txt). Elsewhere `headroom` answers nothing, so nothing changes.
+    if let Some(available) = horizon_threads::memory_budget::headroom() {
+        let fitted = horizon_threads::memory_budget::fit_render_distance(
+            settings.render_distance,
+            available,
+        );
+        if fitted < settings.render_distance {
+            log::info!(
+                "Horizon: {} MiB of memory headroom, render distance {fitted} instead of {}",
+                available >> 20,
+                settings.render_distance
+            );
+            settings.render_distance = fitted;
+        }
+    }
     // A synchronous launch has no handoff worker: build its CPU resources
     // here, from the same entity-model document the rest worker read.
     let prepared = match prepared {

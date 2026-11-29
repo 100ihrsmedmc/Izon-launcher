@@ -229,6 +229,37 @@ struct MicrosoftAuthTests {
             check(http.requests.count == 4, "no profile is asked for an account that does not own the game")
         }
 
+        // Xbox Live's refusals reach the player as reasons, not as numbers.
+        let refusals: [(Int, MicrosoftAuth.AuthError)] = [
+            (2148916233, .noXbox),
+            (2148916235, .regionUnavailable),
+            (2148916236, .adultVerification),
+            (2148916237, .adultVerification),
+            (2148916238, .child),
+        ]
+        for (code, expected) in refusals {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json("{\"XErr\":\(code),\"Message\":\"\"}"), 401),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == expected, "XSTS \(code) reads as \(expected)")
+            check(http.requests.count == 2, "XSTS \(code) stops before Minecraft's services")
+        }
+        // A code Xbox Live does not name still fails, with the code in the message.
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"XErr":2148916239}"#), 401),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            if case .http(let text)? = error as? MicrosoftAuth.AuthError {
+                check(text.contains("2148916239"), "an unknown XSTS code is reported with its number")
+            } else {
+                check(false, "an unknown XSTS code is a failure: \(String(describing: error))")
+            }
+        }
+
         if failures == 0 {
             print("Microsoft sign-in tests passed")
         } else {
