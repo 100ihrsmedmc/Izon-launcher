@@ -127,6 +127,25 @@ struct MinecraftFilesTests {
             check(false, "objects: \(error)")
         }
 
+        // The download says where it got to, for a device that dies in the middle of it.
+        let recorder = LogRecorder()
+        MinecraftFiles.log.set { recorder.add($0) }
+        do {
+            let net = FakeNet(fixture.bodies)
+            try await MinecraftFiles.download(into: fixture.dir, pins: fixture.pins,
+                                              transport: net, jobs: 2)
+            let lines = recorder.lines
+            check(lines.contains { $0.hasPrefix("download: \(fixture.pins.version) into") },
+                  "the download logs its start")
+            check(lines.contains { $0.hasPrefix("download: version file read") },
+                  "the download logs the version file")
+            check(lines.contains { $0.hasPrefix("download: index read") }, "the download logs the index")
+            check(lines.last == "download: done", "the download logs its end")
+        } catch {
+            check(false, "logged download: \(error)")
+        }
+        MinecraftFiles.log.set { _ in }
+
         // MARK: A whole download, then a second that asks for nothing
 
         let net = FakeNet(fixture.bodies)
@@ -372,6 +391,24 @@ private struct Fixture {
 }
 
 /// Answers Mojang's servers from a table, and counts what was asked for.
+/// Collects the download's log lines: the sink is called from the download's tasks.
+private final class LogRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [String] = []
+
+    func add(_ line: String) {
+        lock.lock()
+        kept.append(line)
+        lock.unlock()
+    }
+
+    var lines: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return kept
+    }
+}
+
 private final class FakeNet: MinecraftFiles.Transport, @unchecked Sendable {
     private let lock = NSLock()
     private let bodies: [String: Data]
