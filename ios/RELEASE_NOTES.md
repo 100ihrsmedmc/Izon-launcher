@@ -1,4 +1,4 @@
-Horizon iOS 0.2.1: performance, a heat guard and handier mods.
+IZON 0.2.1, built on Horizon iOS 0.2.1: performance, a heat guard and handier mods.
 
 ### New
 - The game is built with LTO (the `ios` profile): faster on the CPU
