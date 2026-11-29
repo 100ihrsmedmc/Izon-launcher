@@ -283,3 +283,4 @@ with `swiftc` plus a `FoundationNetworking` import and a SHA-1 stand-in for Cryp
 - The game files download is `ios/Horizon/GameFiles/MinecraftFiles.swift`: Mojang's own layout, SHA-1 and
   size checked, `.part` resume. `natives: false` in the app: only the desktop game runs a natives jar,
   and `horizon-prepare` reads the jars alone.
+- What the built app proves and what still rests on Linux measurements: [docs/ios-verification.md](docs/ios-verification.md).
