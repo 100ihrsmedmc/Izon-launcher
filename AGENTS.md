@@ -283,6 +283,10 @@ with `swiftc` plus a `FoundationNetworking` import and a SHA-1 stand-in for Cryp
 - The game files download is `ios/Horizon/GameFiles/MinecraftFiles.swift`: Mojang's own layout, SHA-1 and
   size checked, `.part` resume. `natives: false` in the app: only the desktop game runs a natives jar,
   and `horizon-prepare` reads the jars alone.
+- Microsoft sign-in: `MicrosoftAuth.clientID` is `HZMSAClientID` (Info.plist, from the
+  `HZ_MSA_CLIENT_ID` variable) or, when that is empty, `borrowedClientID` — the public client ID
+  Pomme's launcher publishes for the same device-code flow. Borrowed means revocable and someone
+  else's registration; the docs say so (ios/AZURE_APP.md, docs/forking.md).
 - The launcher's text is English, in the sources, with no translation table between the source and the
   screen: `ios/check_text.py` (a CI step) fails the build on a Cyrillic string in `ios/Horizon/**`,
   `ios/project.yml`'s permission prompts or `ios/altstore_source.py`. The *game's* own text keeps

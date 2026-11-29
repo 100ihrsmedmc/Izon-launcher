@@ -4,6 +4,11 @@ Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/rele
 
 ## Unreleased
 
+### New
+- Microsoft sign-in works in a build with no Azure registration of its own: the device-code flow
+  falls back to the public client ID Pomme's launcher publishes for the same flow. It is borrowed,
+  so register your own before shipping ([AZURE_APP.md](AZURE_APP.md)).
+
 ### Changed
 - The launcher, the touch controls and the system permission prompts are in English.
 

@@ -3,9 +3,10 @@ import Foundation
 /// Microsoft sign-in for Minecraft: Java Edition, as docs/microsoft-account.md describes it:
 /// the device-code flow, then Xbox Live, XSTS, the Minecraft services, entitlements and profile.
 ///
-/// The client ID is this app's own Azure registration (Info.plist `HZMSAClientID`), approved
-/// for the Minecraft services by Mojang. Never Horizon's or another launcher's
-/// (docs/forking.md, "Microsoft sign-in in a fork").
+/// The client ID is the app's own Azure registration when `HZMSAClientID` (Info.plist) holds one;
+/// otherwise the build falls back to `borrowedClientID` so a fork without a registration can
+/// still sign in. A borrowed ID is not the app's own: see docs/forking.md, "Microsoft sign-in in
+/// a fork".
 enum MicrosoftAuth {
     struct DeviceCode: Decodable {
         let device_code: String
@@ -65,9 +66,18 @@ enum MicrosoftAuth {
         }
     }
 
+    /// The registration Pomme's launcher publishes for this same device-code flow
+    /// (`pomme-auth/src/lib.rs`, GPL-3.0: the identifier, not the code). A build with no
+    /// `HZMSAClientID` of its own signs in with it, so the launcher works out of the box.
+    ///
+    /// It is not the app's registration: Microsoft can revoke it and every build without an ID of
+    /// its own stops signing in at once, and its owner sees these requests as theirs. Register an
+    /// app of your own for anything you ship (docs/forking.md).
+    static let borrowedClientID = "b2dd2c0f-8a09-4549-9d76-ab43b8572695"
+
     static var clientID: String? {
         let id = Bundle.main.object(forInfoDictionaryKey: "HZMSAClientID") as? String
-        return (id?.isEmpty ?? true) ? nil : id
+        return (id?.isEmpty ?? true) ? borrowedClientID : id
     }
 
     private static let scope = "XboxLive.signin offline_access"

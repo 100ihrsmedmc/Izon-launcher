@@ -34,6 +34,16 @@ struct MicrosoftAuthTests {
                                             expires_in: 900,
                                             interval: 2)
 
+        // A build with no ID of its own signs in with the borrowed one.
+        do {
+            let borrowed = MicrosoftAuth.borrowedClientID
+            check(borrowed.count == 36 && borrowed.filter { $0 == "-" }.count == 4
+                  && borrowed.allSatisfy { $0.isHexDigit || $0 == "-" },
+                  "the borrowed client ID is a GUID")
+            check(MicrosoftAuth.clientID == borrowed,
+                  "a build with no client ID of its own falls back to the borrowed one")
+        }
+
         // The device code itself.
         do {
             let http = FakeHTTP([.data(json(#"{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"https://microsoft.com/link","expires_in":900,"interval":5}"#), 200)])
@@ -43,6 +53,9 @@ struct MicrosoftAuthTests {
             check(got.verification_uri == "https://microsoft.com/link", "the device code's page")
             check(got.interval == 5 && got.expires_in == 900, "the device code's timing")
             check(clock.intervals.isEmpty, "asking for a code does not wait")
+            let body = http.requests.first?.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            check(body.contains("client_id=test-client"), "the code is asked for with the build's client ID")
+            check(body.contains("scope=XboxLive.signin"), "the code asks for Xbox Live sign-in")
         } catch {
             check(false, "device code: \(error)")
         }

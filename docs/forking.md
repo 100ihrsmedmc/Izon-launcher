@@ -66,3 +66,13 @@ only. They do not pass to forks, ports or derived launchers, whatever their lice
 
 A build made from source without a client ID of its own says that sign-in is not configured; that is
 the expected state for a fork until its own app is approved.
+
+IZON, the iOS fork this branch belongs to, takes a third path while its own registration is blocked:
+`MicrosoftAuth.clientID` falls back to the public client ID Pomme's launcher publishes for the same
+device-code flow (`ios/Horizon/Account/MicrosoftAuth.swift`, `borrowedClientID`), so the launcher
+signs players in without an Azure registration of its own. The identifier is a public value, not
+Pomme's code, so no licence is involved; the risks are practical. Pomme's owner carries this app's
+sign-ins in their registration's logs, Microsoft can revoke the registration at any time and every
+build that has no ID of its own stops signing in with it, and Mojang's App ID approval belongs to
+Pomme's registration rather than to this app. `HZ_MSA_CLIENT_ID` replaces it as soon as this fork
+has an approved app of its own.

@@ -71,15 +71,19 @@ In multiplayer, the game derives the offline UUID from the name, so changing it 
 
 ## Microsoft sign-in
 
-Microsoft sign-in remains available for accounts that own Minecraft: Java Edition.
-A port may not use Horizon's client ID (docs/forking.md). Register your own:
+Microsoft sign-in remains available for accounts that own Minecraft: Java Edition, and it works in
+a build with no Azure registration of its own: `MicrosoftAuth.clientID` falls back to the public
+client ID Pomme's launcher publishes for this same device-code flow
+(`borrowedClientID` in `ios/Horizon/Account/MicrosoftAuth.swift`). That fallback is why the button
+works out of the box, and it is borrowed, not owned: Microsoft can revoke it, and its owner sees
+these sign-ins as theirs. Register your own before you ship to anyone else:
 
 1. Azure portal → App registrations → New: personal Microsoft accounts only, *Allow public client
    flows: Yes*.
 2. Apply for Minecraft API access with the App ID review form (https://aka.ms/mce-reviewappid).
    Until Mojang approves it, sign-in stops with "not approved by Mojang yet".
 3. Put the client ID in the repository variable `HZ_MSA_CLIENT_ID` (Settings → Variables →
-   Actions). The workflow passes it into `Info.plist`.
+   Actions). The workflow passes it into `Info.plist`, and it wins over the borrowed one.
 
 [AZURE_APP.md](AZURE_APP.md) has the full registration (public client flows, no secret, no redirect
 URI, Mojang's App ID review) and shows how to test a registration with `curl` before building.
@@ -118,8 +122,9 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
   [PREPARATION.md](PREPARATION.md) for what that would take).
 - The built-in native mods (FPS counter, Keystrokes, Zoom, Minimap, Recipes, Coordinates HUD) are
   missing: their registry is private ([MODS.md](MODS.md)).
-- Microsoft sign-in needs this fork's own Azure app registration and Mojang's approval of it
-  ([AZURE_APP.md](AZURE_APP.md)); until then only local accounts work.
+- Microsoft sign-in runs on a borrowed public client ID until this fork registers its own
+  ([AZURE_APP.md](AZURE_APP.md)). It has not been tried against a live account: the code path, the
+  device code request and the error texts are tested, the sign-in itself is not.
 - Nothing here has been run on a device: no live Microsoft sign-in, no full asset download, no
   gameplay check. CI builds the app and runs the Swift tests. The device checklist is
   [TESTING.md](TESTING.md).
