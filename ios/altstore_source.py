@@ -29,7 +29,8 @@ for r in gh("release", "list", "--limit", "100", "--json", "tagName"):
         continue
     rel = gh("release", "view", tag, "--json", "tagName,publishedAt,createdAt,body,assets")
     version = tag.removeprefix("ios-v")
-    ipa = next((a for a in rel["assets"] if a["name"] == f"Horizon-{version}.ipa"), None)
+    names = (f"IZON-{version}.ipa", f"Horizon-{version}.ipa")
+    ipa = next((a for a in rel["assets"] if a["name"] in names), None)
     if ipa is None:
         continue
     notes = (rel.get("body") or "").split("\n---", 1)[0].strip()
