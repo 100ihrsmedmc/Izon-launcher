@@ -23,12 +23,21 @@ final class GameFilesStore: ObservableObject {
 
     func start(into directory: URL = Paths.minecraft) {
         guard !isDownloading else { return }
+        LauncherLog.note("ui: download pressed")
         let box = MinecraftFiles.ProgressBox()
         state = .downloading(box.current)
+        LauncherLog.note("ui: progress view shown")
         // The download runs off the main thread; this reads its counters for the bar.
         ticker = Task { [weak self] in
+            var ticks = 0
             while !Task.isCancelled {
                 self?.state = .downloading(box.current)
+                ticks += 1
+                if ticks % 16 == 0 {
+                    let now = box.current
+                    LauncherLog.note("ui: alive, \(now.filesDone)/\(now.filesTotal) files, "
+                                     + "\(now.bytesDone) bytes")
+                }
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
         }
@@ -62,6 +71,7 @@ final class GameFilesStore: ObservableObject {
         ticker?.cancel()
         ticker = nil
         download = nil
+        LauncherLog.note("ui: finished, \(state)")
         self.state = state
     }
 }
