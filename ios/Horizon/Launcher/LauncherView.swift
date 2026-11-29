@@ -58,7 +58,9 @@ struct LauncherView: View {
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $showSignIn) { SignInView().presentationDetents([.large]) }
-        .sheet(isPresented: $showGameFiles) { GameFilesView().presentationDetents([.large]) }
+        .sheet(isPresented: $showGameFiles) {
+            GameFilesView(files: model.gameFiles).presentationDetents([.large])
+        }
         .fullScreenCover(isPresented: $showControls) {
             ZStack {
                 LauncherBackdrop()
