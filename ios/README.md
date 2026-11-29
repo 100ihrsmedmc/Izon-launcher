@@ -109,7 +109,9 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 
 - Controllers (GameController.framework): gilrs has no iOS backend, so `controllers` is off.
 - Horizon's extras (Discord, friends, heartbeat) are off.
-- Quitting the game ends the app. iOS can't restart a winit loop, so there is no way back to the launcher.
+- Quitting the game: iOS can't end an app programmatically, so winit ignores the request to stop
+  its loop, and the app stays on the game's view. [Quitting the game](#quitting-the-game) below has
+  what the code does and what a return to the launcher would take.
 - The system clipboard: text copied in the game pastes only in the game.
 - Preparing the resources on the device: `horizon-prepare` runs Java exporters, and iOS has no Java,
   so the downloaded files are prepared on a computer (Resources above, and
@@ -119,4 +121,49 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 - Microsoft sign-in needs this fork's own Azure app registration and Mojang's approval of it
   ([AZURE_APP.md](AZURE_APP.md)); until then only local accounts work.
 - Nothing here has been run on a device: no live Microsoft sign-in, no full asset download, no
-  gameplay check. CI builds the app and runs the Swift tests.
+  gameplay check. CI builds the app and runs the Swift tests. The device checklist is
+  [TESTING.md](TESTING.md).
+
+## Quitting the game
+
+**What happens now.** The game saves the world, then asks the event loop to end
+(`poll_closing_save` → `event_loop.exit()` in `game/window_handler.rs`). On iOS that request does
+nothing: winit's backend logs "`ControlFlow::Exit` ignored on iOS"
+(`winit-0.30.13/src/platform_impl/ios/event_loop.rs`) and its `run` ends in `unreachable!()` after
+`UIApplicationMain`, so `ApplicationHandler::exiting` — and with it `Game::shut_down` — is never
+delivered. The world is already saved by then, so nothing is lost; the app simply stays on the
+game's view, and leaving it takes the app switcher.
+
+**A return to the launcher is possible, and the loop does not have to restart.** `crates/horizon-client/src/ios.rs`
+already runs the launcher and the game on one loop, holds the game as `Root { game: Option<Box<dyn
+Handoff>> }`, and already goes back to the launcher when a game fails (`error_text` → `game_failed`
+→ `hz_swift_game_failed` → `AppBridge.gameFailed()` → `showLauncher()`). A quit needs the same trip,
+with four pieces:
+
+1. `Handoff` grows `fn finished(&mut self) -> bool`; the game sets it where it asks the loop to end
+   after a quit save (the `Ok(true) => event_loop.exit()` arm of `idle`).
+2. `Root::about_to_wait` sees it, calls a `Handoff::shut_down` (because `exiting` never arrives),
+   drops the game, and clears `window`, `PLAYING` and `ARGS`.
+3. A new hook `game_finished` → `hz_swift_game_finished` → `AppBridge.gameFinished()`: hide and drop
+   the controls window, then `showLauncher()` (which recreates the launcher window `gameStarted()`
+   set to nil).
+4. Play again: `entry::main()` runs a second time in the same loop. The hooks it installs are
+   `OnceLock`s set to the same functions, `logging::init` keeps the first logger, and `Options::read`
+   re-reads the game's folder, so a second start reuses all of it.
+
+**What makes it a device-only question.** Dropping the game has to release the Metal surface, the
+GPU device, the audio output, the world's threads and the game's winit window, and the next Play has
+to create a window and a renderer again in the same process. Nothing in CI exercises that pair of
+steps, and a leak would show as a lower `os_proc_available_memory` headroom on the second start
+(§2 of [TESTING.md](TESTING.md)). The controls overlay must be dropped with it, or it keeps sending
+`hz_input` lines to a game that is gone.
+
+Size: about 80–100 lines across `crates/horizon-client/src/ios.rs`, `game/window_handler.rs`,
+`game/loading_screen.rs`, `crates/horizon-ios/src/lib.rs` and `ios/Horizon/App/AppBridge.swift`, and
+a device round. It is not in this branch; it should be its own change, after the device round says
+what a quit does today.
+
+**If the stuck view can't wait**, the smallest honest change is to end the process deliberately on
+quit (`std::process::exit(0)`), which is what this page used to claim happens. Apple's guidance is
+against ending an app yourself, and it still loses the launcher, so it is a stopgap, not the fix.
+
