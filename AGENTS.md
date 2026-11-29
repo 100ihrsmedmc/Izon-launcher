@@ -283,4 +283,8 @@ with `swiftc` plus a `FoundationNetworking` import and a SHA-1 stand-in for Cryp
 - The game files download is `ios/Horizon/GameFiles/MinecraftFiles.swift`: Mojang's own layout, SHA-1 and
   size checked, `.part` resume. `natives: false` in the app: only the desktop game runs a natives jar,
   and `horizon-prepare` reads the jars alone.
+- The launcher's text is English, in the sources, with no translation table between the source and the
+  screen: `ios/check_text.py` (a CI step) fails the build on a Cyrillic string in `ios/Horizon/**`,
+  `ios/project.yml`'s permission prompts or `ios/altstore_source.py`. The *game's* own text keeps
+  Horizon's ~85 language packs, which is a different thing.
 - What the built app proves and what still rests on Linux measurements: [docs/ios-verification.md](docs/ios-verification.md).

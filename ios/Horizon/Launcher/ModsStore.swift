@@ -377,7 +377,7 @@ final class ModsStore: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .noFile: return "The project has no file for this game."
-            case .size: return "The file did not download whole."
+            case .size: return "The file did not download completely."
             case .hash: return "The file did not match its checksum."
             }
         }
