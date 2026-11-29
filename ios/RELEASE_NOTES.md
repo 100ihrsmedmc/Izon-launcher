@@ -9,10 +9,17 @@ Horizon iOS 0.2.1: performance, a heat guard and handier mods.
 - Mods: the "In game" tab opens first; "Enable all" and "Disable all" for Rust mods
 - Bigger launcher tabs that respond when switched
 
+### Sign-in and text
+- Microsoft sign-in works in a build with no Azure registration of its own: the device-code flow
+  falls back to the public client ID Pomme's launcher publishes for the same flow. It is borrowed:
+  its owner carries these sign-ins and Microsoft can revoke it, so register your own for a fork you
+  ship (ios/AZURE_APP.md).
+- The launcher, the touch controls and the system permission prompts are in English
+
 ### Fixed
 - The app's version in iOS and AltStore is the real one (it said 1.0)
 
 Full list: ios/CHANGELOG.md
 
 ### Install
-Unsigned IPA: install with AltStore, SideStore or Sideloadly. Requires iOS 17+. AltStore / SideStore source: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`. Game files come from your own copy of Minecraft Java.
+Unsigned IPA: install with AltStore, SideStore or Sideloadly. Requires iOS 17+. AltStore / SideStore source: `https://github.com/100ihrsmedmc/Izon-launcher/releases/latest/download/altstore.json`. Game files come from your own copy of Minecraft Java.

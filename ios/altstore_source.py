@@ -7,11 +7,15 @@ result as `altstore.json`, so the source URL is always
 https://github.com/<repo>/releases/latest/download/altstore.json
 """
 import json
+import os
 import subprocess
 import sys
 
 REPO = sys.argv[1] if len(sys.argv) > 1 else "neosay-dev/horizon-ios"
-RAW = f"https://raw.githubusercontent.com/{REPO}/ios-port"
+# The icons and screenshots come from the commit that built the release: a fork need not keep
+# upstream's `ios-port` branch, and a branch would drift from the build anyway.
+REF = (sys.argv[2] if len(sys.argv) > 2 else os.environ.get("GITHUB_SHA", "ios-port"))
+RAW = f"https://raw.githubusercontent.com/{REPO}/{REF}"
 
 
 def gh(*args):
@@ -41,7 +45,7 @@ for r in gh("release", "list", "--limit", "100", "--json", "tagName"):
 versions.sort(key=lambda v: [int(p) if p.isdigit() else p for p in v["version"].split(".")], reverse=True)
 
 source = {
-    "name": "Horizon iOS",
+    "name": "IZON",
     "identifier": "dev.neosay.horizon.source",
     "subtitle": "Minecraft Java Edition 26.3 in Rust",
     "description": "An unofficial Horizon port for iOS. The game files come from your own copy of Minecraft: Java Edition.",
@@ -49,7 +53,7 @@ source = {
     "website": f"https://github.com/{REPO}",
     "tintColor": "#B9A4FF",
     "apps": [{
-        "name": "Horizon",
+        "name": "IZON",
         "bundleIdentifier": "dev.neosay.horizon",
         "developerName": "neosay-dev",
         "subtitle": "Minecraft Java Edition 26.3 in Rust",

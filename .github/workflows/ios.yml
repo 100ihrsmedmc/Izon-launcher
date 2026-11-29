@@ -176,7 +176,7 @@ jobs:
         run: |
           if [ -n "$RELEASE" ]; then tag="ios-v${RELEASE#v}"; else tag="${GITHUB_REF_NAME}"; fi
           gh release view "$tag" >/dev/null 2>&1 \
-            || gh release create "$tag" --target "$GITHUB_SHA" --title "Horizon iOS ${tag#ios-v}" \
+            || gh release create "$tag" --target "$GITHUB_SHA" --title "IZON ${tag#ios-v}" \
               --notes-file ios/RELEASE_NOTES.md --latest
           cp IZON-unsigned.ipa "IZON-${tag#ios-v}.ipa"
           gh release upload "$tag" "IZON-${tag#ios-v}.ipa" --clobber
