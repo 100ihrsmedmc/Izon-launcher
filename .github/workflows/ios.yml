@@ -1,6 +1,7 @@
 # The iOS app: the Rust game as a static library, the Swift launcher, an unsigned IPA to sideload.
-# Runs on iOS port changes, or manually (Actions → iOS → Run workflow). Optional HZ_MSA_CLIENT_ID:
-# your own Azure app's client ID, approved by Mojang (ios/README.md).
+# Runs on iOS port changes, on pull requests into a launcher branch, or manually
+# (Actions → iOS → Run workflow). Optional HZ_MSA_CLIENT_ID: your own Azure app's client ID,
+# approved by Mojang (ios/README.md).
 name: iOS
 
 on:
@@ -14,13 +15,20 @@ on:
     branches: [ios-port]
     # A release: push a tag `ios-v<version>`; the IPA goes onto the GitHub release of that tag.
     tags: ['ios-v*']
-    paths:
+    paths: &ios-paths
       - .github/workflows/ios.yml
       - .cargo/**
       - Cargo.toml
       - Cargo.lock
       - crates/**
       - ios/**
+  # A pull request into a launcher branch builds the app and leaves the IPA on the run, so a
+  # reviewer can sideload exactly the code under review. The Release step stays off: it needs a
+  # tag or the manual input. A pull request from a fork gets a read-only token, which is all the
+  # build uses.
+  pull_request:
+    branches: [ios-port, 'izon/**', 'openhands/**']
+    paths: *ios-paths
 
 concurrency:
   group: ios-${{ github.ref }}
