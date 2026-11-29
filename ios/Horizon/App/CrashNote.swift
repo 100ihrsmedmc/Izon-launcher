@@ -12,7 +12,10 @@ enum CrashNote {
     private static var path: [CChar] = []
     /// Opened once: a signal handler cannot open a file.
     private static var fd: Int32 = -1
-    private static var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 128)
+    /// Allocated once: a handler cannot allocate, and a Swift array read there trips the
+    /// exclusivity check.
+    private static let frames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 128)
+    private static let scratch = UnsafeMutablePointer<CChar>.allocate(capacity: 96)
 
     private static var logs: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -36,6 +39,8 @@ enum CrashNote {
         var alt = stack_t(ss_sp: UnsafeMutableRawPointer.allocate(byteCount: altSize, alignment: 16),
                           ss_size: altSize, ss_flags: 0)
         sigaltstack(&alt, nil)
+        // Warm the unwinder: its first call loads what it needs, which cannot happen in a handler.
+        _ = backtrace(frames, 128)
         let handler: @convention(c) (Int32) -> Void = { number in
             CrashNote.writeHeader(number)
             CrashNote.writeStack()
@@ -65,18 +70,31 @@ enum CrashNote {
         }
     }
 
+    /// Built by hand: a Swift string there allocates, and the runtime is in no state to.
     private static func writeHeader(_ number: Int32) {
         guard fd >= 0 else { return }
-        let text = "\nsignal \(number) (\(String(cString: strsignal(number))))"
-            + " on thread \(pthread_main_np() == 1 ? "main" : "other")\n\n"
-        text.utf8CString.withUnsafeBufferPointer { buf in
-            _ = Darwin.write(fd, buf.baseAddress, max(buf.count - 1, 0))
+        var i = 0
+        for byte in "\nsignal ".utf8 {
+            scratch[i] = CChar(bitPattern: byte)
+            i += 1
         }
+        if number >= 10 {
+            scratch[i] = CChar(48 + (number / 10) % 10)
+            i += 1
+        }
+        scratch[i] = CChar(48 + number % 10)
+        i += 1
+        let tail = pthread_main_np() == 1 ? " on thread main\n\n" : " on thread other\n\n"
+        for byte in tail.utf8 {
+            scratch[i] = CChar(bitPattern: byte)
+            i += 1
+        }
+        _ = Darwin.write(fd, scratch, i)
     }
 
     private static func writeStack() {
         guard fd >= 0 else { return }
-        let count = backtrace(&frames, Int32(frames.count))
+        let count = backtrace(frames, 128)
         guard count > 0 else {
             let text = "no stack: backtrace returned nothing\n"
             text.utf8CString.withUnsafeBufferPointer { buf in
@@ -84,7 +102,7 @@ enum CrashNote {
             }
             return
         }
-        backtrace_symbols_fd(&frames, count, fd)
+        backtrace_symbols_fd(frames, count, fd)
     }
 
     fileprivate static func write(_ text: String) {
