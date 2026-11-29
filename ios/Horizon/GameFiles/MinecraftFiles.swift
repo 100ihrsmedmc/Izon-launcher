@@ -65,25 +65,25 @@ enum MinecraftFiles {
         var errorDescription: String? {
             switch self {
             case .badVersionFile(let why):
-                return String(localized: "Файл версии Minecraft не прочитан: \(why)")
+                return String(localized: "Minecraft's version file could not be read: \(why)")
             case .badAssetIndex:
-                return String(localized: "В индексе ресурсов Minecraft нет списка файлов.")
+                return String(localized: "Minecraft's asset index lists no files.")
             case .badAssetHash(let hash):
-                return String(localized: "Неправильный хеш ресурса: \(hash)")
+                return String(localized: "Bad asset hash: \(hash)")
             case .unsafePath(let path):
-                return String(localized: "Небезопасный путь в файле версии: \(path)")
+                return String(localized: "Unsafe path in the version file: \(path)")
             case .http(let url, let code):
-                return String(localized: "Сервер Mojang ответил \(code): \(url.lastPathComponent)")
+                return String(localized: "Mojang's server answered \(code): \(url.lastPathComponent)")
             case .wrongSize(_, let listed, let got):
-                return String(localized: "Файл весит \(got) байт, а Mojang указывает \(listed).")
+                return String(localized: "The file is \(got) bytes, Mojang lists \(listed).")
             case .wrongHash(let url):
-                return String(localized: "Файл не совпал с SHA-1 от Mojang: \(url.lastPathComponent)")
+                return String(localized: "The file does not match Mojang's SHA-1: \(url.lastPathComponent)")
             case .incomplete(let name):
-                return String(localized: "Скачивание не закончено: \(name)")
+                return String(localized: "The download did not finish: \(name)")
             case .failed(let url, let why):
-                return String(localized: "Не скачалось: \(url.lastPathComponent) — \(why)")
+                return String(localized: "Not downloaded: \(url.lastPathComponent) — \(why)")
             case .notEnoughSpace(let needed, let free):
-                return String(localized: "Не хватает места: нужно \(MinecraftFiles.gigabytes(needed)), свободно \(MinecraftFiles.gigabytes(free)). Освободи место и повтори.")
+                return String(localized: "Not enough space: \(MinecraftFiles.gigabytes(needed)) needed, \(MinecraftFiles.gigabytes(free)) free. Free some space and try again.")
             }
         }
     }
@@ -381,7 +381,7 @@ enum MinecraftFiles {
     }
 
     static func gigabytes(_ bytes: Int64) -> String {
-        String(format: "%.1f ГБ", Double(bytes) / 1_000_000_000)
+        String(format: "%.1f GB", Double(bytes) / 1_000_000_000)
     }
 
     private static func readJSON(_ url: URL) throws -> [String: Any] {

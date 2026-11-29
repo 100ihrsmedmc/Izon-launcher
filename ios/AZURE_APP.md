@@ -46,7 +46,7 @@ beyond the endpoints above (Pomme is Rust, GPL-3.0; IZON's Swift implementation 
 7. **Mojang's approval.** Microsoft's token only buys an Xbox Live token. The Minecraft services
    (`api.minecraftservices.com/authentication/login_with_xbox`) refuse apps Mojang has not approved:
    apply with the App ID review form <https://aka.ms/mce-reviewappid>, giving the client ID. Until it
-   is approved, sign-in stops at `AuthError.notApproved` — "Это приложение ещё не одобрено Mojang".
+   is approved, sign-in stops at `AuthError.notApproved` — "Mojang has not approved this app for sign-in yet".
    `docs/microsoft-account.md` is the upstream description of the same requirement.
 
 ## Put the ID in the build

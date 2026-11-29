@@ -144,7 +144,7 @@ final class LauncherModel: ObservableObject {
             }
             let message: String?
             if !FileManager.default.fileExists(atPath: source.appendingPathComponent("horizon-resources.json").path) {
-                message = String(localized: "В этой папке нет horizon-resources.json. Выбери папку .local/horizon-client/26.3, подготовленную horizon-prepare.")
+                message = String(localized: "This folder has no horizon-resources.json. Choose the .local/horizon-client/26.3 folder horizon-prepare made.")
             } else {
                 do {
                     try? FileManager.default.removeItem(at: Paths.resources)
@@ -187,7 +187,7 @@ final class LauncherModel: ObservableObject {
                 }
                 let json = String(data: try JSONSerialization.data(withJSONObject: args), encoding: .utf8)!
                 if !json.withCString({ hz_play($0) }) {
-                    status = String(localized: "Не удалось передать параметры игре.")
+                    status = String(localized: "The arguments could not be passed to the game.")
                 }
             } catch {
                 status = error.localizedDescription

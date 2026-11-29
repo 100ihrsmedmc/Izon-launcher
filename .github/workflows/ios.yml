@@ -59,6 +59,9 @@ jobs:
           swiftc ios/Horizon/Account/LocalAccount.swift ios/Tests/LocalAccountTests.swift -o "$test_dir/local-account-tests"
           "$test_dir/local-account-tests"
 
+      - name: Launcher text is English
+        run: python3 ios/check_text.py
+
       - name: Microsoft sign-in tests
         run: |
           test_dir=$(mktemp -d)

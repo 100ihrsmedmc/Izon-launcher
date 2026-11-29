@@ -90,8 +90,8 @@ final class AppBridge {
 
     func gameFailed() {
         let reason = hz_last_error().map { String(cString: $0) }
-        launcher.status = reason.map { String(localized: "Игра не запустилась: \($0)") }
-            ?? String(localized: "Игра не запустилась. Журнал: Файлы → Horizon → logs.")
+        launcher.status = reason.map { String(localized: "The game did not start: \($0)") }
+            ?? String(localized: "The game did not start. Log: Files → Horizon → logs.")
         showLauncher()
     }
 }

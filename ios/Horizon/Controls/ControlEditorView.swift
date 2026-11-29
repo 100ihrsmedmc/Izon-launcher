@@ -18,7 +18,7 @@ struct ControlEditorView: View {
                 Color.black.opacity(0.45).ignoresSafeArea()
                     .onTapGesture { selected = nil }
                 if mode == .menu {
-                    Text("Меню, инвентарь, сундуки: кнопки над виртуальной мышью")
+                    Text("Menus, inventory, chests: the buttons above the virtual mouse")
                         .font(.footnote).foregroundStyle(.white.opacity(0.6))
                         .allowsHitTesting(false)
                 }
@@ -58,25 +58,25 @@ struct ControlEditorView: View {
         GlassGroup {
             HStack(spacing: 12) {
                 Picker("", selection: $mode) {
-                    Text("В игре").tag(ControlLayout.Mode.play)
-                    Text("В меню").tag(ControlLayout.Mode.menu)
+                    Text("In game").tag(ControlLayout.Mode.play)
+                    Text("In menus").tag(ControlLayout.Mode.menu)
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 220)
                 Button { selected = nil; layout.reset(mode) } label: {
-                    Label("Сбросить", systemImage: "arrow.counterclockwise")
+                    Label("Reset", systemImage: "arrow.counterclockwise")
                 }
                 .glassButton()
                 Spacer()
                 Button { adding = true } label: {
-                    Label("Кнопка", systemImage: "plus")
+                    Label("Button", systemImage: "plus")
                 }
                 .glassButton()
                 Button {
                     layout.save()
                     onDone()
                 } label: {
-                    Label("Готово", systemImage: "checkmark")
+                    Label("Done", systemImage: "checkmark")
                 }
                 .glassButton(prominent: true)
             }
@@ -95,7 +95,7 @@ struct ControlEditorView: View {
         let value = button.wrappedValue
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                TextField("Название", text: button.label)
+                TextField("Name", text: button.label)
                     .font(.headline)
                 Spacer()
                 if value.action != .joystick && value.action != .hotbar {
@@ -104,24 +104,24 @@ struct ControlEditorView: View {
                 }
             }
             HStack {
-                Text("Размер")
+                Text("Size")
                 Slider(value: button.size, in: value.action == .hotbar ? 180...720 : 32...220)
             }
             HStack {
-                Text("Прозрачность")
+                Text("Opacity")
                 Slider(value: button.opacity, in: 0.1...1)
             }
             switch value.action {
             case .key, .mouse, .combo:
                 HStack {
-                    Text("Высота")
+                    Text("Height")
                     Slider(value: button.aspect, in: 0.4...1.6)
                 }
-                Toggle("Нажатие переключает (вкл/выкл)", isOn: button.toggle)
+                Toggle("A tap toggles it (on/off)", isOn: button.toggle)
                 ComboEditor(action: button.action)
             case .wheel, .keyboard, .chat, .editLayout:
                 HStack {
-                    Text("Высота")
+                    Text("Height")
                     Slider(value: button.aspect, in: 0.4...1.6)
                 }
             default:
@@ -182,7 +182,7 @@ private struct ComboEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Клавиши (зажимаются вместе, по порядку)").font(.subheadline.bold())
+            Text("Keys (held together, in order)").font(.subheadline.bold())
             FlowRow(items: parts) { index, part in
                 HStack(spacing: 4) {
                     Text(KeyCatalog.label(part)).font(.callout.monospaced().bold())
@@ -198,7 +198,7 @@ private struct ComboEditor: View {
                 .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.5)))
             }
-            Button { picking = true } label: { Label("Добавить клавишу", systemImage: "plus") }
+            Button { picking = true } label: { Label("Add a key", systemImage: "plus") }
                 .glassButton()
         }
         .sheet(isPresented: $picking) {
@@ -244,11 +244,11 @@ private struct KeyPickerSheet: View {
                     }
                 }
             }
-            .searchable(text: $search, prompt: "Найти клавишу")
-            .navigationTitle("Клавиша")
+            .searchable(text: $search, prompt: "Find a key")
+            .navigationTitle("Key")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
     }
@@ -312,24 +312,24 @@ private struct AddControlSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Особые") {
-                    special("Клавиатура", "keyboard", .keyboard)
-                    special("Колёсико вверх", "chevron.up", .wheel(1))
-                    special("Колёсико вниз", "chevron.down", .wheel(-1))
-                    special("Чат", "bubble.left", .chat)
-                    special("Редактор раскладки", "slider.horizontal.3", .editLayout)
+                Section("Special") {
+                    special("Keyboard", "keyboard", .keyboard)
+                    special("Wheel up", "chevron.up", .wheel(1))
+                    special("Wheel down", "chevron.down", .wheel(-1))
+                    special("Chat", "bubble.left", .chat)
+                    special("Layout editor", "slider.horizontal.3", .editLayout)
                 }
-                Section("Своя кнопка") {
-                    TextField("Название", text: $label)
+                Section("Custom button") {
+                    TextField("Name", text: $label)
                     ComboEditor(action: $action)
-                    Toggle("Нажатие переключает (вкл/выкл)", isOn: $toggle)
+                    Toggle("A tap toggles it (on/off)", isOn: $toggle)
                 }
             }
-            .navigationTitle("Новая кнопка")
+            .navigationTitle("New button")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Добавить") {
+                    Button("Add") {
                         let auto = action.parts.map(KeyCatalog.label).joined(separator: "+")
                         add(ControlButton(label: label.isEmpty ? auto : label,
                                           symbol: nil, action: action, x: 0.5, y: 0.5, size: 56,

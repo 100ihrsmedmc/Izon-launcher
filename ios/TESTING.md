@@ -29,7 +29,7 @@ Prerequisites: an iPhone or iPad on iOS 17+, a signing route (AltStore, SideStor
 TrollStore), and — for sign-in — an Azure app of this fork's own ([AZURE_APP.md](AZURE_APP.md))
 approved by Mojang.
 
-Keep the app's folder at hand in the Files app: **Файлы → На iPhone → Horizon**, holding `game`
+Keep the app's folder at hand in the Files app: **Files → On My iPhone → Horizon**, holding `game`
 (the game's own files), `logs`, `minecraft` (Mojang's files) and `resources`. Inside `logs`:
 `logs/latest.log` is the game's log (the app's `--home` is `Documents/logs` and the game logs in
 `home/logs`), `startup-trace.json` names the last step of the last start, `last-error.txt` is a start
@@ -40,7 +40,7 @@ that failed.
 | # | Do | Expect |
 |---|---|---|
 | 1.1 | Sideload the IPA | Home screen shows **IZON**; the launcher's top bar and heading read IZON; bundle `dev.neosay.horizon`, version 0.2.1 (3) |
-| 1.2 | Launch cold, first time after install | The launcher appears within a few seconds, no white or black screen first; Play says «Нужны файлы»; Settings and Play both offer «Файлы игры» |
+| 1.2 | Launch cold, first time after install | The launcher appears within a few seconds, no white or black screen first; Play says “Files needed”; Settings and Play both offer «Файлы игры» |
 | 1.3 | Kill from the app switcher, relaunch | Settings and the touch layout are as you left them (`Library/Horizon/launcher.json`, `controls-v2.json`) |
 | 1.4 | Change a setting, kill, relaunch | It survived |
 
@@ -80,7 +80,7 @@ Record: the file before and after, and any setting the preset failed to apply.
 | # | Do | Expect |
 |---|---|---|
 | 4.1 | Play a world | The launcher hides and the game's window takes over; the touch controls appear only in the world, with no screen open. Record seconds to title and to world |
-| 4.2 | Make a start fail: delete a file inside `Documents/resources/26.3` (keep `horizon-resources.json`, or the launcher refuses before Play) and play | The launcher comes back saying «Игра не запустилась: …» with the reason from `hz_last_error`; `logs/last-error.txt` holds it and `logs/startup-trace.json` names the last step that ran. Record all three |
+| 4.2 | Make a start fail: delete a file inside `Documents/resources/26.3` (keep `horizon-resources.json`, or the launcher refuses before Play) and play | The launcher comes back saying “The game did not start: …” with the reason from `hz_last_error`; `logs/last-error.txt` holds it and `logs/startup-trace.json` names the last step that ran. Record all three |
 | 4.3 | Pause → Save and Quit to Title, then reopen the world | Position, inventory and the world's changes survived |
 | 4.4 | Title screen → Quit Game | **Open question.** Today the code asks the event loop to end, and winit's iOS backend ignores that (README, "Quitting the game"). Write down exactly what you see: the app stays on the title screen, a frozen frame, a black screen, or the app disappears. Do not force-quit until you have written it down |
 | 4.5 | Home button mid-game for a minute, then back | The game resumes; no black screen, no lost world |
@@ -92,7 +92,7 @@ Record: 4.1's timings, what 4.4 actually does, and whether 4.3's save is complet
 
 | # | Do | Expect |
 |---|---|---|
-| 5.1 | Файлы игры → Скачать | Progress by files and bytes; the app stays responsive; several hundred MB (assets dominate). Record total MB and time |
+| 5.1 | Game files → Download | Progress by files and bytes; the app stays responsive; several hundred MB (assets dominate). Record total MB and time |
 | 5.2 | Download again, untouched | It asks for nothing: every file's size and SHA-1 matched. Record the bytes |
 | 5.3 | Change one byte in a file under `Documents/minecraft`, download again | Only that file is fetched again |
 | 5.4 | Force-quit mid-download, reopen, download again | It continues from the `.part` files, not from zero. Record the bytes of the second run |
@@ -105,14 +105,14 @@ Record: 5.1's totals, 5.4's bytes, and any file that fails twice.
 
 | # | Do | Expect |
 |---|---|---|
-| 6.1 | Build without `HZ_MSA_CLIENT_ID` | The button says «В этой сборке нет Microsoft Client ID…» — the expected state, not a bug |
-| 6.2 | With a client ID: tap Microsoft sign-in | A sheet with a code, Copy, and the Microsoft page; entering the code on another device moves the sheet to «Вход выполнен» by itself. Record the wait |
+| 6.1 | Build without `HZ_MSA_CLIENT_ID` | The button says “Not available in this build: no client ID.” — the expected state, not a bug |
+| 6.2 | With a client ID: tap Microsoft sign-in | A sheet with a code, Copy, and the Microsoft page; entering the code on another device moves the sheet to “Signed in: <name>” by itself. Record the wait |
 | 6.3 | Sign in with an account that owns Java Edition | Play works; the name shown is the Minecraft name |
-| 6.4 | If you have a second account without Java Edition, sign in with it | «На этом аккаунте не куплен Minecraft: Java Edition.» (the `mcstore` entitlement check). If you have only one account, say so and skip |
-| 6.5 | Cancel on the Microsoft page | «Вход отменён» |
-| 6.6 | Let a code expire (about 15 minutes) | «Код истёк. Попробуй ещё раз.» |
-| 6.7 | Airplane mode during the poll | «Нет связи с Microsoft: …» |
-| 6.8 | A child account, a region-blocked account, an account that needs age verification, if you have them | «Детский аккаунт: …», «Xbox Live недоступен в стране этого аккаунта.», «Аккаунту нужно подтвердить возраст на xbox.com.» |
+| 6.4 | If you have a second account without Java Edition, sign in with it | “This account does not own Minecraft: Java Edition.” (the `mcstore` entitlement check). If you have only one account, say so and skip |
+| 6.5 | Cancel on the Microsoft page | “Sign-in cancelled.” |
+| 6.6 | Let a code expire (about 15 minutes) | “The code expired. Try again.” |
+| 6.7 | Airplane mode during the poll | “Cannot reach Microsoft: …” |
+| 6.8 | A child account, a region-blocked account, an account that needs age verification, if you have them | “A child account: …”, “Xbox Live is not available in this account's country.”, “This account must confirm its age at xbox.com.” |
 | 6.9 | Force-quit and reopen | Still signed in. Tokens are in the keychain (`dev.horizon.ios.account`, keys `microsoft` and `session`, ThisDeviceOnly, so a backup to another phone does not carry them) |
 | 6.10 | Leave it signed in overnight (the Minecraft token lasts about 24 h), Play the next day | It refreshes silently — MSA refresh token, XSTS, `login_with_xbox`, entitlements, profile — and enters the world without a new code. Record whether the name changed |
 | 6.11 | Search `logs/latest.log` for `eyJ` and for the access token | Nothing: no token reaches the log. `tmp/horizon-session.json` exists only during a Play and is gone once the game has read it; its permissions are `0600` |
@@ -123,7 +123,7 @@ Record: which messages appeared, the exact text of any that differs, and 6.10's 
 
 | # | Do | Expect |
 |---|---|---|
-| 7.1 | On a computer: `horizon-prepare --minecraft-dir <the downloaded folder>`, then import the `26.3` folder in the launcher | The eyebrow changes from «Нужны файлы» to «Готово» |
+| 7.1 | On a computer: `horizon-prepare --minecraft-dir <the downloaded folder>`, then import the `26.3` folder in the launcher | The eyebrow changes from “Files needed” to “Done” |
 | 7.2 | Play | Terrain, sky and mobs render; the stick walks; drag looks; Attack/Use break and place; the virtual mouse clicks menu buttons; inventory stacks move with LMB held; sound plays; Pause (Esc) opens the game menu |
 | 7.3 | Mods | The Modrinth tab lists projects and installs a resource pack; the Horizon tab reports the registry is unavailable ([MODS.md](MODS.md)) |
 | 7.4 | Local account: create, rename, delete, then Play | Works without Microsoft; the game shows that name |

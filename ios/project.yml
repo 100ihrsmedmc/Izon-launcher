@@ -79,10 +79,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Servers and LAN worlds on the local network: without this text iOS blocks those
         # connections without asking (iOS 14+).
-        NSLocalNetworkUsageDescription: Horizon подключается к серверам и мирам в локальной сети (LAN).
+        NSLocalNetworkUsageDescription: Horizon connects to servers and worlds on the local network (LAN).
         LSApplicationCategoryType: public.app-category.games
         # Built-in mods (Simple Voice Chat): iOS ends an app that opens the microphone without this text.
-        NSMicrophoneUsageDescription: Голосовой чат в игре (мод Simple Voice Chat).
+        NSMicrophoneUsageDescription: Voice chat in game (the Simple Voice Chat mod).
     # The game's memory: the larger limit where the device allows it.
     entitlements:
       path: Horizon/Horizon.entitlements

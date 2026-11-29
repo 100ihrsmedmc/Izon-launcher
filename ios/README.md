@@ -43,7 +43,7 @@ The game needs the resources `horizon-prepare` builds from **your own** copy of 
 
 ### Downloading Minecraft's own files
 
-**Файлы игры → Скачать…** (Play or Settings) downloads the pinned version's files from Mojang into
+**Game files → Download…** (Play or Settings) downloads the pinned version's files from Mojang into
 `Documents/minecraft`, in the official launcher's layout: the version file, the client jar, the
 libraries, the logging setup, the asset index and every asset object it names. Each file is checked
 against the size and SHA-1 Mojang lists; a file already there and whole is not downloaded again, a
@@ -62,9 +62,9 @@ resumes `.part` files and re-fetches a body that does not match Mojang's SHA-1.
 
 ## Local account
 
-Enter a nickname and tap **Войти локально**. Names use 3–16 ASCII letters, digits or underscores;
+Enter a name and tap **Sign in** under Local. Names use 3–16 ASCII letters, digits or underscores;
 spaces around the name are trimmed. The profile stays on this device between app launches until
-**Выйти** is tapped. No Microsoft client ID or network request is needed for local sign-in.
+**Sign out** is tapped. No Microsoft client ID or network request is needed for local sign-in.
 Prepared resources are still required. Local profiles work in single player and on servers with
 online authentication disabled; Microsoft-authenticated servers still need Microsoft sign-in.
 In multiplayer, the game derives the offline UUID from the name, so changing it changes the player identity.

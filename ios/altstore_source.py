@@ -43,8 +43,8 @@ versions.sort(key=lambda v: [int(p) if p.isdigit() else p for p in v["version"].
 source = {
     "name": "Horizon iOS",
     "identifier": "dev.neosay.horizon.source",
-    "subtitle": "Minecraft Java Edition 26.3 на Rust",
-    "description": "Неофициальный порт Horizon на iOS. Файлы игры берутся из своей копии Minecraft: Java Edition.",
+    "subtitle": "Minecraft Java Edition 26.3 in Rust",
+    "description": "An unofficial Horizon port for iOS. The game files come from your own copy of Minecraft: Java Edition.",
     "iconURL": f"{RAW}/ios/Horizon/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
     "website": f"https://github.com/{REPO}",
     "tintColor": "#B9A4FF",
@@ -52,10 +52,10 @@ source = {
         "name": "Horizon",
         "bundleIdentifier": "dev.neosay.horizon",
         "developerName": "neosay-dev",
-        "subtitle": "Minecraft Java Edition 26.3 на Rust",
-        "localizedDescription": "Horizon — Minecraft: Java Edition 26.3, переписанный на Rust, на iPhone: "
-            "лаунчер, сенсорное управление с редактором, виртуальная мышь, встроенные моды Horizon. "
-            "Нужны файлы игры из своей копии Java Edition.",
+        "subtitle": "Minecraft Java Edition 26.3 in Rust",
+        "localizedDescription": "Horizon — Minecraft: Java Edition 26.3, rewritten in Rust, on iPhone: "
+            "a launcher, touch controls with an editor, a virtual mouse, Horizon's built-in mods. "
+            "It needs the game files from your own copy of Java Edition.",
         "iconURL": f"{RAW}/ios/Horizon/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
         "tintColor": "#B9A4FF",
         "category": "games",
@@ -65,8 +65,8 @@ source = {
             "entitlements": ["com.apple.developer.kernel.increased-memory-limit",
                              "com.apple.developer.kernel.extended-virtual-addressing"],
             "privacy": {
-                "NSLocalNetworkUsageDescription": "Horizon подключается к серверам и мирам в локальной сети (LAN).",
-                "NSMicrophoneUsageDescription": "Голосовой чат в игре (мод Simple Voice Chat).",
+                "NSLocalNetworkUsageDescription": "Horizon connects to servers and worlds on the local network (LAN).",
+                "NSMicrophoneUsageDescription": "Voice chat in game (the Simple Voice Chat mod).",
             },
         },
     }],
