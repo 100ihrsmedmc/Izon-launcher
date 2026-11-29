@@ -32,16 +32,21 @@ final class GameFilesStore: ObservableObject {
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
         }
-        download = Task { [weak self] in
+        LauncherLog.note("game files: start into \(directory.path)")
+        // Off the main actor and off the main thread: the download reads and writes gigabytes.
+        download = Task.detached(priority: .utility) { [weak self] in
             do {
                 // `natives: false`: iOS never runs the desktop game's native libraries, and
                 // `horizon-prepare` reads only the jars.
                 try await MinecraftFiles.download(into: directory, natives: false, progress: box)
-                self?.finish(.done(files: box.current.filesTotal))
+                LauncherLog.note("game files: done, \(box.current.filesTotal) files")
+                await self?.finish(.done(files: box.current.filesTotal))
             } catch is CancellationError {
-                self?.finish(.idle)
+                LauncherLog.note("game files: cancelled")
+                await self?.finish(.idle)
             } catch {
-                self?.finish(.failed(error.localizedDescription))
+                LauncherLog.note("game files: failed, \(error.localizedDescription)")
+                await self?.finish(.failed(error.localizedDescription))
             }
         }
     }

@@ -42,6 +42,30 @@ enum MinecraftFiles {
         var path: URL
     }
 
+    /// Where the download says what it is doing. The app points it at `LauncherLog`; the tests
+    /// compile this file on its own and leave it unset.
+    static let log = LogSink()
+
+    final class LogSink: @unchecked Sendable {
+        private let lock = NSLock()
+        private var write: (@Sendable (String) -> Void)?
+
+        func set(_ write: @escaping @Sendable (String) -> Void) {
+            lock.lock()
+            self.write = write
+            lock.unlock()
+        }
+
+        func note(_ line: String) {
+            lock.lock()
+            let write = self.write
+            lock.unlock()
+            write?(line)
+        }
+    }
+
+    private static func note(_ line: String) { log.note(line) }
+
     struct Progress: Sendable, Equatable {
         var filesDone = 0
         var filesTotal = 0
@@ -146,18 +170,25 @@ enum MinecraftFiles {
         try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
 
         let manifestURL = versions.appendingPathComponent("\(pins.version).json")
+        note("download: \(pins.version) into \(dir.path)")
         try await versionFile(pins: pins, at: manifestURL, transport: transport)
         let manifest = try readJSON(manifestURL)
         let planned = try plan(version: manifest, pins: pins, dir: dir, os: os, natives: natives)
+        note("download: version file read, \(planned.files.count) files and the index")
 
         // The asset index first: it names the objects that make up the rest of the download.
         try await fetch([planned.index], transport: transport, jobs: 1, progress: nil)
         let objects = try self.objects(index: try readJSON(planned.index.path), dir: dir)
         let pending = planned.files + objects
-        if let problem = spaceProblem(needed: neededBytes(for: pending), free: freeSpace(at: dir)) {
+        let needed = neededBytes(for: pending)
+        let free = freeSpace(at: dir)
+        note("download: index read, \(objects.count) objects, \(needed) bytes needed, "
+                         + "\(free.map(String.init) ?? "?") free")
+        if let problem = spaceProblem(needed: needed, free: free) {
             throw problem
         }
         try await fetch(pending, transport: transport, jobs: jobs, progress: progress)
+        note("download: done")
     }
 
     /// The version file at `path`, from piston-meta by its SHA-1 unless a pinned copy is there.
@@ -281,6 +312,7 @@ enum MinecraftFiles {
         var seen: Set<String> = []
         let files = files.filter { seen.insert($0.path.path).inserted }
         progress?.begin(files: files.count, bytes: files.reduce(Int64(0)) { $0 + ($1.size ?? 0) })
+        var doneCount = 0
         try await withThrowingTaskGroup(of: File.self) { group in
             var next = 0
             let width = min(max(jobs, 1), max(files.count, 1))
@@ -291,6 +323,10 @@ enum MinecraftFiles {
             }
             while let done = try await group.next() {
                 progress?.finished(done)
+                doneCount += 1
+                if doneCount % 250 == 0 {
+                    note("download: \(doneCount)/\(files.count) files")
+                }
                 guard next < files.count else { continue }
                 let file = files[next]
                 next += 1
@@ -303,7 +339,7 @@ enum MinecraftFiles {
     /// SHA-1 Mojang lists, and tried again when the network fails.
     private static func fetchOne(_ file: File, transport: Transport) async throws {
         try Task.checkCancellation()
-        if sha1(of: file.path) == file.sha1 { return }
+        if autoreleasepool(invoking: { sha1(of: file.path) == file.sha1 }) { return }
         try FileManager.default.createDirectory(at: file.path.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let partial = URL(fileURLWithPath: file.path.path + ".part")
@@ -316,13 +352,16 @@ enum MinecraftFiles {
                     throw DownloadError.wrongSize(file.url, listed, got)
                 }
                 guard sha1(of: partial) == file.sha1 else { throw DownloadError.wrongHash(file.url) }
-                try? FileManager.default.removeItem(at: file.path)
-                try FileManager.default.moveItem(at: partial, to: file.path)
+                try autoreleasepool {
+                    try? FileManager.default.removeItem(at: file.path)
+                    try FileManager.default.moveItem(at: partial, to: file.path)
+                }
                 return
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 lastError = error.localizedDescription
+                note("download: \(file.url.lastPathComponent) attempt \(attempt): \(lastError)")
                 if Task.isCancelled { throw CancellationError() }
                 // A body that is not the one Mojang lists starts again from the beginning; a
                 // connection that failed keeps its bytes for the next attempt.
