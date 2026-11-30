@@ -64,16 +64,19 @@ The app logs the headroom iOS still allows every second, and whenever it falls b
 
 Record: the three baselines, the lowest figure in 2.2, whether 2.3 fired, and whether 2.6 happened.
 
-### 3. The performance preset
+### 3. Graphics, in the game
+
+Graphics are the game's own now: the launcher writes nothing into `horizon-graphics.txt`, so what the
+player sets in Horizon Graphics stays.
 
 | # | Do | Expect |
 |---|---|---|
-| 3.1 | Settings → performance mode on, frame generation, fps; Play | Before the world loads, `Documents/game/horizon-graphics.txt` holds `presetRequest:performance`; after it loads the line is gone, and `resolutionScale:75`, `dynamicResolution:true`, `targetFps:<yours>`, `frameGeneration:fsr3.1` (or `off`) are there |
-| 3.2 | Look at the world | 8 chunks, simulation distance 6, clouds off, entity shadows off, mipmaps off, entity distance 0.5, minimal particles |
-| 3.3 | With the preset still on, change the fps in the launcher and restart | The game's file keeps the launcher's own switches: the fps you chose wins over the preset's |
-| 3.4 | Turn performance mode off, restart twice | No `presetRequest` line ever appears, and a start does not change settings you made in game |
+| 3.1 | Settings page | No performance-mode or frame-generation switch: its subtitle points at Esc → Options → Horizon Graphics |
+| 3.2 | In game: Options → Horizon Graphics → Performance preset, then Advanced → resolution scale 75, frame generation FSR 3.1 | The world draws at 75% and frames are interpolated; the game's own pages show the values |
+| 3.3 | Restart the app and open Horizon Graphics again | Every value from 3.2 is still there |
+| 3.4 | Compare `Documents/game/horizon-graphics.txt` before and after a launch from the launcher | The launcher changed no line of it |
 
-Record: the file before and after, and any setting the preset failed to apply.
+Record: the file before and after, and any setting the game failed to keep.
 
 ### 4. Game startup and shutdown
 

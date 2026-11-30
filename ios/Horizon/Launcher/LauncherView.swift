@@ -548,7 +548,8 @@ struct SettingsPage: View {
 
     var body: some View {
         PageScroll {
-            PageHead(title: "Settings", subtitle: "Account, graphics, controls and game files.")
+            PageHead(title: "Settings",
+                     subtitle: "Account, controls and game files. Graphics are in the game: Esc → Options → Horizon Graphics.")
                 .padding(.bottom, 18)
             Hairline()
             NumberedRow(number: 1, title: "Account", detail: accountLine) {
@@ -564,19 +565,13 @@ struct SettingsPage: View {
                       value: $settings.controlScale, range: 0.6...1.6)
             sliderRow(5, "Button opacity", "\(Int(settings.controlOpacity * 100)) %",
                       value: $settings.controlOpacity, range: 0.2...1)
-            toggleRow(6, "Performance mode",
-                      "The world draws at 75% resolution and rises to 100% while the frames allow it.",
-                      isOn: $settings.performanceMode)
-            toggleRow(7, "Frame generation",
-                      "FSR 3.1: frames in between the real ones. On older iPhones it can slow things down.",
-                      isOn: $settings.frameGeneration)
-            toggleRow(8, "Thermal guard",
+            toggleRow(6, "Thermal guard",
                       "A hot phone: the render distance drops to 6 or 4 chunks for a while.",
                       isOn: $settings.thermalGuard)
-            NumberedRow(number: 9, title: "Control layout", detail: "Move them, resize them, add your own.") {
+            NumberedRow(number: 7, title: "Control layout", detail: "Move them, resize them, add your own.") {
                 Button("Editor…") { showControls = true }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 10, title: "Game files",
+            NumberedRow(number: 8, title: "Game files",
                         detail: model.resourcesReady ? "Ready for Minecraft 26.3" : "Not found",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
                 HStack(spacing: 4) {
@@ -585,7 +580,7 @@ struct SettingsPage: View {
                         .buttonStyle(HZButton(kind: .text))
                 }
             }
-            NumberedRow(number: 11, title: "Game folder",
+            NumberedRow(number: 9, title: "Game folder",
                         detail: "Worlds, mods and logs: Files → On My iPhone → Horizon.")
             Footer()
         }
