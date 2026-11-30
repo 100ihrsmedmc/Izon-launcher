@@ -14,6 +14,12 @@ on:
         description: "The version to prepare (default: the one research-lock.json pins)"
         required: false
         default: ""
+  # The pipeline proves itself when it changes, so a broken download or a moved exporter is seen
+  # on the pull request rather than by the player who needed the folder.
+  pull_request:
+    paths:
+      - .github/workflows/prepare.yml
+      - tools/prepare_download.py
 
 permissions:
   contents: read
