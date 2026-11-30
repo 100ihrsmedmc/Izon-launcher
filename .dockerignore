@@ -1,7 +1,10 @@
-# Docker builds (the relay) need the Rust sources only.
-target/
-.local/
-**/node_modules/
-benchmarks/
-packs/
-mods/
+# What the prepare image does not need (deploy/prepare/Dockerfile builds from this directory).
+.git
+target
+ios
+website
+packaging
+docs
+benchmarks
+tests
+*.ipa

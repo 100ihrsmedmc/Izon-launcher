@@ -68,7 +68,8 @@ never handed to anyone else; no token is logged.
     JAVA_HOME=/path/to/jdk-25 python3 tools/prepare_service.py --port 8098 --cache /srv/izon-cache
 
 A host needs JDK 25, about 2 GB of memory and 1.5 GB of disk per player prepared (700 MB of
-downloads, 690 MB of resources, and the zip). `tools/prepare_service_test.py` checks the gate, the
+downloads, 690 MB of resources, and the zip); [../deploy/prepare](../deploy/prepare/README.md) runs
+it with Docker and HTTPS on a free ARM machine. `tools/prepare_service_test.py` checks the gate, the
 cache and the zip without a phone, an account or the 700 MB: a stub answers as Mojang does, and a
 two-line script stands in for the preparer.
 

@@ -9,6 +9,10 @@ request. Each player's copy is cached under their own id; nothing prepared is ha
 
     python3 tools/prepare_service.py --port 8098 --cache /srv/izon-cache
 
+The version's Mojang files are downloaded once, into `cache/shared`, and every player's preparation
+reads them from there. A player's own folder is kept for their next launch and dropped, least
+recently used first, once the cache passes `--keep-gb`.
+
 Needs `horizon-prepare` built (`cargo build --release -p horizon-prepare`) and a JDK 25 on PATH.
 A token is never logged: the log names the profile.
 """
@@ -16,6 +20,7 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -66,16 +71,20 @@ def write_zip(folder, path):
 
 
 class Service:
-    def __init__(self, cache, version, system, prepare_cmd, check_cmd, fetch_cmd, jobs):
+    def __init__(self, cache, version, system, prepare_cmd, check_cmd, fetch_cmd, jobs,
+                 keep_bytes):
         self.cache = cache
         self.version = version
         self.system = system
         self.prepare_cmd = prepare_cmd
         self.check_cmd = check_cmd
         self.fetch_cmd = fetch_cmd
+        self.keep_bytes = keep_bytes
+        self.shared = os.path.join(cache, "shared", version)
         self.slots = threading.Semaphore(jobs)
         self.users = {}
         self.users_lock = threading.Lock()
+        self.shared_lock = threading.Lock()
 
     def folder(self, uuid):
         return os.path.join(self.cache, uuid, self.version)
@@ -84,29 +93,74 @@ class Service:
         with self.users_lock:
             return self.users.setdefault(uuid, threading.Lock())
 
+    def raw(self):
+        """The version's Mojang files, downloaded once for every player."""
+        jar = os.path.join(self.shared, "versions", self.version, f"{self.version}.jar")
+        if os.path.exists(jar):
+            return self.shared
+        with self.shared_lock:
+            if os.path.exists(jar):
+                return self.shared
+            os.makedirs(self.shared, exist_ok=True)
+            server = os.path.join(self.shared, "server.jar")
+            if self.fetch_cmd:
+                self.run(self.fetch_cmd.format(minecraft=self.shared, server=server))
+            else:
+                prepare_download.download(self.shared, version=self.version, system=self.system,
+                                          server_jar=server)
+        return self.shared
+
     def archive_for(self, uuid):
         """This player's zip, prepared now when the cache holds no current copy."""
         folder = self.folder(uuid)
         archive = folder + ".zip"
         if os.path.exists(archive):
+            self.touch(uuid)
             return archive
         with self.slots, self.user_lock(uuid):
             if os.path.exists(archive):
                 return archive
-            game = os.path.join(self.cache, uuid, "minecraft")
-            server = os.path.join(game, "server.jar")
-            if self.fetch_cmd:
-                self.run(self.fetch_cmd.format(minecraft=game, server=server))
-            else:
-                prepare_download.download(game, version=self.version, system=self.system,
-                                          server_jar=server)
-            self.run(self.prepare_cmd.format(minecraft=game, server=server, out=folder,
-                                             root=ROOT, version=self.version))
+            game = self.raw()
+            self.run(self.prepare_cmd.format(minecraft=game, out=folder, root=ROOT,
+                                             server=os.path.join(game, "server.jar"),
+                                             version=self.version))
             self.run(self.check_cmd.format(out=folder, root=ROOT, version=self.version))
             part = archive + ".part"
             write_zip(folder, part)
             os.replace(part, archive)
+        self.touch(uuid)
+        self.evict()
         return archive
+
+    def touch(self, uuid):
+        try:
+            os.utime(self.folder(uuid), None)
+        except OSError:
+            pass
+
+    def evict(self):
+        """Drops the least recently used players' copies until the cache fits `--keep-gb`."""
+        players = []
+        for name in os.listdir(self.cache):
+            folder = os.path.join(self.cache, name)
+            if name == "shared" or not os.path.isdir(folder):
+                continue
+            size = 0
+            newest = os.path.getmtime(folder)
+            for base, _, names in os.walk(folder):
+                for file in names:
+                    full = os.path.join(base, file)
+                    size += os.path.getsize(full)
+                    newest = max(newest, os.path.getmtime(full))
+            players.append((newest, size, folder))
+        total = sum(size for _, size, _ in players)
+        for _, size, folder in sorted(players):
+            if total <= self.keep_bytes:
+                break
+            print(f"cache full: dropping {os.path.basename(folder)} ({size // (1 << 20)} MB)",
+                  flush=True)
+            shutil.rmtree(folder, ignore_errors=True)
+            total -= size
 
     @staticmethod
     def run(command):
@@ -198,16 +252,20 @@ def main():
     parser.add_argument("--fetch-cmd", default=None,
                         help="replaces the download (a test skips 700 MB with this)")
     parser.add_argument("--jobs", type=int, default=1, help="preparations at once")
+    parser.add_argument("--keep-gb", type=float, default=100,
+                        help="the cache keeps this many GB of players' copies, least recently "
+                             "used dropped first")
     args = parser.parse_args()
 
     version = args.version or json.load(
         open(os.path.join(ROOT, "research-lock.json")))["minecraft"]["version"]
     prepare_cmd = args.prepare_cmd.replace("{binary}", args.binary)
     check_cmd = args.check_cmd.replace("{binary}", args.binary)
-    Handler.service = Service(args.cache, version, args.os, prepare_cmd, check_cmd,
-                              args.fetch_cmd, args.jobs)
-    Handler.api = args.api_base
     os.makedirs(args.cache, exist_ok=True)
+    Handler.service = Service(args.cache, version, args.os, prepare_cmd, check_cmd,
+                              args.fetch_cmd, args.jobs, int(args.keep_gb * (1 << 30)))
+    Handler.service.evict()
+    Handler.api = args.api_base
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"prepare service on {server.server_address[0]}:{server.server_address[1]}, "
           f"version {version}, cache {args.cache}", flush=True)
