@@ -41,8 +41,16 @@ the instance and put the name in `IZON_HOST`.
 
 - checks the token against Mojang (`entitlements/mcstore`, then `minecraft/profile`); an account
   that does not own Java Edition is refused with 403 and nothing is downloaded
+- answers `202 {"job": ..., "ahead": ...}`: the preparation happens in the background, and `ahead`
+  is how many players are before this one
 - downloads the pinned version's files once, into the cache's `shared` folder, for every player
-- prepares that player's own folder, checks it with `--check`, and streams it back as a zip
+- prepares that player's own folder, checks it with `--check`, and holds it until the player asks
+  for it
+
+The app then asks `GET /job/<id>` until it says `ready`, and takes the folder from
+`GET /job/<id>/zip`. `GET /status` says what the queue holds, and a queue longer than `--queue` is
+refused with 429 and `Retry-After`, so a player is told "busy, try again" instead of waiting on a
+request that will not answer for an hour.
 
 The token is used for those two checks and dropped. It is never written to the log, which names the
 profile instead.
@@ -52,6 +60,7 @@ profile instead.
 | flag | default | what it does |
 | --- | --- | --- |
 | `--jobs` | 1 | preparations at once; each needs about 2 GB of memory |
+| `--queue` | 4 | players who may wait; one more is turned away with 429 |
 | `--keep-gb` | 100 | players' copies kept, the least recently used dropped first |
 | `--cache` | /srv/izon-cache | where the shared files and the players' folders live |
 

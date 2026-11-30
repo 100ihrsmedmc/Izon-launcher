@@ -7,6 +7,12 @@ against Mojang's own services first (`entitlements/mcstore`, then `minecraft/pro
 account that owns Java Edition is served, and the files are downloaded from Mojang's CDN for that
 request. Each player's copy is cached under their own id; nothing prepared is handed to anyone else.
 
+Preparations run one after another, so a burst of players would sit on a request for an hour. The
+answer is a job instead: `POST /prepare` returns `{"job": ..., "ahead": ...}` at once,
+`GET /job/<id>` says `waiting`, `preparing` or `ready` and how many are still ahead, and
+`GET /job/<id>/zip` streams the folder when it is ready. `GET /status` says what the queue holds,
+and a queue longer than `--queue` is refused with 429 and `Retry-After` rather than left hanging.
+
     python3 tools/prepare_service.py --port 8098 --cache /srv/izon-cache
 
 The version's Mojang files are downloaded once, into `cache/shared`, and every player's preparation
@@ -19,6 +25,8 @@ A token is never logged: the log names the profile.
 import argparse
 import json
 import os
+import queue
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -170,8 +178,76 @@ class Service:
             raise RuntimeError(" ".join(tail) or f"exit {finished.returncode}")
 
 
+class Queue:
+    """The preparations, one after another, so a player can be told how many are ahead of them."""
+
+    def __init__(self, service, workers, limit):
+        self.service = service
+        self.limit = limit
+        self.jobs = {}
+        self.pending = queue.Queue()
+        self.lock = threading.Lock()
+        for _ in range(max(1, workers)):
+            threading.Thread(target=self.work, daemon=True).start()
+
+    def submit(self, uuid, name):
+        with self.lock:
+            waiting = sum(1 for job in self.jobs.values() if job["state"] == "waiting")
+            if waiting >= self.limit:
+                return None
+            job = {"id": secrets.token_hex(8), "uuid": uuid, "name": name, "state": "waiting",
+                   "error": None, "archive": None, "created": time.time()}
+            self.jobs[job["id"]] = job
+        self.pending.put(job["id"])
+        return job
+
+    def get(self, job_id):
+        with self.lock:
+            return self.jobs.get(job_id)
+
+    def ahead(self, job_id):
+        """What this player waits for: the preparations running, then the ones queued first."""
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or job["state"] != "waiting":
+                return 0
+            order = list(self.pending.queue)
+            running = sum(1 for other in self.jobs.values() if other["state"] == "preparing")
+            return running + (order.index(job_id) if job_id in order else 0)
+
+    def status(self):
+        with self.lock:
+            return {"preparing": sum(1 for job in self.jobs.values() if job["state"] == "preparing"),
+                    "waiting": sum(1 for job in self.jobs.values() if job["state"] == "waiting"),
+                    "version": self.service.version}
+
+    def work(self):
+        while True:
+            job = self.jobs[self.pending.get()]
+            job["state"] = "preparing"
+            try:
+                job["archive"] = self.service.archive_for(job["uuid"])
+                job["state"] = "ready"
+                print(f"{time.strftime('%H:%M:%S')} ready for {job['name']}", flush=True)
+            except Exception as error:  # noqa: BLE001  one player's failure is not the next one's
+                job["state"] = "failed"
+                job["error"] = str(error)[:300]
+                print(f"prepare failed for {job['name']}: {error}", flush=True)
+            finally:
+                self.pending.task_done()
+            self.expire()
+
+    def expire(self):
+        """A job is how a player watches a preparation, not a record of it: it goes after an hour."""
+        now = time.time()
+        with self.lock:
+            for job_id in [key for key, job in self.jobs.items() if now - job["created"] > 3600]:
+                del self.jobs[job_id]
+
+
 class Handler(BaseHTTPRequestHandler):
     service = None
+    jobs = None
     api = API
 
     def log_message(self, fmt, *args):  # the log line this service writes itself
@@ -187,42 +263,34 @@ class Handler(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
 
+    def answer(self, code, body, headers=()):
+        self.reply(code, json.dumps(body).encode(), "application/json", headers)
+
     def do_GET(self):
         if self.path == "/health":
-            self.reply(200, b"ok")
-        else:
-            self.reply(404, b"not found")
+            return self.reply(200, b"ok")
+        if self.path == "/status":
+            return self.answer(200, self.jobs.status())
+        if self.path.startswith("/job/"):
+            parts = self.path.strip("/").split("/")
+            job = self.jobs.get(parts[1]) if len(parts) > 1 else None
+            if not job:
+                return self.reply(404, b"no such job")
+            if len(parts) > 2 and parts[2] == "zip":
+                if job["state"] != "ready":
+                    return self.reply(409, b"not ready")
+                return self.stream(job)
+            return self.answer(200, {"state": job["state"], "ahead": self.jobs.ahead(job["id"]),
+                                     "error": job["error"], "version": self.service.version})
+        self.reply(404, b"not found")
 
-    def do_POST(self):
-        if self.path != "/prepare":
-            self.reply(404, b"not found")
-            return
-        header = self.headers.get("Authorization", "")
-        token = header[7:].strip() if header.lower().startswith("bearer ") else ""
-        if not token:
-            self.reply(401, b"no token")
-            return
-        try:
-            who = owner(token, self.api)
-        except Exception as error:  # Mojang unreachable: say so, never echo the token
-            print(f"verify failed: {type(error).__name__}", flush=True)
-            self.reply(502, b"cannot verify the account right now")
-            return
-        if not who:
-            self.reply(403, b"this account does not own Minecraft: Java Edition")
-            return
-        print(f"{time.strftime('%H:%M:%S')} prepare for {who['name']} ({who['id'][:8]})", flush=True)
-        try:
-            archive = self.service.archive_for(who["id"])
-        except Exception as error:
-            print(f"prepare failed for {who['name']}: {error}", flush=True)
-            self.reply(500, str(error).encode()[:500])
-            return
+    def stream(self, job):
+        archive = job["archive"]
         size = os.path.getsize(archive)
         self.send_response(200)
         self.send_header("Content-Type", "application/zip")
         self.send_header("Content-Length", str(size))
-        self.send_header("X-IZON-Profile", who["name"])
+        self.send_header("X-IZON-Profile", job["name"])
         self.send_header("X-IZON-Version", self.service.version)
         self.end_headers()
         with open(archive, "rb") as handle:
@@ -234,6 +302,27 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                 except (BrokenPipeError, ConnectionResetError):
                     return
+
+    def do_POST(self):
+        if self.path != "/prepare":
+            return self.reply(404, b"not found")
+        header = self.headers.get("Authorization", "")
+        token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        if not token:
+            return self.reply(401, b"no token")
+        try:
+            who = owner(token, self.api)
+        except Exception as error:  # Mojang unreachable: say so, never echo the token
+            print(f"verify failed: {type(error).__name__}", flush=True)
+            return self.reply(502, b"cannot verify the account right now")
+        if not who:
+            return self.reply(403, b"this account does not own Minecraft: Java Edition")
+        print(f"{time.strftime('%H:%M:%S')} prepare for {who['name']} ({who['id'][:8]})", flush=True)
+        job = self.jobs.submit(who["id"], who["name"])
+        if not job:
+            print(f"{time.strftime('%H:%M:%S')} queue full, {who['name']} turned away", flush=True)
+            return self.answer(429, {"error": "busy", "retry": 60}, [("Retry-After", "60")])
+        self.answer(202, {"job": job["id"], "ahead": self.jobs.ahead(job["id"])})
 
 
 def main():
@@ -252,6 +341,8 @@ def main():
     parser.add_argument("--fetch-cmd", default=None,
                         help="replaces the download (a test skips 700 MB with this)")
     parser.add_argument("--jobs", type=int, default=1, help="preparations at once")
+    parser.add_argument("--queue", type=int, default=4,
+                        help="players who may wait; one more is turned away with 429")
     parser.add_argument("--keep-gb", type=float, default=100,
                         help="the cache keeps this many GB of players' copies, least recently "
                              "used dropped first")
@@ -265,6 +356,7 @@ def main():
     Handler.service = Service(args.cache, version, args.os, prepare_cmd, check_cmd,
                               args.fetch_cmd, args.jobs, int(args.keep_gb * (1 << 30)))
     Handler.service.evict()
+    Handler.jobs = Queue(Handler.service, args.jobs, args.queue)
     Handler.api = args.api_base
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"prepare service on {server.server_address[0]}:{server.server_address[1]}, "

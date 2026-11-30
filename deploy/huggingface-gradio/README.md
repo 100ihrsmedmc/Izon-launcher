@@ -48,7 +48,10 @@ that, [deploy/prepare](../prepare/README.md) on a machine of your own is the nex
 
     curl -s https://<name>.hf.space/health
     curl -s -X POST -H "Authorization: Bearer <a Minecraft token>" \
-         https://<name>.hf.space/prepare -o resources.zip
+         https://<name>.hf.space/prepare          # {"job": "...", "ahead": 0}
+    curl -s https://<name>.hf.space/job/<job>     # waiting, preparing or ready
+    curl -s https://<name>.hf.space/job/<job>/zip -o resources.zip
+    curl -s https://<name>.hf.space/status        # what the queue holds
 
 `tools/prepare_service_test.py` in the repository checks the gate, the shared download, the cache
 and the zip without a phone, an account or the 700 MB.
