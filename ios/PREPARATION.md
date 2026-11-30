@@ -55,6 +55,12 @@ Import…** and choose the folder.
 The folder holds files derived from Minecraft, so it stays out of the tree: the run keeps it three
 days, and it should be deleted once imported.
 
+## Preparing without a server, in Cloud Shell
+
+[../deploy/cloud-shell](../deploy/cloud-shell/README.md) is the shortest path for one player who has
+no computer and no card: Cloud Shell is free, runs the same three commands, and hands the finished
+`26.3.zip` to the phone through its download button. Import it in Settings -> Game files.
+
 ## Preparing for a player, from a server
 
 `tools/prepare_service.py` runs the same preparation for one signed-in player and hands that player
