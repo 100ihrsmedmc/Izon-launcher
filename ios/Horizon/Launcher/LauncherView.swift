@@ -580,12 +580,26 @@ struct SettingsPage: View {
                         .buttonStyle(HZButton(kind: .text))
                 }
             }
-            NumberedRow(number: 9, title: "Game folder",
+            NumberedRow(number: 9, title: "Prepare service",
+                        detail: model.prepareServiceStatus
+                            ?? "Optional: a horizon-prepare service you run. Empty means Download + Import.") {
+                HStack(spacing: 6) {
+                    TextField("https://…", text: $settings.prepareService)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .frame(width: 190)
+                    Button("Test") { Task { await model.testPrepareService() } }
+                        .buttonStyle(HZButton(kind: .text))
+                }
+            }
+            NumberedRow(number: 10, title: "Game folder",
                         detail: "Worlds, mods and logs: Files → On My iPhone → Horizon.")
             Footer()
         }
         .onDisappear { settings.save() }
         .onChange(of: settings.prefs.renderDistance) { _, _ in settings.save() }
+        .onChange(of: settings.prefs.prepareService) { _, _ in settings.save() }
     }
 
     private var accountLine: String {

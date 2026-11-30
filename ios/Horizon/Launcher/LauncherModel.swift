@@ -10,6 +10,8 @@ struct LauncherPrefs: Codable {
     var lastWorld: String = ""
     /// A hot phone gets a shorter render distance until it cools.
     var thermalGuard: Bool = true
+    /// A prepare service the owner runs themselves; empty means Download + Import.
+    var prepareService: String = ""
 
     init() {}
 
@@ -22,6 +24,7 @@ struct LauncherPrefs: Codable {
         controlOpacity = try c.decodeIfPresent(Double.self, forKey: .controlOpacity) ?? controlOpacity
         lastWorld = try c.decodeIfPresent(String.self, forKey: .lastWorld) ?? lastWorld
         thermalGuard = try c.decodeIfPresent(Bool.self, forKey: .thermalGuard) ?? thermalGuard
+        prepareService = try c.decodeIfPresent(String.self, forKey: .prepareService) ?? prepareService
     }
 }
 
@@ -37,6 +40,7 @@ final class LauncherSettings: ObservableObject {
     var controlOpacity: Double { get { prefs.controlOpacity } set { prefs.controlOpacity = newValue } }
     var lastWorld: String { get { prefs.lastWorld } set { prefs.lastWorld = newValue } }
     var thermalGuard: Bool { get { prefs.thermalGuard } set { prefs.thermalGuard = newValue } }
+    var prepareService: String { get { prefs.prepareService } set { prefs.prepareService = newValue } }
 
     /// The most chunks this device's memory allows (`hz_max_render_distance`, the same figure
     /// the game caps itself with; 0 means iOS reports no limit, and 32 is the launcher's own cap).
@@ -72,6 +76,8 @@ final class LauncherModel: ObservableObject {
     @Published var resourcesReady = Paths.resourcesReady
     @Published var status: String?
     @Published var importing = false
+    /// What the last "Test" of the prepare service address said.
+    @Published var prepareServiceStatus: String?
     @Published var worlds: [String] = []
 
     init() { refreshWorlds() }
@@ -85,6 +91,18 @@ final class LauncherModel: ObservableObject {
 
     var canPlay: Bool {
         account.hasAccount && resourcesReady
+    }
+
+    /// Asks the address in Settings whether it answers, without preparing anything.
+    func testPrepareService() async {
+        guard let address = PrepareService.address(settings.prepareService) else {
+            prepareServiceStatus = String(localized: "No address")
+            return
+        }
+        prepareServiceStatus = String(localized: "Checking…")
+        prepareServiceStatus = await PrepareService.healthy(address)
+            ? String(localized: "Answered ok")
+            : String(localized: "No answer")
     }
 
     /// Copies a prepared resources folder (`.local/horizon-client/26.3`) picked in Files.

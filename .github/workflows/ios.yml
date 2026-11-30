@@ -69,6 +69,12 @@ jobs:
             -o "$test_dir/microsoft-auth-tests"
           "$test_dir/microsoft-auth-tests"
 
+      - name: Prepare service address tests
+        run: |
+          test_dir=$(mktemp -d)
+          swiftc ios/Horizon/GameFiles/PrepareService.swift ios/Tests/PrepareServiceTests.swift -o "$test_dir/prepare-service-tests"
+          "$test_dir/prepare-service-tests"
+
       - name: Game files tests
         run: |
           test_dir=$(mktemp -d)
