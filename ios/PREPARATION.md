@@ -55,6 +55,26 @@ Import…** and choose the folder.
 The folder holds files derived from Minecraft, so it stays out of the tree: the run keeps it three
 days, and it should be deleted once imported.
 
+## Preparing for a player, from a server
+
+`tools/prepare_service.py` runs the same preparation for one signed-in player and hands that player
+the folder. The app posts the Minecraft access token it already holds after sign-in; the service
+checks it against Mojang's own services first (`entitlements/mcstore`, then `minecraft/profile`), so
+only an account that owns Java Edition is served, and it downloads the version's files from Mojang's
+CDN for that request, as the desktop flow does. Each player's copy is cached under their own id and
+never handed to anyone else; no token is logged.
+
+    cargo build --release -p horizon-prepare
+    JAVA_HOME=/path/to/jdk-25 python3 tools/prepare_service.py --port 8098 --cache /srv/izon-cache
+
+A host needs JDK 25, about 2 GB of memory and 1.5 GB of disk per player prepared (700 MB of
+downloads, 690 MB of resources, and the zip). `tools/prepare_service_test.py` checks the gate, the
+cache and the zip without a phone, an account or the 700 MB: a stub answers as Mojang does, and a
+two-line script stands in for the preparer.
+
+What the app still needs is the other half: a Prepare button that posts its token, downloads the zip
+with progress, and unpacks it into `Documents/resources/26.3`.
+
 ## What a real on-device preparation needs
 
 In order, and each is a project of its own:
