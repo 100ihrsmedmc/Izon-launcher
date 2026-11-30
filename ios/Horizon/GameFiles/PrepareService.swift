@@ -15,7 +15,7 @@ enum PrepareService {
               let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = parts.host, !host.isEmpty
         else { return nil }
-        while parts.path.count > 1 && parts.path.hasSuffix("/") {
+        while parts.path.hasSuffix("/") {
             parts.path = String(parts.path.dropLast())
         }
         return parts.url
