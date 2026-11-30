@@ -43,6 +43,18 @@ laptop, 63–66 s of it with the batch JVM options.
   (`crates/horizon-client-render/src/assets.rs`), so skipping the exporters yields a resource folder
   that does not load.
 
+## Preparing without a computer of your own
+
+`horizon-prepare` needs a JDK and a machine that can run one, which the phone cannot do yet. A
+GitHub runner can: **Actions → Prepare → Run workflow** builds `horizon-prepare`, downloads the
+pinned version's files from Mojang (`tools/prepare_download.py`, the same set the app's Download
+fetches), runs the exporters with Java 25, checks the folder with `--check`, and leaves `26.3` as
+the run's artifact. On the phone: download the artifact, unzip it in Files, then **Game files →
+Import…** and choose the folder.
+
+The folder holds files derived from Minecraft, so it stays out of the tree: the run keeps it three
+days, and it should be deleted once imported.
+
 ## What a real on-device preparation needs
 
 In order, and each is a project of its own:

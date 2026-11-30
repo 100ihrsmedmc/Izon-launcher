@@ -1,0 +1,81 @@
+# Prepares the resources the game plays with, without a computer of your own: the pinned version's
+# files come from Mojang here, `horizon-prepare` runs on this runner, and the `26.3` folder it
+# writes is the run's artifact. Download it, unzip it on the phone, and Import it in the app
+# (Game files). Actions → Prepare → Run workflow.
+#
+# The folder holds files derived from Minecraft, so it is an artifact and never a commit: the run
+# keeps it for three days, and `tools/check_public_tree.py` stays the rule for the tree itself.
+name: Prepare
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to prepare (default: the one research-lock.json pins)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Java the exporters need
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build horizon-prepare
+        run: cargo build --release -p horizon-prepare
+
+      - name: Download the pinned version's files
+        run: |
+          python3 tools/prepare_download.py --os linux \
+            --out "$RUNNER_TEMP/minecraft" --server-jar "$RUNNER_TEMP/server.jar" \
+            ${{ inputs.version != '' && format('--version {0}', inputs.version) || '' }}
+
+      - name: Prepare
+        run: |
+          ./target/release/horizon-prepare --prepare \
+            --minecraft-dir "$RUNNER_TEMP/minecraft" \
+            --server-jar "$RUNNER_TEMP/server.jar" \
+            --root "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/resources/26.3" \
+            --complete --progress json | tee "$RUNNER_TEMP/prepare.log"
+
+      - name: Check the resources
+        run: |
+          ./target/release/horizon-prepare --check --root "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/resources/26.3" | tee -a "$RUNNER_TEMP/prepare.log"
+
+      - name: Upload the resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: izon-resources-26.3
+          path: ${{ runner.temp }}/resources/26.3
+          retention-days: 3
+
+      - name: What the run did
+        if: always()
+        run: tail -40 "$RUNNER_TEMP/prepare.log" >> "$GITHUB_STEP_SUMMARY" || true

@@ -57,6 +57,9 @@ vanilla's own exporters, which need a JDK, and iOS has no Java. Point
 folder it writes as above. [PREPARATION.md](PREPARATION.md) records what those exporters are, why
 the app cannot run them yet, and what an on-device preparation would need.
 
+Without a computer, the **Prepare** workflow does the same on a GitHub runner and leaves the `26.3`
+folder as the run's artifact: download it, unzip it on the phone, Import it. [PREPARATION.md](PREPARATION.md).
+
 The download checks free space before it starts and says how much is missing; it keeps whole files,
 resumes `.part` files and re-fetches a body that does not match Mojang's SHA-1.
 
