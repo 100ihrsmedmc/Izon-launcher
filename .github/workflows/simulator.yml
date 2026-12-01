@@ -24,7 +24,8 @@ concurrency:
 
 jobs:
   launch:
-    runs-on: macos-15
+    # The launcher draws iOS 26's glass; an older runner's SDK does not have it.
+    runs-on: macos-26
     timeout-minutes: 180
     defaults:
       run:
@@ -73,6 +74,7 @@ jobs:
           # project.yml points the linker at the device slice; the simulator's sits under its triple.
           xcodebuild -project Horizon.xcodeproj -scheme Horizon -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             RUST_LIB_DIR="$PWD/../target/aarch64-apple-ios-sim/ios" \
             HZ_MSA_CLIENT_ID="${{ vars.HZ_MSA_CLIENT_ID }}" \
@@ -81,7 +83,7 @@ jobs:
       - name: Launch it, and keep what it said
         run: |
           app="ios/build/Build/Products/Release-iphonesimulator/Horizon.app"
-          device=$(xcrun simctl list devices available | grep -m1 -E 'iPhone 1[5-9]' \
+          device=$(xcrun simctl list devices available | grep -m1 -E 'iPhone 1[6-9]' \
             | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
           echo "simulator: $device"
           xcrun simctl boot "$device" || true
