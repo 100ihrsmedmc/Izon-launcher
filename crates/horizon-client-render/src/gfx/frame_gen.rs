@@ -538,10 +538,13 @@ impl Presenter {
 
 impl Drop for Presenter {
     fn drop(&mut self) {
+        // The thread may be parked in the surface's own wait for a drawable, which on iOS stops
+        // coming (a device log shows `draw_frame -> drop -> join` with no frame for minutes).
+        // Joining it would park the frame loop there instead, so the channel closes and the
+        // thread is left to end on its own: `failed` keeps it from showing anything more.
+        self.failed.store(true, Ordering::Relaxed);
         self.send = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        drop(self.thread.take());
     }
 }
 

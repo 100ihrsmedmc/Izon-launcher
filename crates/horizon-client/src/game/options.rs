@@ -590,7 +590,9 @@ impl Game<'_> {
             }
             let scale = super::frame_autotune::world_scale(&s.horizon, &self.dynamic_resolution);
             super::frame_autotune::apply_world_post(r, &s.horizon, scale);
-            r.set_frame_generation(frame_generation_runs(s.horizon.frame_generation));
+            r.set_frame_generation(
+                s.horizon.frame_generation != horizon_client::graphics::FrameGeneration::Off,
+            );
             r.set_hdr_lighting(s.horizon.hdr_lighting);
             // Where it is offered (`Renderer::gpu_culling_offer`); unchanged, it does nothing.
             // Auto has it on while its measurements say so (`GpuCullingAuto`), and starts over
@@ -807,16 +809,6 @@ fn windowed_again(w: &winit::window::Window) {
     }
 }
 
-/// Whether frame generation runs at all, given the player's setting.
-///
-/// On iOS it still parks the frame loop: the handoff is bounded and falls back, and the freeze
-/// comes back anyway, so the drawable the present thread waits for is the ground of it and a
-/// bounded wait cannot mend it. Until a device says what Metal does with the second present, the
-/// setting is ignored here rather than freezing the game (issue #2).
-fn frame_generation_runs(setting: horizon_client::graphics::FrameGeneration) -> bool {
-    !cfg!(target_os = "ios") && setting != horizon_client::graphics::FrameGeneration::Off
-}
-
 #[cfg(test)]
 mod fullbright_tests {
     use super::fullbright_held;
@@ -858,21 +850,6 @@ mod controller_context_tests {
         assert_eq!(
             detected_controller_style(None, GlyphStyle::PlayStation),
             GlyphStyle::PlayStation
-        );
-    }
-}
-
-#[cfg(test)]
-mod frame_generation_tests {
-    use super::frame_generation_runs;
-    use horizon_client::graphics::FrameGeneration;
-
-    #[test]
-    fn frame_generation_runs_only_where_its_present_thread_is_safe() {
-        assert!(!frame_generation_runs(FrameGeneration::Off));
-        assert_eq!(
-            frame_generation_runs(FrameGeneration::Fsr31),
-            !cfg!(target_os = "ios")
         );
     }
 }
