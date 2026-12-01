@@ -149,6 +149,9 @@ impl Game<'_> {
         if !ours {
             return;
         }
+        if matches!(event, WindowEvent::RedrawRequested) {
+            horizon_threads::frame_watch::beat();
+        }
         // In the background no frame is drawn (app_suspended).
         if self.backgrounded && matches!(event, WindowEvent::RedrawRequested) {
             return;

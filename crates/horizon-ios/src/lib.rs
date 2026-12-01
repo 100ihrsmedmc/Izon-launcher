@@ -104,6 +104,7 @@ pub unsafe extern "C" fn hz_play(args_json: *const c_char) -> bool {
         let _ = std::env::set_current_dir(dir);
     }
     watch_memory();
+    watch_frames();
     horizon_client::ios::request_play(args);
     true
 }
@@ -135,6 +136,57 @@ fn watch_memory() {
                         logged = left;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+    });
+}
+
+/// Writes a frame loop that stopped: every 8 s the phase it was in, the memory left and the frames
+/// drawn, then once the loop thread's stack. A freeze leaves the log's last line as the only clue,
+/// and a stack names the call that is holding it.
+fn watch_frames() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        // The thread that runs the loop: the one that calls this.
+        let loop_thread = horizon_threads::stack_dump::Watched::current();
+        let _ = std::thread::Builder::new()
+            .name("frame-watch".into())
+            .spawn(move || {
+                const STALL_MS: u64 = 8_000;
+                const STACK_AFTER_MS: u64 = 20_000;
+                let mut reported = 0;
+                let mut dumped = false;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    let (stalled, phase) = horizon_threads::frame_watch::stalled();
+                    if stalled < STALL_MS {
+                        reported = 0;
+                        continue;
+                    }
+                    if stalled < reported + STALL_MS {
+                        continue;
+                    }
+                    reported = stalled;
+                    let left = horizon_threads::memory_budget::headroom()
+                        .map_or(String::new(), |bytes| format!(", {} MiB left", bytes >> 20));
+                    log::warn!(
+                        "Horizon: no frame for {} s (phase: {}, {} frames drawn{left})",
+                        stalled / 1000,
+                        phase.name(),
+                        horizon_threads::frame_watch::frames()
+                    );
+                    if !dumped && stalled >= STACK_AFTER_MS {
+                        dumped = true;
+                        match loop_thread.stack(std::time::Duration::from_secs(2)) {
+                            Ok(stack) => {
+                                log::warn!("Horizon: the frame loop's stack while frozen:\n{stack}")
+                            }
+                            Err(why) => {
+                                log::warn!("Horizon: the frame loop's stack was not read: {why:?}")
+                            }
+                        }
+                    }
+                    horizon_client::logging::flush();
                 }
             });
     });
