@@ -62,6 +62,7 @@ impl Game<'_> {
         }
         self.backgrounded = true;
         log::info!("Horizon: the app went to the background");
+        horizon_threads::frame_watch::set_active(false);
         if let Some(id) = self.window.as_ref().map(|w| w.id())
             && self.focused
         {
@@ -87,6 +88,7 @@ impl Game<'_> {
     pub(super) fn app_foreground(&mut self, event_loop: &dyn EventLoopCtl) {
         self.backgrounded = false;
         log::info!("Horizon: the app is in front again");
+        horizon_threads::frame_watch::set_active(true);
         if let Some(window) = self.window.clone() {
             if !self.focused {
                 self.handle_window_event(

@@ -158,6 +158,12 @@ fn watch_frames() {
                 let mut dumps = 0;
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(500));
+                    if !horizon_threads::frame_watch::active() {
+                        // The app is in the background: no frames are expected there.
+                        reported = 0;
+                        dumps = 0;
+                        continue;
+                    }
                     let (stalled, phase) = horizon_threads::frame_watch::stalled();
                     if stalled < STALL_MS {
                         reported = 0;
@@ -202,6 +208,19 @@ pub unsafe extern "C" fn hz_input(line: *const c_char) {
     // Safety: the caller's contract.
     if let Some(line) = unsafe { text(line) } {
         horizon_client::ios::push_input(line);
+    }
+}
+
+/// A line from Swift into the game's own log, beside the frames it explains: the display's
+/// refresh rate and the app's lifecycle say why a run's frames are 8.2 or 16.8 ms apart.
+///
+/// # Safety
+/// `line` is null or a NUL-terminated string valid for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hz_note(line: *const c_char) {
+    // Safety: the caller's contract.
+    if let Some(line) = unsafe { text(line) } {
+        log::info!("Horizon: {line}");
     }
 }
 

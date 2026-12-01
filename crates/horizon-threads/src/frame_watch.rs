@@ -3,7 +3,7 @@
 //! phase it is in; the platform's watcher reads both and writes them, with the loop thread's
 //! stack, so the log says which part froze rather than only that something did.
 
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -45,6 +45,9 @@ static START: OnceLock<Instant> = OnceLock::new();
 static BEAT_MS: AtomicU64 = AtomicU64::new(0);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static PHASE: AtomicU8 = AtomicU8::new(Phase::Idle as u8);
+/// Whether frames are expected at all: false while the app is in the background, where iOS stops
+/// drawing and a loop that draws nothing is behaving rather than frozen.
+static ACTIVE: AtomicBool = AtomicBool::new(true);
 
 fn now_ms() -> u64 {
     let start = START.get_or_init(Instant::now);
@@ -77,6 +80,20 @@ pub fn stalled() -> (u64, Phase) {
     )
 }
 
+/// Says whether frames are expected, and restarts the clock when they are: the time the app spent
+/// in the background is not a stall, and the watcher must not read it as one.
+pub fn set_active(active: bool) {
+    ACTIVE.store(active, Ordering::Relaxed);
+    if active {
+        BEAT_MS.store(now_ms(), Ordering::Relaxed);
+    }
+}
+
+/// Whether frames are expected (`set_active`).
+pub fn active() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+}
+
 /// The frames drawn so far.
 pub fn frames() -> u64 {
     FRAMES.load(Ordering::Relaxed)
@@ -85,6 +102,20 @@ pub fn frames() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A background app draws nothing; coming back restarts the clock instead of counting the
+    /// time away as a frozen loop.
+    #[test]
+    fn a_background_app_is_not_a_frozen_one() {
+        beat();
+        assert!(active());
+        set_active(false);
+        assert!(!active());
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        set_active(true);
+        let (stalled, _) = stalled();
+        assert!(stalled < 25, "the background time is not a stall: {stalled} ms");
+    }
 
     #[test]
     fn a_beat_clears_the_stall_and_says_a_frame_is_being_drawn() {
