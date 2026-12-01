@@ -76,6 +76,16 @@ impl Game<'_> {
     /// `Minecraft.pauseIfInactive`: a window without focus for more than 500 ms
     /// pauses the game. An open screen (books, signs, the pack prompt, a server
     /// dialog) stays instead of pausing (`Gui.setPauseScreen`).
+    /// Whether a lost focus pauses the game, given the player's setting.
+    ///
+    /// A phone has no second window to lose focus to. iOS reports a lost focus as the launcher
+    /// hands the view over, and the game then pauses at the join, draws nothing more, and reads as
+    /// a freeze on the loading screen: its log says `Saving and pausing game...` and then no frame.
+    /// The background is the pause a phone has, and `app_suspended` already takes it.
+    pub(super) fn pauses_on_focus_loss(setting: bool) -> bool {
+        setting && !cfg!(target_os = "ios")
+    }
+
     pub(super) fn pause_if_inactive(&mut self) {
         if self
             .focus_lost
@@ -85,7 +95,7 @@ impl Game<'_> {
             && !studio_suppresses_focus_pause(self.replay.playing(), self.studio.flying())
             && self.player.is_some()
             && !self.options.no_pause
-            && self.settings.file.bool("pauseOnLostFocus")
+            && pauses_on_focus_loss(self.settings.file.bool("pauseOnLostFocus"))
             && !self.pad_keeps_playing_unfocused()
             && self.book.is_none()
             && self.sign_edit.is_none()
@@ -412,5 +422,16 @@ mod tests {
         assert!(top_screen_pauses(None, Some(true), false, false));
         // A dialog opens over the book.
         assert!(!top_screen_pauses(Some(false), Some(true), false, false));
+    }
+}
+
+#[cfg(test)]
+mod focus_pause_tests {
+    use super::pauses_on_focus_loss;
+
+    #[test]
+    fn the_setting_only_pauses_where_a_window_can_lose_focus() {
+        assert!(!pauses_on_focus_loss(false));
+        assert_eq!(pauses_on_focus_loss(true), !cfg!(target_os = "ios"));
     }
 }
