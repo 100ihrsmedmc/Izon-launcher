@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 /// How often the line is written.
 const EVERY: Duration = Duration::from_secs(5);
+/// A frame slower than this (30 fps) is a stutter worth counting.
+const SLOW_MS: f32 = 33.3;
 /// A frame time's bucket, and how many buckets (120 ms of them).
 const BUCKET_MS: f32 = 0.5;
 const BUCKETS: usize = 240;
@@ -18,6 +20,9 @@ struct Perf {
     gpu_ms: f64,
     gpu_frames: u32,
     hist: [u32; BUCKETS],
+    /// The longest frame of the window, and how many missed a 30 fps frame.
+    most_ms: f32,
+    slow: u32,
 }
 
 impl Perf {
@@ -29,6 +34,8 @@ impl Perf {
             gpu_ms: 0.0,
             gpu_frames: 0,
             hist: [0; BUCKETS],
+            most_ms: 0.0,
+            slow: 0,
         }
     }
 
@@ -41,6 +48,10 @@ impl Perf {
         }
         let bucket = (frame_ms / BUCKET_MS) as usize;
         self.hist[bucket.min(BUCKETS - 1)] += 1;
+        self.most_ms = self.most_ms.max(frame_ms);
+        if frame_ms > SLOW_MS {
+            self.slow += 1;
+        }
     }
 }
 
@@ -78,6 +89,7 @@ pub fn frame(frame_ms: f32, cpu_ms: f32, gpu_ms: Option<f32>) {
     let cpu = p.cpu_ms / frames;
     let gpu = (p.gpu_frames > 0).then(|| p.gpu_ms / f64::from(p.gpu_frames));
     let count = p.frames;
+    let (most, slow) = (p.most_ms, p.slow);
     let (p50, p99, p999) = (
         percentile(&p.hist, count, 0.5),
         percentile(&p.hist, count, 0.99),
@@ -86,12 +98,12 @@ pub fn frame(frame_ms: f32, cpu_ms: f32, gpu_ms: Option<f32>) {
     match gpu {
         Some(gpu) => log::info!(
             "Horizon perf: {fps:.0} fps, p50 {p50:.1} ms, p99 {p99:.1} ms, p99.9 {p999:.1} ms, \
-             cpu {cpu:.1} ms, gpu {gpu:.1} ms over {:.1} s",
+             max {most:.1} ms, {slow} slow, cpu {cpu:.1} ms, gpu {gpu:.1} ms over {:.1} s",
             elapsed.as_secs_f64()
         ),
         None => log::info!(
             "Horizon perf: {fps:.0} fps, p50 {p50:.1} ms, p99 {p99:.1} ms, p99.9 {p999:.1} ms, \
-             cpu {cpu:.1} ms over {:.1} s",
+             max {most:.1} ms, {slow} slow, cpu {cpu:.1} ms over {:.1} s",
             elapsed.as_secs_f64()
         ),
     }
