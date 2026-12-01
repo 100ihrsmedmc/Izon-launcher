@@ -1,0 +1,122 @@
+# Launches the app in the iOS Simulator and keeps what it said: the one check a Linux container
+# cannot make. It proves the app starts, builds its Metal device and stays up for 45 s. The game's
+# frames, the touch controls and the phone's memory limit stay the device's to prove.
+name: Simulator
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ios-port, 'izon/**', 'openhands/**']
+    paths: &sim-paths
+      - .github/workflows/simulator.yml
+      - .cargo/**
+      - Cargo.toml
+      - Cargo.lock
+      - crates/**
+      - ios/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launch:
+    runs-on: macos-15
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      BUNDLE_ID: dev.neosay.horizon
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust for the simulator
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-simulator
+          cache-targets: true
+          cache-on-failure: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The registry (horizon-rust/horizon-mods) is private: the simulator build leaves it out, as
+      # the fork's IPA does, and project.yml's optional folders stay empty.
+      - name: Registry folders
+        run: mkdir -p ios/registry-out/Registry ios/registry-out/native-content
+
+      - name: Game library (crates/horizon-ios), simulator slice
+        run: |
+          cargo build --profile ios -p horizon-ios --target aarch64-apple-ios-sim 2>&1 | tee rust-simulator-build.log
+
+      - name: Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: App for the simulator
+        run: |
+          cd ios
+          # project.yml points the linker at the device slice; the simulator's sits under its triple.
+          xcodebuild -project Horizon.xcodeproj -scheme Horizon -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            RUST_LIB_DIR="$PWD/../target/aarch64-apple-ios-sim/ios" \
+            HZ_MSA_CLIENT_ID="${{ vars.HZ_MSA_CLIENT_ID }}" \
+            build 2>&1 | tee ../xcode-simulator-build.log | tail -n 100
+
+      - name: Launch it, and keep what it said
+        run: |
+          app="ios/build/Build/Products/Release-iphonesimulator/Horizon.app"
+          device=$(xcrun simctl list devices available | grep -m1 -E 'iPhone 1[5-9]' \
+            | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "simulator: $device"
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" "$BUNDLE_ID"
+          sleep 45
+          alive=$(xcrun simctl spawn "$device" launchctl list | grep -c "$BUNDLE_ID" || true)
+          mkdir -p artifacts
+          container=$(xcrun simctl get_app_container "$device" "$BUNDLE_ID" data)
+          if [ -f "$container/Documents/logs/latest.log" ]; then
+            cp "$container/Documents/logs/latest.log" artifacts/
+            echo "--- app log:"
+            tail -n 120 artifacts/latest.log
+          else
+            echo "no app log: the game never started (the launcher's own log is the device's)"
+          fi
+          echo "--- crash reports:"
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i horizon | head -3 || true
+          for report in $(ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i horizon | head -3); do
+            cp ~/Library/Logs/DiagnosticReports/"$report" artifacts/
+          done
+          if [ "$alive" = "0" ]; then
+            echo "::error::the app did not stay up for 45 s"
+            exit 1
+          fi
+          echo "the app was still running after 45 s"
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-logs-${{ github.run_number }}
+          path: |
+            artifacts/
+            rust-simulator-build.log
+            xcode-simulator-build.log
+          if-no-files-found: ignore
