@@ -153,9 +153,9 @@ fn watch_frames() {
             .name("frame-watch".into())
             .spawn(move || {
                 const STALL_MS: u64 = 8_000;
-                const STACK_AFTER_MS: u64 = 20_000;
+                const STACK_AFTER_MS: u64 = 10_000;
                 let mut reported = 0;
-                let mut dumped = false;
+                let mut dumps = 0;
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     let (stalled, phase) = horizon_threads::frame_watch::stalled();
@@ -175,8 +175,8 @@ fn watch_frames() {
                         phase.name(),
                         horizon_threads::frame_watch::frames()
                     );
-                    if !dumped && stalled >= STACK_AFTER_MS {
-                        dumped = true;
+                    if dumps < 2 && stalled >= STACK_AFTER_MS * (dumps + 1) {
+                        dumps += 1;
                         match loop_thread.stack(std::time::Duration::from_secs(2)) {
                             Ok(stack) => {
                                 log::warn!("Horizon: the frame loop's stack while frozen:\n{stack}")
