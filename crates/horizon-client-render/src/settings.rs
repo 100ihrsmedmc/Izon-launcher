@@ -491,11 +491,8 @@ impl Settings {
         }
         Self {
             fov: f.int("fov") as f32,
-            render_distance: capped_for_the_platform(f.int("renderDistance"), MOST_RENDER_DISTANCE),
-            simulation_distance: capped_for_the_platform(
-                f.int("simulationDistance"),
-                MOST_SIMULATION_DISTANCE,
-            ),
+            render_distance: f.int("renderDistance"),
+            simulation_distance: f.int("simulationDistance"),
             sensitivity: f.double("mouseSensitivity") as f32,
             master_volume: volumes[0],
             volumes,
@@ -926,29 +923,6 @@ pub enum Opt {
     MaxAnisotropy,
 }
 
-/// The most chunks an iOS device is asked to draw, and the most it simulates: both count in
-/// squares, and the tablet's screen is close enough that the two beyond this cost frames without
-/// showing. Other platforms keep whatever the player chose.
-pub const MOST_RENDER_DISTANCE: i32 = 8;
-pub const MOST_SIMULATION_DISTANCE: i32 = 6;
-
-/// `chosen` where the platform lets it stand, the platform's most where it does not; a lowering
-/// is said once, so a log explains why the number is not the one in the file.
-pub fn capped_for_the_platform(chosen: i32, most: i32) -> i32 {
-    if !cfg!(target_os = "ios") || chosen <= most {
-        return chosen;
-    }
-    static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| {
-        log::warn!(
-            "Horizon: render and simulation distance are capped on iOS ({MOST_RENDER_DISTANCE} \
-             and {MOST_SIMULATION_DISTANCE}): past them the chunks cost frames without showing"
-        );
-    });
-    most
-}
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1303,33 +1277,5 @@ mod tests {
         assert_eq!(again.sound_device, "Headphones");
         let empty = Settings::parse("");
         assert_eq!(empty.sound_device, "");
-    }
-}
-
-#[cfg(test)]
-mod distance_cap_tests {
-    use super::{MOST_RENDER_DISTANCE, capped_for_the_platform};
-
-    #[test]
-    fn the_cap_lowers_only_what_is_further_than_the_platform_draws() {
-        assert_eq!(
-            capped_for_the_platform(4, MOST_RENDER_DISTANCE),
-            4,
-            "a near distance stands"
-        );
-        assert_eq!(
-            capped_for_the_platform(MOST_RENDER_DISTANCE, MOST_RENDER_DISTANCE),
-            MOST_RENDER_DISTANCE
-        );
-        let far = 16;
-        let capped = capped_for_the_platform(far, MOST_RENDER_DISTANCE);
-        assert_eq!(
-            capped,
-            if cfg!(target_os = "ios") {
-                MOST_RENDER_DISTANCE
-            } else {
-                far
-            }
-        );
     }
 }
