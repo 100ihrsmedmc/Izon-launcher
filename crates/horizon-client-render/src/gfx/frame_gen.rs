@@ -232,7 +232,17 @@ impl FrameGen {
         let pair = if presenter.failed() {
             None
         } else {
-            presenter.free.recv().ok().zip(presenter.free.recv().ok())
+            // A present thread parked in the GPU's wait (no drawable to copy into) would hold
+            // the loop here for good; past this wait the frame is presented without frame
+            // generation, which is what `paused` tells the caller.
+            let wait = Duration::from_millis(500);
+            presenter.free.recv_timeout(wait).ok().and_then(|first| {
+                presenter
+                    .free
+                    .recv_timeout(wait)
+                    .ok()
+                    .map(|second| (first, second))
+            })
         };
         if pair.is_none() {
             self.stop();
@@ -389,7 +399,14 @@ impl FrameGen {
                 interval: self.interval,
             }
         };
-        let _ = send.send(pair);
+        if send.try_send(pair).is_err() {
+            // The thread did not take the frames: it is parked in the GPU's wait.
+            log::warn!(
+                "Horizon: frame generation fell back: the present thread took no frame"
+            );
+            self.stop();
+            self.paused = true;
+        }
     }
 }
 
