@@ -81,9 +81,11 @@ jobs:
       - name: Upload the resources
         uses: actions/upload-artifact@v4
         with:
+          # The parent, so the archive holds a `26.3` folder: unzip it on the phone and Import
+          # takes it as it is.
           name: izon-resources-26.3
-          path: ${{ runner.temp }}/resources/26.3
-          retention-days: 3
+          path: ${{ runner.temp }}/resources
+          retention-days: 7
 
       - name: What the run did
         if: always()
