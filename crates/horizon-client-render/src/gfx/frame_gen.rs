@@ -232,17 +232,7 @@ impl FrameGen {
         let pair = if presenter.failed() {
             None
         } else {
-            // A present thread parked in the GPU's wait (no drawable to copy into) would hold
-            // the loop here for good; past this wait the frame is presented without frame
-            // generation, which is what `paused` tells the caller.
-            let wait = Duration::from_millis(500);
-            presenter.free.recv_timeout(wait).ok().and_then(|first| {
-                presenter
-                    .free
-                    .recv_timeout(wait)
-                    .ok()
-                    .map(|second| (first, second))
-            })
+            presenter.free.recv().ok().zip(presenter.free.recv().ok())
         };
         if pair.is_none() {
             self.stop();
@@ -399,14 +389,7 @@ impl FrameGen {
                 interval: self.interval,
             }
         };
-        if send.try_send(pair).is_err() {
-            // The thread did not take the frames: it is parked in the GPU's wait.
-            log::warn!(
-                "Horizon: frame generation fell back: the present thread took no frame"
-            );
-            self.stop();
-            self.paused = true;
-        }
+        let _ = send.send(pair);
     }
 }
 
@@ -538,13 +521,10 @@ impl Presenter {
 
 impl Drop for Presenter {
     fn drop(&mut self) {
-        // The thread may be parked in the surface's own wait for a drawable, which on iOS stops
-        // coming (a device log shows `draw_frame -> drop -> join` with no frame for minutes).
-        // Joining it would park the frame loop there instead, so the channel closes and the
-        // thread is left to end on its own: `failed` keeps it from showing anything more.
-        self.failed.store(true, Ordering::Relaxed);
         self.send = None;
-        drop(self.thread.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
