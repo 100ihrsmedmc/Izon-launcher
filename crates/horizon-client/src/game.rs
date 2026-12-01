@@ -11162,6 +11162,7 @@ impl Game<'_> {
                         if rendered {
                             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
                             perf_times = Some((ms(cpu), r.gpu_times.last().copied()));
+                            horizon_client::perf_log::frame(ms(cpu), r.gpu_times.last().copied());
                             self.frame_graph.record(
                                 ms(elapsed),
                                 ms(cpu),
