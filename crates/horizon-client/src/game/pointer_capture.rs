@@ -6,6 +6,16 @@ fn studio_suppresses_focus_pause(replay_active: bool, freecam_active: bool) -> b
     replay_active || freecam_active
 }
 
+/// Whether a lost focus pauses the game, given the player's setting.
+///
+/// A phone has no second window to lose focus to. iOS reports a lost focus as the launcher hands
+/// the view over, and the game then pauses at the join, draws nothing more, and reads as a freeze
+/// on the loading screen: its log says `Saving and pausing game...` and then no frame. The
+/// background is the pause a phone has, and `app_suspended` already takes it.
+fn pauses_on_focus_loss(setting: bool) -> bool {
+    setting && !cfg!(target_os = "ios")
+}
+
 impl Game<'_> {
     /// The options `MouseHandler.turnPlayer` reads.
     pub(super) fn look_options(&self) -> LookOptions {
@@ -76,16 +86,6 @@ impl Game<'_> {
     /// `Minecraft.pauseIfInactive`: a window without focus for more than 500 ms
     /// pauses the game. An open screen (books, signs, the pack prompt, a server
     /// dialog) stays instead of pausing (`Gui.setPauseScreen`).
-    /// Whether a lost focus pauses the game, given the player's setting.
-    ///
-    /// A phone has no second window to lose focus to. iOS reports a lost focus as the launcher
-    /// hands the view over, and the game then pauses at the join, draws nothing more, and reads as
-    /// a freeze on the loading screen: its log says `Saving and pausing game...` and then no frame.
-    /// The background is the pause a phone has, and `app_suspended` already takes it.
-    pub(super) fn pauses_on_focus_loss(setting: bool) -> bool {
-        setting && !cfg!(target_os = "ios")
-    }
-
     pub(super) fn pause_if_inactive(&mut self) {
         if self
             .focus_lost
