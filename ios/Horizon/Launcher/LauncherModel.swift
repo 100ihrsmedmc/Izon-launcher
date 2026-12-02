@@ -8,8 +8,6 @@ struct LauncherPrefs: Codable {
     var controlScale: Double = 1
     var controlOpacity: Double = 1
     var lastWorld: String = ""
-    /// A hot phone gets a shorter render distance until it cools.
-    var thermalGuard: Bool = true
     /// A prepare service the owner runs themselves; empty means Download + Import.
     var prepareService: String = ""
 
@@ -23,7 +21,6 @@ struct LauncherPrefs: Codable {
         controlScale = try c.decodeIfPresent(Double.self, forKey: .controlScale) ?? controlScale
         controlOpacity = try c.decodeIfPresent(Double.self, forKey: .controlOpacity) ?? controlOpacity
         lastWorld = try c.decodeIfPresent(String.self, forKey: .lastWorld) ?? lastWorld
-        thermalGuard = try c.decodeIfPresent(Bool.self, forKey: .thermalGuard) ?? thermalGuard
         prepareService = try c.decodeIfPresent(String.self, forKey: .prepareService) ?? prepareService
     }
 }
@@ -39,7 +36,6 @@ final class LauncherSettings: ObservableObject {
     var controlScale: Double { get { prefs.controlScale } set { prefs.controlScale = newValue } }
     var controlOpacity: Double { get { prefs.controlOpacity } set { prefs.controlOpacity = newValue } }
     var lastWorld: String { get { prefs.lastWorld } set { prefs.lastWorld = newValue } }
-    var thermalGuard: Bool { get { prefs.thermalGuard } set { prefs.thermalGuard = newValue } }
     var prepareService: String { get { prefs.prepareService } set { prefs.prepareService = newValue } }
 
     /// The most chunks this device's memory allows (`hz_max_render_distance`, the same figure

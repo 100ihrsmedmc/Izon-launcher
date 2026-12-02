@@ -565,13 +565,10 @@ struct SettingsPage: View {
                       value: $settings.controlScale, range: 0.6...1.6)
             sliderRow(5, "Button opacity", "\(Int(settings.controlOpacity * 100)) %",
                       value: $settings.controlOpacity, range: 0.2...1)
-            toggleRow(6, "Thermal guard",
-                      "A hot phone: the render distance drops to 6 or 4 chunks for a while.",
-                      isOn: $settings.thermalGuard)
-            NumberedRow(number: 7, title: "Control layout", detail: "Move them, resize them, add your own.") {
+            NumberedRow(number: 6, title: "Control layout", detail: "Move them, resize them, add your own.") {
                 Button("Editor…") { showControls = true }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 8, title: "Game files",
+            NumberedRow(number: 7, title: "Game files",
                         detail: model.resourcesReady ? "Ready for Minecraft 26.3" : "Not found",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
                 HStack(spacing: 4) {
