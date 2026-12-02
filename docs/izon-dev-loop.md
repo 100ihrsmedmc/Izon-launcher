@@ -426,7 +426,7 @@ an approval.
   status, reason, key, head, branch, run id, iteration count), `summary.md`, `state.json`,
   `context.json` (the guard's decision) and, on a dry run, `result.json.payload`.
 - **Pull request comment**: starts with `<!-- izon-dev-orchestrator -->` and is updated in
-  place, never duplicated.
+  place, never duplicated. A `dry_run`, `skipped`, `duplicate` or `locked` run posts none.
 - **Local**: `python3 tools/izon_dev_orchestrator.py status --state izon-orchestrator/state.json`
   prints one line per correlated unit.
 

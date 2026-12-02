@@ -268,6 +268,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ steps.ctx.outputs.pr }}
         run: |
+          status=$(jq -r '.status // "unknown"' izon-orchestrator/result.json 2>/dev/null || echo unknown)
+          case "$status" in
+            dry_run|skipped|duplicate|locked)
+              echo "no comment for a $status run"
+              exit 0
+              ;;
+          esac
           marker='<!-- izon-dev-orchestrator -->'
           body="$marker"$'\n'"$(cat izon-orchestrator/summary.md 2>/dev/null || echo 'no summary')"
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --paginate \
