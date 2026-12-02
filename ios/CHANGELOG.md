@@ -19,8 +19,8 @@ Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/rele
 - The black cube/triangle seen with Mellow v3.5 and Sildur's Enhanced Default is **not confirmed
   fixed**. The far-plane fix is a candidate; an iPad run with `HORIZON_PACK_DIAG=1` is still
   needed.
-- No Rust build, clippy, test or GPU/device validation was run in the environment that prepared
-  this release.
+- The Rust iOS library and the app were built by the iOS workflow; clippy, the Rust tests and
+  GPU/device validation were not run.
 
 ## 1.0.0 (2026-12-02)
 

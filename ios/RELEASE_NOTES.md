@@ -13,7 +13,7 @@ IZON 2.0.0: a shader sky that stays inside the far plane, and diagnostics for th
 - The black cube/triangle with Mellow v3.5 and Sildur's Enhanced Default is **not confirmed
   fixed**. The far-plane fix is a candidate; an iPad run with `HORIZON_PACK_DIAG=1` is still
   needed.
-- This release was prepared without a Rust toolchain or a GPU, so the Rust changes are not
-  compiled or device-tested here.
+- The Rust iOS library and the app were built by the iOS workflow; no GPU/device validation was
+  possible here.
 
 Full list: ios/CHANGELOG.md
