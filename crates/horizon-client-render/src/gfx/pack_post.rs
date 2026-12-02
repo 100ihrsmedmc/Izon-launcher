@@ -5214,6 +5214,28 @@ impl PackPost {
         terrain: &mut TerrainDraw<'_>,
     ) {
         self.resize(device, size);
+        // `HORIZON_PACK_DIAG=1` prints what the sky's coverage and clear depend on, once a
+        // second, for a device run: the far plane, the enclosing cube's scale, the clear.
+        if std::env::var_os("HORIZON_PACK_DIAG").is_some() {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static LAST: AtomicU64 = AtomicU64::new(0);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            if LAST.swap(now, Ordering::Relaxed) != now {
+                let scale = super::pack_sky::PackSky::horizon_scale(frame.depth_far);
+                eprintln!(
+                    "pack diag: size={size:?} window={window:?} far={} scale={scale:.3} \
+                     corner={:.1} clear0={:?} sky={} celestial={} clouds={}",
+                    frame.depth_far,
+                    super::pack_sky::HORIZON_HALF * scale * 3f32.sqrt(),
+                    self.clears[0],
+                    self.sky.is_some(),
+                    self.sky.as_ref().is_some_and(|s| s.textured.is_some()),
+                    self.clouds.is_some(),
+                );
+            }
+        }
         // Last frame's water patches (or a new texture's zeros) out: depth 1 is no patch.
         if self.water_mask_dirty
             && let Some((_, view)) = self.targets.as_ref().and_then(|t| t.water_mask.as_ref())
