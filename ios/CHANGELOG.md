@@ -2,7 +2,7 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
-## Unreleased
+## 1.0.0 (2026-12-02)
 
 ### New
 - Microsoft sign-in works in a build with no Azure registration of its own: the device-code flow
