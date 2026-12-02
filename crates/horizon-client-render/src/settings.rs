@@ -252,7 +252,14 @@ impl Default for Settings {
             cutout_leaves: true,
             improved_transparency: false,
             attack_indicator: 1,
-            inactivity_fps_limit: "afk".into(),
+            // A phone has no window to be away from: its owner's hand is on the screen, and the
+            // log showed the frame rate falling to thirty with the GPU three quarters idle a
+            // minute after the last touch. Throttling is the desktop's answer, not the phone's.
+            inactivity_fps_limit: if cfg!(target_os = "ios") {
+                "minimized".into()
+            } else {
+                "afk".into()
+            },
             prioritize_chunk_updates: 0,
             menu_blur: 5,
             invert_y: false,
@@ -519,6 +526,9 @@ impl Settings {
             cutout_leaves: f.bool("cutoutLeaves"),
             improved_transparency: f.bool("improvedTransparency"),
             attack_indicator: f.int("attackIndicator") as u8,
+            #[cfg(target_os = "ios")]
+            inactivity_fps_limit: "minimized".into(),
+            #[cfg(not(target_os = "ios"))]
             inactivity_fps_limit: f.name("inactivityFpsLimit"),
             prioritize_chunk_updates: f.int("prioritizeChunkUpdates") as u8,
             menu_blur: f.int("menuBackgroundBlurriness"),
