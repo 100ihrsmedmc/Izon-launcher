@@ -259,6 +259,14 @@ trigger correctly did not fire, and no OpenHands conversation was created. The e
 claim needs one failing `IZON dev loop` pull request run, which is exactly what the trigger
 is for.
 
+On 2026-12-02, commit `05f82e1` produced run `46940806276` (push, green; the `handoff` job
+was skipped by its event condition) and run `46941675655` (`workflow_dispatch` with
+`handoff=true`; the `handoff` job ran, its marker step printed `OpenHands path: automation`,
+and the `Hand the report to OpenHands` step was skipped). The automation stayed
+`last_triggered_at: null` with zero runs, so neither run created a conversation. Both runs
+were `push`/`workflow_dispatch`, which the trigger correctly refuses; the `pull_request`
+delivery is the one part that still needs a real failing pull request run to observe.
+
 ## Running it by hand
 
 Actions → **IZON dev loop** → Run workflow, on the branch you want checked. Set `build_ipa` to
