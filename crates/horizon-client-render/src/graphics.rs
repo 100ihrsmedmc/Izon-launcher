@@ -1655,6 +1655,9 @@ mod tests {
             translucent_batching: false,
             hdr_smooth_gradients: false,
             shader_pack: "Golden Hour".into(),
+            // Read from the file but never written by `serialize` (there is no `autoTune` key
+            // in its format), so a round trip gives the default back.
+            auto_tune: Graphics::default().auto_tune,
             preset_request: None,
         };
         assert_eq!(Graphics::parse(&g.serialize()), g);
