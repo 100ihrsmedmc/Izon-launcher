@@ -948,11 +948,18 @@ impl Default for Graphics {
             workers: 0,
             overlay: Overlay::Off,
             resolution_scale: 100,
-            dynamic_resolution: false,
-            target_fps: 60,
+            // A phone's display is 120 Hz and its GPU is the side that runs out first: the
+            // governor holds the target by moving the resolution, which is the one thing that
+            // buys frames without taking the world away.
+            dynamic_resolution: cfg!(target_os = "ios"),
+            target_fps: if cfg!(target_os = "ios") { 120 } else { 60 },
             fxaa: false,
-            taa: false,
-            upscaling: Upscaling::Native,
+            taa: cfg!(target_os = "ios"),
+            upscaling: if cfg!(target_os = "ios") {
+                Upscaling::Balanced
+            } else {
+                Upscaling::Native
+            },
             upscaling_sharpness: 85,
             screenshot_quality: 1,
             frame_generation: FrameGeneration::Off,
