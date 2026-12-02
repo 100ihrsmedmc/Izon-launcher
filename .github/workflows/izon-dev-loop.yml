@@ -1,0 +1,136 @@
+# The IZON development loop: after a push or a pull request, run the source checks the
+# repository already has, write one machine-readable report, and leave it where the next
+# reviewer (a person or an agent) picks it up.
+#
+# It does not repeat the expensive work: the Rust checks stay in `ci.yml` (workflow `checks`)
+# and the IPA in `ios.yml` (workflow `iOS`). This loop runs the checks that need no Rust, reads
+# the other workflows' conclusions for the same commit, and gates on what it ran.
+# See docs/izon-dev-loop.md.
+name: IZON dev loop
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [ios-port, 'izon/**', 'openhands/**']
+  push:
+    branches: [ios-port, 'izon/**', 'openhands/**', 'fix/**', 'ci/**']
+  workflow_dispatch:
+    inputs:
+      build_ipa:
+        description: "After a passing report, also dispatch iOS for an unsigned IPA (no release)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  pull-requests: write
+
+# One run per pull request or branch: a new push replaces the running one, so the loop cannot
+# pile up behind itself.
+concurrency:
+  group: izon-dev-loop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      # The base is what the checks compare with: a failure that is already there at the base
+      # is reported as pre-existing and does not fail the gate.
+      - name: Base and head of this run
+        id: refs
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            echo "base=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+            echo "head=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=" >> "$GITHUB_OUTPUT"
+            echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Source checks and report
+        id: loop
+        continue-on-error: true
+        env:
+          BASE: ${{ steps.refs.outputs.base }}
+          HEAD: ${{ steps.refs.outputs.head }}
+        run: >-
+          python3 tools/izon_dev_loop.py --out izon-loop
+          --base "$BASE" --head "$HEAD" --ref "$GITHUB_REF_NAME"
+
+      # What the Rust checks and the IPA said about the same commit, without running them again.
+      - name: The other workflows' conclusions
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ steps.refs.outputs.head }}
+        run: |
+          mkdir -p izon-loop
+          gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD/check-runs" \
+            --jq '[.check_runs[] | {name, status, conclusion}]' > izon-loop/checks.json || true
+          cat izon-loop/checks.json 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: izon-dev-loop-report
+          path: izon-loop/
+          if-no-files-found: warn
+
+      # The handoff: one comment per pull request, updated in place, found again by its marker.
+      # This workflow does not listen to `issue_comment`, so the comment cannot start a loop.
+      - name: Handoff comment
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- izon-dev-loop -->'
+          body=$(cat izon-loop/report.md)
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -f body="$body" > /dev/null
+          fi
+
+      - name: Gate
+        if: steps.loop.outcome != 'success'
+        run: |
+          echo "A check the change could reach failed; see the izon-dev-loop-report artifact." >&2
+          exit 1
+
+  # Separate from the checks on purpose: a build is only started by hand, after a passing
+  # report, and it reuses the iOS workflow rather than copying it. The IPA is unsigned
+  # (`CODE_SIGNING_ALLOWED=NO` in ios.yml), so no signing secret is needed, and no release is
+  # published: `workflow_dispatch` without the `release` input uploads an artifact only.
+  ipa:
+    needs: report
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ipa
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Dispatch the iOS workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run ios.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+          sleep 10
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow ios.yml --limit 1 \
+            --json databaseId,url,headSha,status \
+            | tee izon-loop-ipa.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: izon-dev-loop-ipa-dispatch
+          path: izon-loop-ipa.json
