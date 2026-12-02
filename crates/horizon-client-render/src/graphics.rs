@@ -875,6 +875,9 @@ pub struct Graphics {
     pub taa: bool,
     /// TAA upscaling; anything but `Native` comes with `taa` on.
     pub upscaling: Upscaling,
+    /// Whether the first seconds in a world pick the upscaler for the player, from the GPU time
+    /// they were given (`frame_autotune`).
+    pub auto_tune: bool,
     /// How much the upscaled picture is sharpened, 0..=100 (percent of the most).
     pub upscaling_sharpness: u32,
     /// F2 screenshots at this many times the game's resolution: 1, 2, 4 or 8.
@@ -976,6 +979,7 @@ impl Default for Graphics {
             target_fps: if cfg!(target_os = "ios") { 120 } else { 60 },
             fxaa: false,
             taa: cfg!(target_os = "ios"),
+            auto_tune: cfg!(target_os = "ios"),
             upscaling: if cfg!(target_os = "ios") {
                 Upscaling::Balanced
             } else {
@@ -1158,6 +1162,7 @@ impl Graphics {
                 "fxaa" => g.fxaa = flag(g.fxaa),
                 "taa" => g.taa = flag(g.taa),
                 "upscaling" => g.upscaling = Upscaling::parse(value),
+                "autoTune" => g.auto_tune = flag(g.auto_tune),
                 "upscalingSharpness" => {
                     g.upscaling_sharpness = number(g.upscaling_sharpness).min(100)
                 }

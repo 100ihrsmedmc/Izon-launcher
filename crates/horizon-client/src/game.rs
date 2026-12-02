@@ -11179,7 +11179,7 @@ impl Game<'_> {
                             let settled =
                                 self.screen == Screen::Playing && !self.streaming.terrain_loading();
                             frame_autotune::observe(
-                                &self.settings.horizon,
+                                &mut self.settings.horizon,
                                 settled,
                                 (&mut self.gpu_culling_auto, &mut self.dynamic_resolution),
                                 &mut self.frame_graph,
