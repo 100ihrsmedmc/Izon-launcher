@@ -709,14 +709,28 @@ pub const INTEGRATED_LOD_DISTANCE: u32 = 128;
 pub fn lod_capped(info: &wgpu::AdapterInfo) -> bool {
     info.device_type == wgpu::DeviceType::IntegratedGpu && !info.name.starts_with("Apple")
 }
+/// The farthest LOD distance on iOS. An iPad ends an app that asks for more memory than the
+/// system allows - five gigabytes on the M4 - and a device's log showed the free memory falling a
+/// gigabyte a second into `wgpu error: Out of Memory` with far terrain at the Quality preset's 64
+/// chunks. Sixteen chunks of far terrain is what fits beside the world.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub const IOS_LOD_DISTANCE: u32 = 16;
+
 /// A LOD distance as far terrain uses it on this adapter.
 pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
-    let distance = distance.min(crate::lod::MAX_CHUNKS);
+    #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
+    let mut distance = distance.min(crate::lod::MAX_CHUNKS);
     if lod_capped(info) {
-        distance.min(INTEGRATED_LOD_DISTANCE)
-    } else {
-        distance
+        distance = distance.min(INTEGRATED_LOD_DISTANCE);
     }
+    #[cfg(target_os = "ios")]
+    if distance > IOS_LOD_DISTANCE {
+        log::info!(
+            "Horizon: far terrain at {distance} chunks is more than iOS has memory for; drawing {IOS_LOD_DISTANCE}"
+        );
+        distance = IOS_LOD_DISTANCE;
+    }
+    distance
 }
 impl Graphics {
     /// `lod_distance` as far terrain uses it on this adapter.
