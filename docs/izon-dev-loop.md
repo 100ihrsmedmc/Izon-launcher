@@ -174,22 +174,90 @@ When the secret is absent, or the workflow is not the right trigger:
    not this workflow, and the workflow does not listen to comments.
 3. Create the zero-secret automation below.
 
-### Zero-secret alternative: an OpenHands automation
+### Zero-secret path: an OpenHands Cloud automation
 
-The GitHub App is installed, so OpenHands Cloud can receive `workflow_run.completed` without
-any Actions secret. Create one automation in OpenHands Cloud (not in this repository):
+The GitHub App is installed, so OpenHands Cloud receives `workflow_run.completed` without any
+Actions secret. This repository uses that path. The automation's definition lives in
+`tools/izon_openhands_automation.py` and was created through the documented automation API
+(`POST /api/automation/v1/preset/prompt`). It is a prompt automation, not a repository file:
+the trigger and the prompt live in OpenHands Cloud, and the tool is how they are recreated or
+updated.
 
 | Field | Value |
 | --- | --- |
 | Trigger type | `event` |
 | Source | `github` |
 | Event | `workflow_run.completed` |
-| Filter | `workflow_run.name == 'IZON dev loop' && workflow_run.event == 'pull_request' && workflow_run.conclusion != 'cancelled' && repository.full_name == '100ihrsmedmc/Izon-launcher'` |
+| State | `ACTIVE` (created `INACTIVE`, then enabled with `PATCH`) |
+| Visibility | `private` |
+| Timeout | 1800 s (the service maximum) |
+| Repositories | `100ihrsmedmc/Izon-launcher` (cloned at the default branch; the prompt fetches the pull request branch) |
+| Automation id | `ab50504c-c20d-46e5-b53e-910727260e5e` (created 2026-12-02T18:27:09Z, `last_triggered_at` null) |
 
-Its prompt should carry the same limits as the tool's. The docs' "claim your GitHub
-organization" step is about organization-owned repositories; this repository belongs to a
-personal account. This change does not create the automation, and enabling both paths would
-start two conversations per completed run: choose one.
+The filter is failure-only and exact. A run starts a task only when every clause holds:
+
+```
+workflow_run.name == 'IZON dev loop'
+&& workflow_run.path == '.github/workflows/izon-dev-loop.yml'
+&& workflow_run.event == 'pull_request'
+&& workflow_run.conclusion == 'failure'
+&& repository.full_name == '100ihrsmedmc/Izon-launcher'
+&& workflow_run.head_repository.full_name == repository.full_name
+&& workflow_run.run_attempt == `1`
+&& length(workflow_run.pull_requests) > `0`
+&& regex(join(',', workflow_run.pull_requests[].base.ref), '^(ios-port|izon/|openhands/)')
+&& !contains(['openhands-agent', 'openhands-ai[bot]', 'openhands[bot]'], workflow_run.actor.login)
+&& !contains(['openhands-agent', 'openhands-ai[bot]', 'openhands[bot]'], workflow_run.triggering_actor.login)
+&& !contains(['openhands@all-hands.dev'], workflow_run.head_commit.author.email)
+```
+
+Why `conclusion == 'failure'` is the report's "actionable new failures": the `report` job's
+gate exits 1 only when a check with `status == "fail"` and `pre_existing is not true` failed,
+so a green report (including the fork's two pre-existing README failures) never matches. The
+prompt then downloads `izon-dev-loop-report` and reads `report.json` and `checks.json` again;
+if there is nothing actionable it makes no commit and posts no comment. A failure caused by
+the loop's own tooling also matches, which is intended: that is work an agent can pick up.
+
+| Guard | How it is enforced |
+| --- | --- |
+| Not every green run | `workflow_run.conclusion == 'failure'` |
+| Exact workflow | `workflow_run.name` and `workflow_run.path` |
+| Exact repository | `repository.full_name` |
+| Exact branch | the pull request's base must start with `ios-port`, `izon/` or `openhands/` |
+| Exact event | `workflow_run.event == 'pull_request'`; never `issue_comment`, `push` or `workflow_run` |
+| Forks | `workflow_run.head_repository.full_name == repository.full_name` |
+| Retries | `workflow_run.run_attempt == 1` |
+| OpenHands bot commits | the actor, triggering actor and commit author are checked against the bot names and email |
+| Recursion | the run must be a `pull_request` run; the bot check breaks the push → run → task → push loop |
+| Attempts | the prompt refuses a commit that already has an attempt marker and stops at 3 markers; it also stops after 2 fix attempts or 20 minutes |
+| Concurrency | the service has no per-automation concurrency field in its documented API; the prompt's attempt markers and the `timeout` are the bounds |
+| Duplicate API path | `.github/izon-openhands-automation` on the branch or on the pull request's base makes the `handoff` step skip, so the `OPENHANDS_API_KEY` path cannot also start a conversation |
+
+The service's own `POST /api/automation/v1/validate` was run with 15 sample `workflow_run`
+payloads: the failure pull-request sample matched, and the green, cancelled, push,
+`workflow_run`-recursion, fork, bot actor, bot triggering actor, bot author, retry, wrong
+repository, wrong workflow name, wrong workflow path, `main` base and no-pull-request samples
+were all rejected. The samples are in `tools/izon_openhands_automation.py`
+(`validation_samples`), and the test is `tests/test_izon_openhands_automation.py`.
+
+Recreate, update or inspect it with the key only in the environment:
+
+```sh
+python3 tools/izon_openhands_automation.py validate   # the 15 sample events, no creation
+python3 tools/izon_openhands_automation.py create     # creates INACTIVE; --update updates
+python3 tools/izon_openhands_automation.py enable --id <uuid>
+python3 tools/izon_openhands_automation.py status
+```
+
+`spec`, `create --dry-run` and `validate --dry-run` need no key. The tool never prints the
+key, and the automation's `visibility` is `private`.
+
+**What was and was not observed.** The automation was created and enabled through the API,
+and its filter was validated against the sample events above. No real GitHub event has yet
+created an OpenHands task: the loop's runs on this branch were green, so the failure-only
+trigger correctly did not fire, and no OpenHands conversation was created. The end-to-end
+claim needs one failing `IZON dev loop` pull request run, which is exactly what the trigger
+is for.
 
 ## Running it by hand
 

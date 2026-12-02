@@ -6,10 +6,15 @@
 # and the IPA in `ios.yml` (workflow `iOS`). This loop runs the checks that need no Rust, reads
 # the other workflows' conclusions for the same commit, and gates on what it ran.
 #
-# The `handoff` job is the only part that calls OpenHands. It runs after a completed report,
-# needs the `OPENHANDS_API_KEY` repository secret, and starts at most one bounded conversation
-# per commit and a few per pull request (`tools/izon_openhands_handoff.py`). Without the secret
-# it records `skipped_missing_secret` and the report stays a report. See docs/izon-dev-loop.md.
+# The `handoff` job is the API path to OpenHands. It runs after a completed report, needs the
+# `OPENHANDS_API_KEY` repository secret, and starts at most one bounded conversation per commit
+# and a few per pull request (`tools/izon_openhands_handoff.py`). Without the secret it records
+# `skipped_missing_secret` and the report stays a report.
+#
+# This repository uses the zero-secret path instead: an OpenHands Cloud automation on
+# `workflow_run.completed`, configured by `tools/izon_openhands_automation.py`. While
+# `.github/izon-openhands-automation` exists, the `handoff` job skips its OpenHands step, so
+# the two paths cannot both start a conversation for one run. See docs/izon-dev-loop.md.
 name: IZON dev loop
 
 on:
@@ -122,12 +127,16 @@ jobs:
           echo "A check the change could reach failed; see the izon-dev-loop-report artifact." >&2
           exit 1
 
-  # The handoff to OpenHands: one bounded conversation, only after a completed report, and
-  # only when the report or another workflow's check run shows work an agent can do. It calls
-  # the documented Cloud API with `OPENHANDS_API_KEY`; without that secret it records
+  # The API handoff to OpenHands: one bounded conversation, only after a completed report,
+  # and only when the report or another workflow's check run shows work an agent can do. It
+  # calls the documented Cloud API with `OPENHANDS_API_KEY`; without that secret it records
   # `skipped_missing_secret` and exits 0, so the report is still the handoff. It never listens
   # to comments, refuses a commit the OpenHands bot pushed, runs once per head commit
   # (`run_attempt == 1`), and the tool caps attempts per commit and per pull request.
+  #
+  # While `.github/izon-openhands-automation` exists, the zero-secret OpenHands Cloud
+  # automation is the chosen path and the step below is skipped. This keeps the API path and
+  # the automation path from starting two conversations for the same completed run.
   handoff:
     needs: report
     if: >-
@@ -159,7 +168,28 @@ jobs:
           name: izon-dev-loop-report
           path: izon-loop
 
+      # The marker can be on this branch (a push run) or on the pull request's base (once it
+      # is merged there). Checking both means a branch that does not carry the marker cannot
+      # fall back to the API path while the base says the automation is the chosen one.
+      - name: Which OpenHands path is configured?
+        id: openhands-mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          mode=api
+          if [ -f .github/izon-openhands-automation ]; then
+            mode=automation
+          elif [ -n "$BASE_REF" ] && gh api \
+            "repos/$GITHUB_REPOSITORY/contents/.github/izon-openhands-automation?ref=$BASE_REF" \
+            > /dev/null 2>&1; then
+            mode=automation
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "OpenHands path: $mode"
+
       - name: Hand the report to OpenHands
+        if: steps.openhands-mode.outputs.mode != 'automation'
         env:
           OPENHANDS_API_KEY: ${{ secrets.OPENHANDS_API_KEY }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
