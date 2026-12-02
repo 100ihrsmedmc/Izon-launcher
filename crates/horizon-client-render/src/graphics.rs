@@ -747,7 +747,10 @@ impl Graphics {
         } else {
             self.upscaling = Upscaling::Balanced;
             self.taa = true;
-            self.dynamic_resolution = true;
+            // Not the governor: a pack holds eleven colour buffers, and a render size that moves
+            // rebuilds every one of them - the log showed a gigabyte going in a second and a frame
+            // that took 1624 ms. A fixed ratio costs nothing to hold.
+            self.dynamic_resolution = false;
             self.target_fps = 60;
         }
     }
