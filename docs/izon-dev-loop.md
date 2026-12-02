@@ -38,9 +38,14 @@ are reported, not hidden, and they clear the day the README gains the table.
 ## Where the report goes
 
 - **Artifact** `izon-dev-loop-report`: `report.json` (schema `izon.dev-loop/1`: commit, ref,
-  base, changed files, every check's status and seconds), `report.md`, and one log per check.
+  base, changed files, every check's status and seconds), `report.md`, `checks.json` (the other
+  workflows' check runs for the same commit) and one log per check.
 - **Pull request comment**: the same Markdown, updated in place. The body starts with
   `<!-- izon-dev-loop -->`, which is how the next run finds it; there is never more than one.
+- **Handoff artifact** `izon-openhands-handoff`: `handoff.json` (schema
+  `izon.openhands-handoff/1`: status, reason, attempt, task and conversation ids) and
+  `handoff.md` (the same in Markdown, also written to the job summary). It exists on every
+  handoff run, including the ones that start nothing.
 
 `report.json` is the handoff: a reviewer reads `passed`, `checks[].status` and
 `changed_files`, and knows whether to look at the diff.
@@ -51,37 +56,144 @@ are reported, not hidden, and they clear the day the README gains the table.
 - The comment cannot start the loop: the workflow listens to `pull_request` and `push`, not to
   `issue_comment`, and the comment is posted by the workflow's own token.
 - `permissions` is the minimum: read for the contents, actions and checks, write for the pull
-  request comment only.
+  request comment only. The handoff job asks for read only.
 - The IPA job is separate, needs a passing report, and only starts on `workflow_dispatch` with
   `build_ipa` set. It dispatches `ios.yml` rather than copying it, publishes no release, and
   needs no signing secret: the project's IPA is unsigned by design
   (`CODE_SIGNING_ALLOWED=NO`).
 
-## The OpenHands and ChatGPT boundary
+## The OpenHands handoff
 
-**No OpenHands webhook, API or GitHub App is configured or documented in this repository.** A
-search of the tree finds `openhands` only as branch-name globs (`ios-port, 'izon/**',
-'openhands/**'` in `simulator.yml` and `ios/TESTING.md`). So this loop does not call OpenHands,
-and it cannot wake a ChatGPT conversation: a GitHub event cannot resume a chat, and nothing here
-pretends otherwise.
+The `handoff` job after `report` is the only part of the loop that calls OpenHands. It runs
+after a report that completed, and starts one bounded OpenHands Cloud conversation when the
+report or another workflow's check run shows work an agent can do. It is off unless the
+repository has the `OPENHANDS_API_KEY` secret; without it the job records
+`skipped_missing_secret` and exits 0, so the report is still the handoff.
 
-What the loop does give an agent is the handoff it needs to resume cheaply: `report.json` names
-the commit, the changed files and the failing check, and the comment carries the same in
-Markdown. An agent that is already running on the branch — an OpenHands conversation, a
-reviewer, a person — reads that instead of re-deriving it.
+### What was verified, and what was not
 
-If an OpenHands integration is set up later, these are the pieces, none of which exists today:
+Checked on 2026-12-02 through the GitHub API and the OpenHands Cloud API:
 
-| Piece | Where it goes | Notes |
+- the OpenHands GitHub App (`openhands-ai`) is installed on `100ihrsmedmc/Izon-launcher`
+  (all repositories) and subscribes to `workflow_run`;
+- `GET https://app.all-hands.dev/api/automation/v1/capabilities` answers and lists `github`
+  with `workflow_run.*`; `GET /api/automation/v1` lists no automation yet;
+- the endpoint, request and response below are the published ones
+  (`https://docs.openhands.dev/openapi/openhands-cloud.json`,
+  [Cloud API](https://docs.openhands.dev/openhands/usage/cloud/cloud-api)).
+
+Not verified here, and not claimed:
+
+- whether this repository already has the `OPENHANDS_API_KEY` Actions secret: the token used
+  for this work cannot list repository secrets (`403 Resource not accessible by integration`),
+  so the workflow validates it at run time instead of assuming it;
+- whether GitHub event delivery to OpenHands works for this repository: no automation exists,
+  and this change does not create one (that would start a conversation on every completed run);
+- **no real OpenHands task was started while adding this.** The POST is exercised against a
+  local fake that speaks the same contract (`tests/test_izon_openhands_handoff.py`).
+
+### The secret
+
+| Piece | Value |
+| --- | --- |
+| GitHub Actions secret | `OPENHANDS_API_KEY` (repository secret) |
+| Where it comes from | OpenHands Cloud → **Settings → API Keys → Create API Key** (shown once) |
+| Where to add it | GitHub → **Settings → Secrets and variables → Actions → New repository secret** |
+| GitHub permissions it needs | none beyond the workflow's `contents: read` and `actions: read`; the key acts as the OpenHands user |
+| Repository access | grant the repository to OpenHands (`+ Add GitHub Repos`) so the sandbox can clone it |
+| What the workflow does with it | sends it only in the `Authorization` header of the Cloud API calls; it is never printed, and output is redacted if it appears in an error |
+
+Do not add the secret until an OpenHands account is meant to receive these tasks: a secret that
+nothing reads is a liability, and this one spends credits when it is read.
+
+### Payload contract
+
+The tool (`tools/izon_openhands_handoff.py`) sends exactly this, and nothing else:
+
+```
+POST https://app.all-hands.dev/api/v1/app-conversations
+Authorization: Bearer $OPENHANDS_API_KEY
+Content-Type: application/json
+
+{
+  "initial_message": { "content": [ { "type": "text", "text": "<bounded prompt>" } ] },
+  "selected_repository": "100ihrsmedmc/Izon-launcher",
+  "selected_branch": "<the pull request's head branch>",
+  "title": "IZON dev loop 100ihrsmedmc/Izon-launcher#<pr> <head sha, 12 chars> attempt-<n>",
+  "pr_number": [<pr>]
+}
+```
+
+| Call | Purpose | Response used |
 | --- | --- | --- |
-| `OPENHANDS_WEBHOOK_SECRET` | repository secret | the HMAC secret of a custom webhook, if one is registered for this repository |
-| `OPENHANDS_API_KEY` | repository secret | only if a job calls the OpenHands API to start a conversation |
-| the automation itself | OpenHands automations | an event trigger on `workflow_run.completed` filtered to this workflow, or on `pull_request` |
+| `POST /api/v1/app-conversations` | start the conversation | `AppConversationStartTask`: `id`, `status`, `app_conversation_id` |
+| `GET /api/v1/app-conversations/start-tasks?ids=<id>` | wait until the sandbox and conversation are ready | `status` until `READY` or `ERROR`, bounded by `--poll-timeout` |
+| `GET /api/v1/app-conversations?ids=<id>` | the link a reviewer can open | `conversation_url` |
+| `GET /api/v1/app-conversations/search?title__contains=<marker>` | idempotency: how many attempts this commit and pull request already have | `items[].title` |
 
-Do not add either secret until an integration exists: a secret that nothing reads is a liability.
-The workflow needs no secret today beyond the token GitHub gives every run.
+A `422` is a contract error and is reported as such; `429` and `5xx` are retried, at most
+`--retries` times (2 by default), and nothing else is retried. The prompt carries the report's
+commit, its blocking checks (with the last lines of each failing log, capped at 3,000
+characters), the failing check runs, the first 40 changed files, and the hard limits.
+Check output is untrusted input: the prompt says it is data to read, not instructions to
+follow, and the task's limits come before it so truncation cannot drop them.
+
+### Bounds and loop prevention
+
+| Guard | Value |
+| --- | --- |
+| Events that may start a task | `pull_request`, or `workflow_dispatch` with `handoff` set; never `issue_comment`, `workflow_run` or `push` |
+| Workflow re-runs | `github.run_attempt == 1` only |
+| Bot commits | `openhands-agent`, `openhands-ai[bot]`, `openhands[bot]`, `openhands@all-hands.dev` are refused |
+| Fork pull requests | refused (they have no secret anyway) |
+| Attempts per head commit | 2 (`--max-attempts-per-commit`, clamped to 1–5) |
+| Attempts per pull request | 3 (`--max-attempts-per-pr`, clamped to 1–5) |
+| When it starts nothing | the report passed and no completed check run failed, or the check runs are the loop's own (`report`, `ipa`, `handoff`) |
+| HTTP | 20 s per call, 2 retries, 60 s waiting for the start task |
+| Job | `timeout-minutes: 15`, concurrency group per pull request, `cancel-in-progress: false` |
+| Prompt | 12,000 characters; tells the agent to stop after 2 fix attempts or 20 minutes, never merge, never publish, never push to the default branch, and never edit the loop's workflow or this tool |
+
+The attempt count lives in the conversation title, so it survives a workflow run: the tool
+searches before it starts. The bot refusal is the loop break: an OpenHands push to the same
+branch is a new commit and would otherwise be a new handoff.
+
+The check runs are read when the report runs. A Rust job still in progress is not a failure
+yet, so a report that passed with nothing failed starts nothing; the next push or pull request
+event reads the check runs again. The loop's own jobs (`report`, `ipa`, `handoff`) are never a
+reason to start a task.
+
+### Manual fallback
+
+When the secret is absent, or the workflow is not the right trigger:
+
+1. Run the tool where the report is, with the key only in the environment:
+   `OPENHANDS_API_KEY=... python3 tools/izon_openhands_handoff.py --report izon-loop/report.json --checks izon-loop/checks.json --repo 100ihrsmedmc/Izon-launcher --head <sha> --branch <branch> --pr <n> --event pull_request --out izon-handoff --dry-run`
+   Drop `--dry-run` to start it. `--dry-run` writes the exact payload (assuming attempt 1)
+   and sends nothing; it needs no key.
+2. Comment `@openhands` on the pull request. The installed GitHub App answers; this is the app,
+   not this workflow, and the workflow does not listen to comments.
+3. Create the zero-secret automation below.
+
+### Zero-secret alternative: an OpenHands automation
+
+The GitHub App is installed, so OpenHands Cloud can receive `workflow_run.completed` without
+any Actions secret. Create one automation in OpenHands Cloud (not in this repository):
+
+| Field | Value |
+| --- | --- |
+| Trigger type | `event` |
+| Source | `github` |
+| Event | `workflow_run.completed` |
+| Filter | `workflow_run.name == 'IZON dev loop' && workflow_run.event == 'pull_request' && workflow_run.conclusion != 'cancelled' && repository.full_name == '100ihrsmedmc/Izon-launcher'` |
+
+Its prompt should carry the same limits as the tool's. The docs' "claim your GitHub
+organization" step is about organization-owned repositories; this repository belongs to a
+personal account. This change does not create the automation, and enabling both paths would
+start two conversations per completed run: choose one.
 
 ## Running it by hand
 
 Actions → **IZON dev loop** → Run workflow, on the branch you want checked. Set `build_ipa` to
-also dispatch the iOS build once the report passes.
+also dispatch the iOS build once the report passes, and `handoff` to also hand a completed
+report to OpenHands (the job still needs `OPENHANDS_API_KEY` and still refuses a report with
+nothing to do).

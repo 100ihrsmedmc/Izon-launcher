@@ -5,7 +5,11 @@
 # It does not repeat the expensive work: the Rust checks stay in `ci.yml` (workflow `checks`)
 # and the IPA in `ios.yml` (workflow `iOS`). This loop runs the checks that need no Rust, reads
 # the other workflows' conclusions for the same commit, and gates on what it ran.
-# See docs/izon-dev-loop.md.
+#
+# The `handoff` job is the only part that calls OpenHands. It runs after a completed report,
+# needs the `OPENHANDS_API_KEY` repository secret, and starts at most one bounded conversation
+# per commit and a few per pull request (`tools/izon_openhands_handoff.py`). Without the secret
+# it records `skipped_missing_secret` and the report stays a report. See docs/izon-dev-loop.md.
 name: IZON dev loop
 
 on:
@@ -18,6 +22,10 @@ on:
     inputs:
       build_ipa:
         description: "After a passing report, also dispatch iOS for an unsigned IPA (no release)"
+        type: boolean
+        default: false
+      handoff:
+        description: "After a completed report, also hand it to OpenHands (needs the OPENHANDS_API_KEY secret)"
         type: boolean
         default: false
 
@@ -113,6 +121,78 @@ jobs:
         run: |
           echo "A check the change could reach failed; see the izon-dev-loop-report artifact." >&2
           exit 1
+
+  # The handoff to OpenHands: one bounded conversation, only after a completed report, and
+  # only when the report or another workflow's check run shows work an agent can do. It calls
+  # the documented Cloud API with `OPENHANDS_API_KEY`; without that secret it records
+  # `skipped_missing_secret` and exits 0, so the report is still the handoff. It never listens
+  # to comments, refuses a commit the OpenHands bot pushed, runs once per head commit
+  # (`run_attempt == 1`), and the tool caps attempts per commit and per pull request.
+  handoff:
+    needs: report
+    if: >-
+      always() &&
+      (needs.report.result == 'success' || needs.report.result == 'failure') &&
+      github.run_attempt == 1 &&
+      (github.event_name == 'pull_request' ||
+       (github.event_name == 'workflow_dispatch' && github.event.inputs.handoff == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: izon-openhands-handoff-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: izon-dev-loop-report
+          path: izon-loop
+
+      - name: Hand the report to OpenHands
+        env:
+          OPENHANDS_API_KEY: ${{ secrets.OPENHANDS_API_KEY }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          args=(
+            --report izon-loop/report.json
+            --checks izon-loop/checks.json
+            --repo "$GITHUB_REPOSITORY"
+            --head "$HEAD_SHA"
+            --branch "$HEAD_BRANCH"
+            --event "$GITHUB_EVENT_NAME"
+            --actor "$GITHUB_ACTOR"
+            --head-author "$PR_AUTHOR"
+            --head-repo "$HEAD_REPO"
+            --out izon-handoff
+          )
+          if [ -n "$PR_NUMBER" ]; then args+=(--pr "$PR_NUMBER"); fi
+          python3 tools/izon_openhands_handoff.py "${args[@]}"
+
+      - name: Handoff summary
+        if: always()
+        run: cat izon-handoff/handoff.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: izon-openhands-handoff
+          path: izon-handoff/
+          if-no-files-found: warn
 
   # Separate from the checks on purpose: a build is only started by hand, after a passing
   # report, and it reuses the iOS workflow rather than copying it. The IPA is unsigned
