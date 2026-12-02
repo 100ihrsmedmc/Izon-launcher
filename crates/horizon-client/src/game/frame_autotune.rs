@@ -18,6 +18,15 @@ pub(super) fn observe(
     r: &mut Renderer,
     (cpu_ms, frame_ms): (f32, f32),
 ) {
+    // A pack holds eleven colour buffers, and a render size that moves rebuilds every one of
+    // them; the iOS shader mode fixes the ratio and holds sixty for exactly that. Applied here,
+    // not only where the graphics file is read: the Shader packs screen, the startup menu and the
+    // launcher's switch set the pack directly, and a pack that arrives that way would otherwise
+    // run with Dynamic Resolution on.
+    #[cfg(target_os = "ios")]
+    if g.ios_shader_mode_stale() {
+        g.apply_ios_shader_mode();
+    }
     // The performance overlay names the scale while it moves on its own.
     graph.dynamic_scale = g
         .dynamic_resolution

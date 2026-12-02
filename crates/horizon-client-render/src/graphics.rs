@@ -737,7 +737,7 @@ impl Graphics {
     /// passes cost more than a hundred and twenty frames a second has to give, so the world is
     /// drawn at Balanced and the governor holds sixty; without a pack the same GPU has the whole
     /// frame and draws every pixel at a hundred and twenty.
-    #[cfg(target_os = "ios")]
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     pub fn apply_ios_shader_mode(&mut self) {
         if self.shader_pack.trim().is_empty() {
             self.upscaling = Upscaling::Native;
@@ -753,6 +753,15 @@ impl Graphics {
             self.dynamic_resolution = false;
             self.target_fps = 60;
         }
+    }
+    /// Whether the iOS shader mode still has to be applied: with a pack it holds a fixed ratio and
+    /// a sixty-frame target. `pickedShaderPack` in the graphics file is only one of the ways a pack
+    /// is chosen (the Shader packs screen, the startup menu and the launcher's switch set it
+    /// directly), so the mode is applied where the frame is observed, not only where the file is
+    /// read. Without a pack nothing is stale: the defaults are the phone's own.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub fn ios_shader_mode_stale(&self) -> bool {
+        !self.shader_pack.trim().is_empty() && (self.dynamic_resolution || self.target_fps != 60)
     }
     /// `lod_distance` as far terrain uses it on this adapter.
     pub fn lod_distance_on(&self, info: &wgpu::AdapterInfo) -> u32 {
@@ -1360,6 +1369,36 @@ pub use preset::apply_preset;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a pack the iOS mode fixes the ratio and holds sixty; the mode is stale until both
+    /// hold, and stale again if either is turned back on. Without a pack it is never stale, so
+    /// the phone's own defaults stay.
+    #[test]
+    fn the_ios_shader_mode_follows_the_pack_however_it_was_chosen() {
+        let mut g = Graphics::default();
+        g.shader_pack.clear();
+        g.dynamic_resolution = true;
+        assert!(!g.ios_shader_mode_stale(), "no pack, no mode");
+
+        // A pack chosen outside the graphics file: the phone's defaults are still in place.
+        g.shader_pack = "Mellow v3.5.zip".into();
+        g.target_fps = 120;
+        assert!(g.ios_shader_mode_stale());
+        g.apply_ios_shader_mode();
+        assert!(
+            !g.dynamic_resolution,
+            "a moving render size rebuilds the pack's colour buffers"
+        );
+        assert_eq!(g.target_fps, 60);
+        assert!(g.taa, "the upscaler needs TAA's history");
+        assert_eq!(g.upscaling, Upscaling::Balanced);
+        // Applied once: an Auto-Tune pick after it is not fought frame by frame.
+        assert!(!g.ios_shader_mode_stale());
+
+        // Turned back on by hand, it is stale again.
+        g.dynamic_resolution = true;
+        assert!(g.ios_shader_mode_stale());
+    }
 
     /// UI Brightness is saved in nits, 0 for Auto. An older file's share of Paper White reads
     /// as Auto at 100% or with Paper White on Auto, else as that share of it to the nearest step.
