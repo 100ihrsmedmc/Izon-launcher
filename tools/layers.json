@@ -22,6 +22,7 @@
     "horizon-command": "engine",
     "horizon-core": "engine",
     "horizon-hooks": "engine",
+    "horizon-ios": "engine",
     "horizon-items": "engine",
     "horizon-narrator": "engine",
     "horizon-perf-format": "engine",
