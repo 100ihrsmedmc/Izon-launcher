@@ -2,6 +2,26 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 2.0.0 (2026-12-02)
+
+### Fixed
+- A shader pack's sky keeps its horizon coverage at a low cloud distance: the enclosing cube
+  Horizon draws for `gbuffers_skybasic` is scaled to fit the projection's far plane instead of
+  being clipped away.
+
+### Added
+- `HORIZON_PACK_DIAG=1` prints the pack's size, far plane, sky-cube scale and colortex0 clear
+  once a second, for a device run.
+- `tools/izon_shader_probe.py` reports the shader-pack constructs that can paint a black polygon
+  (hidden vertex geometry, black fragment writes, unguarded DH/Voxy uniforms).
+
+### Not verified
+- The black cube/triangle seen with Mellow v3.5 and Sildur's Enhanced Default is **not confirmed
+  fixed**. The far-plane fix is a candidate; an iPad run with `HORIZON_PACK_DIAG=1` is still
+  needed.
+- No Rust build, clippy, test or GPU/device validation was run in the environment that prepared
+  this release.
+
 ## 1.0.0 (2026-12-02)
 
 ### New

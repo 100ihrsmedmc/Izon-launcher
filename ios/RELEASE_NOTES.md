@@ -1,25 +1,19 @@
-IZON 1.0.0, built on Horizon iOS 1.0.0: performance, a heat guard and handier mods.
-
-### New
-- The game is built with LTO (the `ios` profile): faster on the CPU
-- 120 Hz on ProMotion iPhones (iOS held the game at 60 Hz)
-- Settings → "Performance mode": the world renders at 75 % and rises to 100 % while the frame rate holds (on by default)
-- Settings → "Frame generation" (FSR 3.1), off by default
-- Settings → "Heat guard": on a hot phone the render distance drops to 6 or 4 chunks for a while, then comes back
-- Mods: the "In game" tab opens first; "Enable all" and "Disable all" for Rust mods
-- Bigger launcher tabs that respond when switched
-
-### Sign-in and text
-- Microsoft sign-in works in a build with no Azure registration of its own: the device-code flow
-  falls back to the public client ID Pomme's launcher publishes for the same flow. It is borrowed:
-  its owner carries these sign-ins and Microsoft can revoke it, so register your own for a fork you
-  ship (ios/AZURE_APP.md).
-- The launcher, the touch controls and the system permission prompts are in English
+IZON 2.0.0: a shader sky that stays inside the far plane, and diagnostics for the black polygon.
 
 ### Fixed
-- The app's version in iOS and AltStore is the real one (it said 1.0)
+- A shader pack's sky keeps its horizon coverage at a low cloud distance: the enclosing cube
+  Horizon draws for `gbuffers_skybasic` is scaled to fit the projection's far plane.
+
+### Added
+- `HORIZON_PACK_DIAG=1`: once a second the pack path prints its size, far plane, sky-cube scale
+  and colortex0 clear, so a device run can say what the black polygon is.
+- `tools/izon_shader_probe.py`: reports the pack constructs that can paint a black polygon.
+
+### Not verified on a device
+- The black cube/triangle with Mellow v3.5 and Sildur's Enhanced Default is **not confirmed
+  fixed**. The far-plane fix is a candidate; an iPad run with `HORIZON_PACK_DIAG=1` is still
+  needed.
+- This release was prepared without a Rust toolchain or a GPU, so the Rust changes are not
+  compiled or device-tested here.
 
 Full list: ios/CHANGELOG.md
-
-### Install
-Unsigned IPA: install with AltStore, SideStore or Sideloadly. Requires iOS 17+. AltStore / SideStore source: `https://github.com/100ihrsmedmc/Izon-launcher/releases/latest/download/altstore.json`. Game files come from your own copy of Minecraft Java.
