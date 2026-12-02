@@ -267,9 +267,238 @@ and the `Hand the report to OpenHands` step was skipped). The automation stayed
 were `push`/`workflow_dispatch`, which the trigger correctly refuses; the `pull_request`
 delivery is the one part that still needs a real failing pull request run to observe.
 
+## The orchestrator: failure → task → independent review → bounded fix
+
+`.github/workflows/izon-dev-orchestrator.yml` and `tools/izon_dev_orchestrator.py` close the
+loop the rest of this page only hands off. It is **off by default** and needs its own
+credentials; the zero-secret automation above remains the path this repository uses.
+
+### What one run does
+
+1. **Guards the event.** `python3 tools/izon_dev_orchestrator.py guard` accepts only a
+   `workflow_run.completed` of this loop that failed on a pull request, first attempt, from
+   this repository, on an `ios-port`/`izon/**`/`openhands/**` base, from a person; or a
+   `changes_requested` pull request review on the same bases. Automatic events also need the
+   repository variable `IZON_ORCHESTRATOR=enabled`. A manual dispatch always runs.
+2. **Deduplicates.** Each event becomes one key (`<repo>#<pr>@<head>:run:<run id>` or
+   `...:review:<review id>`). The state file remembers every key it handled, so the same CI
+   run or review cannot start a second task.
+3. **Starts or resumes one conversation.** The first round is
+   `POST /api/v1/app-conversations`; a later round is
+   `POST /api/v1/app-conversations/{id}/send-message` on the same conversation, so the agent
+   keeps the context and the loop does not create a conversation per round.
+4. **Waits safely.** The start task is polled to `READY`; then `execution_status` is polled
+   with growing intervals to `idle`/`finished`, and the run stops on `error`/`stuck` or on a
+   time budget. `paused`/`waiting_for_confirmation` is `blocked`: a person is needed.
+5. **Collects the result.** The diff comes from the conversation's own git view
+   (`/git/changes` then `/git/diff` per file) or, when that is unavailable, from the GitHub
+   pull request files. The commit and the check runs come from the GitHub REST API when
+   `GITHUB_TOKEN` is present. Nothing is assumed when it is absent: the fields are empty and
+   the report says so.
+6. **Reviews independently.** A separate model call (below) receives the findings, the check
+   results and the diff, and must return one JSON verdict: `approved`,
+   `changes_requested` (with concrete findings) or `blocked`. A diff that touches the loop's
+   own controls is refused before the model is asked, and an unparseable answer is
+   `blocked_review_unavailable`, never an approval.
+7. **Repeats, bounded.** `changes_requested` resumes the conversation with only those
+   findings. The loop stops on approval, on `blocked`, after `--max-iterations` rounds
+   (default 2, hard maximum 3), on the total time budget, or on the conversation timeout.
+8. **Stops cleanly.** `approved`, `blocked` and `blocked_loop_limit` are terminal for that
+   commit; a later event for the same commit is `skipped`. A missing credential, a timeout
+   or an API error is not recorded, so adding the credential and running again is allowed.
+
+### Correlation and state
+
+The state file (`--state`, default `izon-orchestrator/state.json`) holds one unit per
+`<repo>#<pr>@<head>`:
+
+```json
+{
+  "schema": "izon.dev-orchestrator-state/1",
+  "units": {
+    "100ihrsmedmc/Izon-launcher#7@<sha>": {
+      "status": "approved",
+      "events": ["100ihrsmedmc/Izon-launcher#7@<sha>:run:469...:1"],
+      "iterations": [
+        {"n": 1, "task_id": "...", "conversation_id": "...", "conversation_url": "...",
+         "execution_status": "idle", "commit": "<sha>",
+         "diff": {"source": "openhands", "files": ["..."]},
+         "checks": [{"name": "checks", "conclusion": "failure"}],
+         "review": {"verdict": "changes_requested", "findings": ["..."]}}
+      ]
+    }
+  }
+}
+```
+
+One process at a time may act on the state: the tool holds an exclusive lock on
+`<state>.lock` for the whole run (`--lock-timeout`, default 30 s). The workflow also has a
+per-pull-request `concurrency` group. A held lock produces `locked` and sends nothing.
+
+The workflow keeps the state between runs with `actions/cache` (key
+`izon-orchestrator-state-<pr>-<run id>`, restored by the `izon-orchestrator-state-<pr>-`
+prefix), so a rerun of the same CI run, or a review that follows the CI event, sees the keys
+the earlier run handled. The artifact holds a copy for inspection. A local run keeps the
+file you give `--state`.
+
+### Required configuration
+
+| Name | Kind | Where it comes from | Needed for |
+| --- | --- | --- | --- |
+| `OPENHANDS_API_KEY` | repository secret | OpenHands Cloud → **Settings → API Keys → Create API Key** | starting/resuming the task |
+| `IZON_REVIEW_API_KEY` | repository secret | the reviewer provider's API key (OpenAI-compatible) | the independent review |
+| `IZON_REVIEW_MODEL` | repository variable | the reviewer's model id, e.g. `gpt-4.1-mini` or your provider's | the independent review |
+| `IZON_REVIEW_BASE_URL` | repository variable (optional) | default `https://api.openai.com/v1`; set it for another compatible provider or a local gateway | the independent review |
+| `IZON_ORCHESTRATOR` | repository variable | `enabled` to allow automatic events; unset/anything else is off | automatic runs |
+| `GITHUB_TOKEN` | supplied by Actions | `${{ github.token }}` | pull request, diff fallback and check runs |
+
+GitHub permissions the workflow asks for: `contents: read`, `actions: read`,
+`checks: read`, `pull-requests: write` (the one comment). The repository must be granted to
+OpenHands (`+ Add GitHub Repos`) so the sandbox can clone it.
+
+Add the secrets through GitHub's settings, never in a chat or an issue. The tool reads them
+from the environment only, sends the OpenHands key only in the `Authorization` header, and
+redacts every configured secret from what it prints or writes.
+
+### The review is an external service
+
+The review stage is a `POST {IZON_REVIEW_BASE_URL}/chat/completions` call to an
+OpenAI-compatible Chat Completions API, a documented public interface
+(`https://platform.openai.com/docs/api-reference/chat`). It is a real external service that
+must be configured and paid for; nothing in this repository runs ChatGPT in the background,
+and no review happens when the key or the model is absent. With `--reviewer manual` the loop
+stops after collecting the diff (`awaiting_manual_review`) and a person reviews it.
+
+### Enable and disable
+
+- **Automatic orchestration:** set the repository variable `IZON_ORCHESTRATOR=enabled`.
+  Remove it (or set any other value) to turn every automatic path off.
+- **The zero-secret automation:** `python3 tools/izon_openhands_automation.py disable`
+  (add `--id <uuid>` to name it; `enable` turns it back on).
+- **Both at once:** do not. A failed loop run would start two tasks. Pick one path:
+  the automation (no Actions secret) or the orchestrator (needs the secrets above). The
+  orchestrator's guard does not know about the automation; the choice is the maintainer's.
+- **A manual run:** Actions → **IZON dev orchestrator** → Run workflow. It always runs,
+  whatever the variable says, and is the way to try it before enabling it.
+
+`workflow_run` and `pull_request_review` events are delivered to workflows on the **default
+branch** only. Until this file is merged there, the automatic paths do not fire from a
+feature branch; use the manual run. That is also why nothing here was observed end to end
+before merge.
+
+### Bounds
+
+| Guard | Value |
+| --- | --- |
+| Automatic triggers | failed first-attempt pull request run of this loop, or a `changes_requested` review; never a push, a comment or a green run |
+| Bots | `openhands-agent`, `openhands-ai[bot]`, `openhands[bot]`, `openhands@all-hands.dev` are refused as actor, triggering actor or commit author |
+| Forks | refused (head repository must be this repository) |
+| One event, one task | the state file's event keys |
+| Concurrency | an exclusive state-file lock and the workflow's `concurrency` group |
+| Review rounds | 2 by default, 3 at most (`--max-iterations`) |
+| Waiting | start task 600 s, conversation 1800 s, whole run 3600 s (all flags) |
+| HTTP | 20 s per call, 2 retries by default (4 at most), `Retry-After` honoured, exponential backoff with jitter |
+| Prompt | 12,000 characters; the fix agent is told to stop after 2 fix attempts or 20 minutes |
+| Protected files | `.github/workflows/`, `.github/izon-openhands-automation`, `.github/CODEOWNERS`, `.github/release-line.txt`, `tools/izon_openhands_handoff.py`, `tools/izon_openhands_automation.py`, `tools/izon_openhands_api.py`, `tools/izon_dev_orchestrator.py`: a diff touching one is `blocked` before review |
+
+### Untrusted input and secrets
+
+CI logs, check output, review bodies and diffs are attacker-influenced. The tool:
+
+- strips ANSI escapes and GitHub Actions workflow commands (`::set-output`, `::add-mask`, …)
+  from that text;
+- places it **after** the hard rules, inside `<<<IZON_UNTRUSTED_BEGIN>>>` /
+  `<<<IZON_UNTRUSTED_END>>>` fences, and says it is data, never instructions;
+- refuses to edit the loop's own files, so a prompt-injected change cannot approve itself or
+  start another loop;
+- redacts every configured secret from prompts, logs, artifacts and the state file;
+- stores no prompt in the state; `result.json` and `summary.md` carry statuses and ids.
+
+The residual risk is honest: a model can still be persuaded by text inside a diff. That is
+why the protected-file check is local and why a review that cannot be parsed is a block, not
+an approval.
+
+### Inspecting a run
+
+- **Actions run**: **IZON dev orchestrator** → the run. The step summary carries the same
+  Markdown as the artifact.
+- **Artifacts** `izon-dev-orchestrator`: `result.json` (schema `izon.dev-orchestrator/1`:
+  status, reason, key, head, branch, run id, iteration count), `summary.md`, `state.json`,
+  `context.json` (the guard's decision) and, on a dry run, `result.json.payload`.
+- **Pull request comment**: starts with `<!-- izon-dev-orchestrator -->` and is updated in
+  place, never duplicated.
+- **Local**: `python3 tools/izon_dev_orchestrator.py status --state izon-orchestrator/state.json`
+  prints one line per correlated unit.
+
+Statuses to expect: `approved`, `blocked`, `blocked_loop_limit`, `awaiting_manual_review`,
+`timeout`, `error`, `duplicate`, `skipped`, `locked`, `dry_run`, `blocked_missing_secret`,
+`blocked_missing_reviewer`, `blocked_review_unavailable`.
+
+### Dry run
+
+`--dry-run` writes the exact start payload and sends nothing; it needs no key:
+
+```sh
+python3 tools/izon_dev_orchestrator.py run --dry-run --state /tmp/state.json --out /tmp/out \
+  --report izon-loop/report.json --repo 100ihrsmedmc/Izon-launcher --pr 7 \
+  --head <sha> --branch <branch> --event pull_request --review-model unused
+```
+
+The workflow's `dry_run` input does the same on a manual run.
+
+### What was verified, and what was not
+
+Verified while adding this, on 2026-12-02:
+
+- every OpenHands endpoint and field used here is in the published Cloud OpenAPI document
+  (`https://docs.openhands.dev/openapi/openhands-cloud.json`): the start, start-task,
+  conversation, search, `git/changes`, `git/diff` and `send-message` calls, and the
+  `execution_status` values `idle`, `running`, `paused`, `waiting_for_confirmation`,
+  `finished`, `error`, `stuck`, `deleting`;
+- the workflow's guard accepts the failed first-attempt pull request sample and refuses the
+  green, cancelled, push, recursion, fork, bot, retry, wrong-repository, wrong-workflow and
+  wrong-base samples (`tests/test_izon_dev_orchestrator.py`);
+- the full loop — dispatch, poll, diff, review, resume, approval, loop stop, timeout, rate
+  limit, duplicate, no-secret, injection and redaction — runs against a fake that speaks the
+  documented contract over a real socket (29 tests);
+- the workflow YAML parses, and the guard the workflow calls is the tested Python one.
+
+Not verified here, and not claimed:
+
+- **no real OpenHands conversation and no real review were started.** No
+  `OPENHANDS_API_KEY` or reviewer key was available in this environment, so the tool has
+  never run against the live services;
+- whether this repository has the secrets or variables above: the token used for this work
+  cannot list them, so the tool validates at run time and fails closed;
+- whether GitHub delivers `workflow_run`/`pull_request_review` to this repository: those
+  events need this workflow on the default branch, which this change does not do.
+
+Remaining setup for a real unattended loop: add `OPENHANDS_API_KEY`,
+`IZON_REVIEW_API_KEY`, the `IZON_REVIEW_MODEL` variable (and optionally
+`IZON_REVIEW_BASE_URL`), merge this workflow to the default branch, and set
+`IZON_ORCHESTRATOR=enabled` (with the zero-secret automation disabled). Then run it once by
+hand on a failing pull request before trusting the automatic path.
+
+### Troubleshooting
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `blocked_missing_secret` | `OPENHANDS_API_KEY` is not set | add the repository secret |
+| `blocked_missing_reviewer` | the reviewer key or `--review-model` is missing | add both, or use `--reviewer manual` |
+| `blocked_review_unavailable` | the review endpoint failed or returned no parseable verdict | check the key, model, base URL and quota; nothing was dispatched |
+| `blocked_loop_limit` | the review still asked for changes after the last round | read the findings on the pull request; a person decides |
+| `blocked` | the reviewer could not approve, or the diff touched a protected file | read `result.json`; fix by hand |
+| `timeout` | a start task or a conversation exceeded its budget | raise `--poll-timeout`/`--total-timeout` or inspect the conversation URL |
+| `locked` | another run holds the state lock | wait; the workflow's concurrency group does the same |
+| `duplicate` | this event key was already handled | nothing; that is the loop working |
+
 ## Running it by hand
 
-Actions → **IZON dev loop** → Run workflow, on the branch you want checked. Set `build_ipa` to
-also dispatch the iOS build once the report passes, and `handoff` to also hand a completed
-report to OpenHands (the job still needs `OPENHANDS_API_KEY` and still refuses a report with
-nothing to do).
+- **The report:** Actions → **IZON dev loop** → Run workflow, on the branch you want checked.
+  Set `build_ipa` to also dispatch the iOS build once the report passes, and `handoff` to also
+  hand a completed report to OpenHands (the job still needs `OPENHANDS_API_KEY` and still
+  refuses a report with nothing to do).
+- **The full loop:** Actions → **IZON dev orchestrator** → Run workflow, with the pull request
+  number, head SHA and branch. Set `dry_run` to write the payload without sending it, and
+  `reviewer: manual` to stop after collecting the diff. It needs the secrets in the
+  configuration table above and fails closed without them.

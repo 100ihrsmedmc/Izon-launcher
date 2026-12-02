@@ -28,16 +28,12 @@ import argparse
 import hashlib
 import json
 import os
-import sys
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
+
+from izon_openhands_api import ApiError, CloudClient as Client, DEFAULT_BASE_URL, redact
 
 SCHEMA = "izon.dev-loop/1"
 OUT_SCHEMA = "izon.openhands-handoff/1"
-DEFAULT_BASE_URL = "https://app.all-hands.dev"
 # The workflow is a pull request/report loop. A comment or a workflow_run could re-enter it.
 ALLOWED_EVENTS = {"pull_request", "workflow_dispatch"}
 # How OpenHands commits on this fork are identified (verified on openhands/microsoft-signin-...).
@@ -49,21 +45,7 @@ OWN_JOBS = {"report", "ipa", "handoff"}
 PROMPT_CHAR_LIMIT = 12_000
 LOG_CHAR_LIMIT = 3_000
 CHANGED_FILE_LIMIT = 40
-RETRY_STATUSES = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 5
-
-
-class ApiError(RuntimeError):
-    def __init__(self, status: int | None, detail: str):
-        super().__init__(detail)
-        self.status = status
-        self.detail = detail
-
-
-def redact(text: str, secret: str) -> str:
-    if secret:
-        text = text.replace(secret, "***")
-    return text
 
 
 def read_json(path: Path | None):
@@ -159,93 +141,6 @@ Files this commit changed ({len(changed)}):
 {files or '- none listed'}
 """
     return prompt[:PROMPT_CHAR_LIMIT]
-
-
-class Client:
-    def __init__(self, base_url: str, api_key: str, timeout: float):
-        self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
-        self.timeout = timeout
-
-    def request(self, method: str, path: str, body: dict | None = None):
-        data = json.dumps(body).encode() if body is not None else None
-        request = urllib.request.Request(
-            self.base_url + path,
-            data=data,
-            method=method,
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "User-Agent": "izon-dev-loop/1",
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                raw = response.read().decode() or "null"
-        except urllib.error.HTTPError as error:
-            raw = error.read().decode(errors="replace")[:2000]
-            raise ApiError(error.code, raw) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
-            raise ApiError(None, str(error)) from None
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            raise ApiError(None, "the API returned a body that is not JSON") from None
-
-    def titles(self, query: str) -> list[str]:
-        titles: list[str] = []
-        page = ""
-        for _ in range(3):
-            path = ("/api/v1/app-conversations/search"
-                    f"?title__contains={urllib.parse.quote(query)}&limit=50")
-            if page:
-                path += f"&page_id={urllib.parse.quote(page)}"
-            body = self.request("GET", path) or {}
-            titles += [item.get("title") or "" for item in body.get("items", [])]
-            page = body.get("next_page_id") or ""
-            if not page:
-                break
-        return titles
-
-    def start(self, payload: dict, retries: int, retry_delay: float) -> dict:
-        last: ApiError | None = None
-        for attempt in range(retries + 1):
-            try:
-                return self.request("POST", "/api/v1/app-conversations", payload) or {}
-            except ApiError as error:
-                last = error
-                retryable = error.status is None or error.status in RETRY_STATUSES
-                if not retryable or attempt == retries:
-                    raise
-                time.sleep(retry_delay * (attempt + 1))
-        raise last or ApiError(None, "the start request failed")
-
-    def poll(self, task_id: str, budget: float) -> dict:
-        deadline = time.monotonic() + budget
-        body: dict = {}
-        while True:
-            body = self.request(
-                "GET",
-                "/api/v1/app-conversations/start-tasks"
-                f"?ids={urllib.parse.quote(task_id)}",
-            ) or {}
-            items = body if isinstance(body, list) else body.get("items", [])
-            task = items[0] if items else {}
-            if task.get("status") in {"READY", "ERROR"} or time.monotonic() >= deadline:
-                return task
-            time.sleep(min(2.0, max(0.0, deadline - time.monotonic())))
-
-    def conversation_url(self, conversation_id: str) -> str | None:
-        try:
-            body = self.request(
-                "GET",
-                f"/api/v1/app-conversations?ids={urllib.parse.quote(conversation_id)}",
-            )
-        except ApiError:
-            return None
-        items = body if isinstance(body, list) else (body or {}).get("items", [])
-        return items[0].get("conversation_url") if items else None
 
 
 def summarise(result: dict) -> str:

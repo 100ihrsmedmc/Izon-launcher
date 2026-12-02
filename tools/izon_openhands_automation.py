@@ -357,7 +357,8 @@ def print_validate(results: dict[str, dict]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["spec", "validate", "create", "enable", "status"])
+    parser.add_argument("command",
+                        choices=["spec", "validate", "create", "enable", "disable", "status"])
     parser.add_argument("--id", default="", help="automation id for enable/status")
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--api-key-env", default="OPENHANDS_API_KEY")
@@ -421,15 +422,21 @@ def main() -> int:
             print(f"automation created:\n{summarise(created)}")
             return 0
 
-        if args.command == "enable":
-            if not args.id:
-                print("--id is required for enable", file=sys.stderr)
+        if args.command in {"enable", "disable"}:
+            state = "ACTIVE" if args.command == "enable" else "INACTIVE"
+            automation_id = args.id
+            if not automation_id:
+                found = find_by_name(client, AUTOMATION_NAME)
+                automation_id = (found or {}).get("id", "")
+            if not automation_id:
+                print(f"--id is required for {args.command} when no automation exists",
+                      file=sys.stderr)
                 return 2
             if args.dry_run:
-                print(f"would PATCH {AUTOMATIONS_ENDPOINT}/{args.id} state=ACTIVE")
+                print(f"would PATCH {AUTOMATIONS_ENDPOINT}/{automation_id} state={state}")
                 return 0
-            enabled = client.update(args.id, {"state": "ACTIVE"})
-            print(f"automation enabled:\n{summarise(enabled)}")
+            updated = client.update(automation_id, {"state": state})
+            print(f"automation {args.command}d:\n{summarise(updated)}")
             return 0
 
         if args.command == "status":

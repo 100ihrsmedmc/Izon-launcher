@@ -1,0 +1,289 @@
+# The IZON development loop's orchestration layer, as a workflow.
+#
+# `.github/workflows/izon-dev-loop.yml` writes the report. This workflow turns a report, a
+# failed loop run or an explicit `changes_requested` review into one bounded cycle:
+#
+#   start/resume one OpenHands conversation -> wait -> collect the diff, commit and checks ->
+#   independent review -> if changes are requested, resume with only those findings -> stop.
+#
+# It is off by default. Automatic runs need the repository variable
+# `IZON_ORCHESTRATOR=enabled`; a manual run (Actions -> Run workflow) always runs. When the
+# zero-secret OpenHands automation is the chosen path, leave this off: both would start a
+# task for the same failed run. See docs/izon-dev-loop.md.
+#
+# Required configuration for a real run:
+#   - repository secret `OPENHANDS_API_KEY` (OpenHands Cloud -> Settings -> API Keys)
+#   - repository secret `IZON_REVIEW_API_KEY` (the independent reviewer's key)
+#   - repository variable `IZON_REVIEW_MODEL` (the reviewer's model id)
+#   - optional variable `IZON_REVIEW_BASE_URL` (default https://api.openai.com/v1)
+# Without them the tool stops before starting anything and names the missing variable.
+name: IZON dev orchestrator
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number"
+        required: true
+        type: string
+      head:
+        description: "Head commit SHA"
+        required: true
+        type: string
+      branch:
+        description: "Head branch name"
+        required: true
+        type: string
+      run_id:
+        description: "IZON dev loop run id (optional)"
+        required: false
+        type: string
+      max_iterations:
+        description: "Fix rounds after a review (1-3)"
+        required: false
+        default: '2'
+        type: string
+      reviewer:
+        description: "Independent review"
+        required: false
+        default: model
+        type: choice
+        options: [model, manual]
+      dry_run:
+        description: "Write the payload and send nothing"
+        required: false
+        default: false
+        type: boolean
+  workflow_run:
+    workflows: ["IZON dev loop"]
+    types: [completed]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  pull-requests: write
+
+concurrency:
+  group: izon-orchestrator-${{ github.event.pull_request.number || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  orchestrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      # One place decides whether this event may start a task:
+      # `python3 tools/izon_dev_orchestrator.py guard`, which the tests cover. Automatic
+      # events need the repository variable; a manual run is already a deliberate act.
+      - name: Resolve the event
+        id: ctx
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_PATH: ${{ github.event_path }}
+          ENABLED: ${{ vars.IZON_ORCHESTRATOR }}
+          INPUT_PR: ${{ github.event.inputs.pr }}
+          INPUT_HEAD: ${{ github.event.inputs.head }}
+          INPUT_BRANCH: ${{ github.event.inputs.branch }}
+          INPUT_RUN_ID: ${{ github.event.inputs.run_id }}
+          INPUT_MAX: ${{ github.event.inputs.max_iterations }}
+          INPUT_REVIEWER: ${{ github.event.inputs.reviewer }}
+          INPUT_DRY: ${{ github.event.inputs.dry_run }}
+        run: |
+          set -u
+          out="$GITHUB_OUTPUT"
+          echo "max_iterations=2" >> "$out"
+          echo "reviewer=model" >> "$out"
+          echo "dry_run=false" >> "$out"
+          echo "findings=false" >> "$out"
+          echo "review_id=" >> "$out"
+          echo "proceed=false" >> "$out"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            {
+              echo "proceed=true"
+              echo "pr=$INPUT_PR"
+              echo "head=$INPUT_HEAD"
+              echo "branch=$INPUT_BRANCH"
+              echo "run_id=$INPUT_RUN_ID"
+              echo "max_iterations=${INPUT_MAX:-2}"
+              echo "reviewer=${INPUT_REVIEWER:-model}"
+              echo "dry_run=${INPUT_DRY:-false}"
+            } >> "$out"
+            exit 0
+          fi
+
+          mkdir -p izon-orchestrator
+          python3 tools/izon_dev_orchestrator.py guard \
+            --event-path "$EVENT_PATH" --enabled "${ENABLED:-}" \
+            > izon-orchestrator/context.json
+          jq -r '
+            "proceed=\(.proceed)",
+            "pr=\(.pr // "" | tostring)",
+            "head=\(.head // "")",
+            "branch=\(.branch // "")",
+            "run_id=\(.run_id // "")",
+            "findings=\(.findings // false)",
+            "review_id=\(.review_id // "")"
+          ' izon-orchestrator/context.json >> "$out"
+          echo "guard: $(jq -r '.reason' izon-orchestrator/context.json)" >&2
+
+      # Dedupe and correlation must survive between runs: a rerun of the same CI run, or a
+      # review after the CI event, must not start a second task. The cache restores the
+      # newest state for this pull request and saves this run's copy at the end.
+      - name: Restore the orchestrator state
+        if: steps.ctx.outputs.proceed == 'true'
+        uses: actions/cache@v4
+        with:
+          path: izon-orchestrator/state.json
+          key: izon-orchestrator-state-${{ steps.ctx.outputs.pr }}-${{ github.run_id }}
+          restore-keys: |
+            izon-orchestrator-state-${{ steps.ctx.outputs.pr }}-
+
+      - name: The loop's report for this run
+        if: steps.ctx.outputs.proceed == 'true' && steps.ctx.outputs.run_id != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.ctx.outputs.run_id }}
+        run: |
+          mkdir -p izon-loop
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            -n izon-dev-loop-report -D izon-loop || true
+
+      - name: The other workflows' check runs
+        if: steps.ctx.outputs.proceed == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ steps.ctx.outputs.head }}
+        run: |
+          mkdir -p izon-loop
+          gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD/check-runs" \
+            --jq '[.check_runs[] | {name, status, conclusion}]' \
+            > izon-loop/checks.json || true
+
+      # A review is already an explicit finding: turn the review body and its inline
+      # comments into the same findings file a CI failure produces.
+      - name: The review's findings
+        if: steps.ctx.outputs.proceed == 'true' && steps.ctx.outputs.findings == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.ctx.outputs.pr }}
+          REVIEW_ID: ${{ steps.ctx.outputs.review_id }}
+        run: |
+          mkdir -p izon-orchestrator
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews/$REVIEW_ID" \
+            --jq '{review_id: (.id | tostring), findings: (if (.body // "") == "" then [] else [{issue: .body}] end)}' \
+            > izon-orchestrator/review.json
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews/$REVIEW_ID/comments" \
+            --paginate --jq '.[] | {path, line, issue: .body}' \
+            > izon-orchestrator/review-comments.jsonl
+          jq -s '{review_id: (.[0].review_id // ""),
+                  findings: ((.[0].findings // []) + (.[1:] | add // []))}' \
+            izon-orchestrator/review.json izon-orchestrator/review-comments.jsonl \
+            > izon-orchestrator/findings.json
+
+      - name: Run the orchestrator
+        id: loop
+        if: steps.ctx.outputs.proceed == 'true'
+        env:
+          OPENHANDS_API_KEY: ${{ secrets.OPENHANDS_API_KEY }}
+          IZON_REVIEW_API_KEY: ${{ secrets.IZON_REVIEW_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.ctx.outputs.pr }}
+          HEAD: ${{ steps.ctx.outputs.head }}
+          BRANCH: ${{ steps.ctx.outputs.branch }}
+          RUN_ID: ${{ steps.ctx.outputs.run_id }}
+          MAX_ITERATIONS: ${{ steps.ctx.outputs.max_iterations }}
+          REVIEWER: ${{ steps.ctx.outputs.reviewer }}
+          DRY_RUN: ${{ steps.ctx.outputs.dry_run }}
+          REVIEW_MODEL: ${{ vars.IZON_REVIEW_MODEL }}
+          REVIEW_BASE_URL: ${{ vars.IZON_REVIEW_BASE_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -u
+          event="${EVENT_NAME:-pull_request}"
+          if [ -f izon-orchestrator/findings.json ]; then event=review; fi
+          args=(
+            run
+            --state izon-orchestrator/state.json
+            --out izon-orchestrator
+            --repo "$REPO"
+            --pr "$PR"
+            --head "$HEAD"
+            --branch "$BRANCH"
+            --run-id "$RUN_ID"
+            --max-iterations "${MAX_ITERATIONS:-2}"
+            --reviewer "${REVIEWER:-model}"
+            --review-model "${REVIEW_MODEL:-}"
+            --event "$event"
+          )
+          if [ -n "${REVIEW_BASE_URL:-}" ]; then
+            args+=(--review-base-url "$REVIEW_BASE_URL")
+          fi
+          if [ -f izon-loop/report.json ]; then
+            args+=(--report izon-loop/report.json)
+          fi
+          if [ -f izon-loop/checks.json ]; then
+            args+=(--checks izon-loop/checks.json)
+          fi
+          if [ -f izon-orchestrator/findings.json ]; then
+            args+=(--findings izon-orchestrator/findings.json)
+          fi
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          code=0
+          python3 tools/izon_dev_orchestrator.py "${args[@]}" || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "orchestrator exit code: $code"
+
+      - name: Orchestrator summary
+        if: always()
+        run: cat izon-orchestrator/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: izon-dev-orchestrator
+          path: izon-orchestrator/
+          if-no-files-found: warn
+
+      # The marker makes this comment update in place, like the loop's own report comment.
+      - name: Comment on the pull request
+        if: always() && steps.ctx.outputs.proceed == 'true' && steps.ctx.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.ctx.outputs.pr }}
+        run: |
+          marker='<!-- izon-dev-orchestrator -->'
+          body="$marker"$'\n'"$(cat izon-orchestrator/summary.md 2>/dev/null || echo 'no summary')"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
+              -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" \
+              -f body="$body" > /dev/null
+          fi
+
+      # Fail closed: a missing secret, a blocked review or an exhausted loop is a result a
+      # person must see, not a green run.
+      - name: Gate
+        if: steps.ctx.outputs.proceed == 'true' && steps.loop.outputs.code != '0'
+        run: |
+          echo "The orchestrator stopped with code ${{ steps.loop.outputs.code }}; see the izon-dev-orchestrator artifact and the run summary." >&2
+          exit 1

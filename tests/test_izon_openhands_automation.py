@@ -272,6 +272,15 @@ class AutomationToolTests(unittest.TestCase):
         self.assertEqual(patches[0][2], {"state": "ACTIVE"})
         self.assertEqual(self.fake.automations[0]["state"], "ACTIVE")
 
+    def test_disable_patches_only_the_state(self):
+        self.fake.automations.append(automation(state="ACTIVE"))
+        result = self.run_tool("disable", "--id", AUTOMATION_ID)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        patches = [request for request in self.fake.requests if request[0] == "PATCH"]
+        self.assertEqual(len(patches), 1)
+        self.assertEqual(patches[0][2], {"state": "INACTIVE"})
+        self.assertEqual(self.fake.automations[0]["state"], "INACTIVE")
+
     def test_status_finds_the_automation_by_name(self):
         self.fake.automations.append(automation(state="ACTIVE"))
         result = self.run_tool("status")
