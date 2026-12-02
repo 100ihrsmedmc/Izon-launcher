@@ -733,6 +733,24 @@ pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
     distance
 }
 impl Graphics {
+    /// A phone gets one answer with a shader pack and another without: the pack's full-screen
+    /// passes cost more than a hundred and twenty frames a second has to give, so the world is
+    /// drawn at Balanced and the governor holds sixty; without a pack the same GPU has the whole
+    /// frame and draws every pixel at a hundred and twenty.
+    #[cfg(target_os = "ios")]
+    pub fn apply_ios_shader_mode(&mut self) {
+        if self.shader_pack.trim().is_empty() {
+            self.upscaling = Upscaling::Native;
+            self.taa = false;
+            self.dynamic_resolution = false;
+            self.target_fps = 120;
+        } else {
+            self.upscaling = Upscaling::Balanced;
+            self.taa = true;
+            self.dynamic_resolution = true;
+            self.target_fps = 60;
+        }
+    }
     /// `lod_distance` as far terrain uses it on this adapter.
     pub fn lod_distance_on(&self, info: &wgpu::AdapterInfo) -> u32 {
         lod_distance_capped(self.lod_distance, info)
@@ -1164,7 +1182,11 @@ impl Graphics {
                 "batchTranslucent" => g.translucent_batching = flag(g.translucent_batching),
                 "hdrSmoothGradients" => g.hdr_smooth_gradients = flag(g.hdr_smooth_gradients),
                 "graphicsApi" => g.api = GraphicsApi::from_name(value).unwrap_or_default(),
-                "pickedShaderPack" => g.shader_pack = value.to_owned(),
+                "pickedShaderPack" => {
+                    g.shader_pack = value.to_owned();
+                    #[cfg(target_os = "ios")]
+                    g.apply_ios_shader_mode();
+                }
                 "overlay" => {
                     g.overlay = match value {
                         "fps" => Overlay::Fps,
