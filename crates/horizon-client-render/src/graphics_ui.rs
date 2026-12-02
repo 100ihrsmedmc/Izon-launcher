@@ -2235,7 +2235,10 @@ mod tests {
         assert_eq!(s.horizon.preset, Preset::FullPerformance);
         assert_eq!(s.render_distance, 6);
         assert_eq!(s.clouds, "false");
-        assert_eq!(s.horizon.resolution_scale, 75);
+        // The upscaler does the scaling, not the percentage: the ratio stays at 100.
+        assert_eq!(s.horizon.resolution_scale, 100);
+        assert_eq!(s.horizon.upscaling, Upscaling::Performance);
+        assert!(s.horizon.taa);
         assert_eq!(s.horizon.entity_culling, EntityCullingMode::Asynchronous);
         assert!(s.horizon.opaque_ice && s.horizon.cache_chests);
         // The next one puts back what only Full Performance lowers.
