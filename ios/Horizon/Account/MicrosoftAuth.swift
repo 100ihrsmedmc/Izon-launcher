@@ -3,9 +3,10 @@ import Foundation
 /// Microsoft sign-in for Minecraft: Java Edition, as docs/microsoft-account.md describes it:
 /// the device-code flow, then Xbox Live, XSTS, the Minecraft services, entitlements and profile.
 ///
-/// The client ID is this app's own Azure registration (Info.plist `HZMSAClientID`), approved
-/// for the Minecraft services by Mojang. Never Horizon's or another launcher's
-/// (docs/forking.md, "Microsoft sign-in in a fork").
+/// The client ID is the app's own Azure registration when `HZMSAClientID` (Info.plist) holds one;
+/// otherwise the build falls back to `borrowedClientID` so a fork without a registration can
+/// still sign in. A borrowed ID is not the app's own: see docs/forking.md, "Microsoft sign-in in
+/// a fork".
 enum MicrosoftAuth {
     struct DeviceCode: Decodable {
         let device_code: String
@@ -35,6 +36,8 @@ enum MicrosoftAuth {
         case expired
         case noXbox
         case child
+        case regionUnavailable
+        case adultVerification
         case notApproved
         case doesNotOwn
         case noProfile
@@ -44,24 +47,37 @@ enum MicrosoftAuth {
         var errorDescription: String? {
             switch self {
             case .notConfigured:
-                return String(localized: "В этой сборке нет Microsoft Client ID. Добавь свой HZMSAClientID в ios/project.yml (README).")
-            case .declined: return String(localized: "Вход отменён.")
-            case .expired: return String(localized: "Код истёк. Попробуй ещё раз.")
-            case .noXbox: return String(localized: "У аккаунта нет профиля Xbox. Создай его на xbox.com.")
-            case .child: return String(localized: "Детский аккаунт: нужно разрешение в семейной группе Microsoft.")
-            case .notApproved: return String(localized: "Это приложение ещё не одобрено Mojang для входа (App ID review).")
-            case .doesNotOwn: return String(localized: "На этом аккаунте не куплен Minecraft: Java Edition.")
-            case .noProfile: return String(localized: "Создай профиль Minecraft на minecraft.net.")
+                return String(localized: "This build has no Microsoft client ID. Add your own HZ_MSA_CLIENT_ID in ios/project.yml (README).")
+            case .declined: return String(localized: "Sign-in cancelled.")
+            case .expired: return String(localized: "The code expired. Try again.")
+            case .noXbox: return String(localized: "This account has no Xbox profile. Create one at xbox.com.")
+            case .child: return String(localized: "A child account: it needs permission in the Microsoft family group.")
+            case .regionUnavailable:
+                return String(localized: "Xbox Live is not available in this account's country.")
+            case .adultVerification:
+                return String(localized: "This account must confirm its age at xbox.com.")
+            case .notApproved: return String(localized: "Mojang has not approved this app for sign-in yet (App ID review).")
+            case .doesNotOwn: return String(localized: "This account does not own Minecraft: Java Edition.")
+            case .noProfile: return String(localized: "Create a Minecraft profile at minecraft.net.")
             case .network(let s):
-                return String(localized: "Нет связи с Microsoft: \(s). Проверь подключение и попробуй ещё раз.")
+                return String(localized: "Cannot reach Microsoft: \(s). Check the connection and try again.")
             case .http(let s): return s
             }
         }
     }
 
+    /// The registration Pomme's launcher publishes for this same device-code flow
+    /// (`pomme-auth/src/lib.rs`, GPL-3.0: the identifier, not the code). A build with no
+    /// `HZMSAClientID` of its own signs in with it, so the launcher works out of the box.
+    ///
+    /// It is not the app's registration: Microsoft can revoke it and every build without an ID of
+    /// its own stops signing in at once, and its owner sees these requests as theirs. Register an
+    /// app of your own for anything you ship (docs/forking.md).
+    static let borrowedClientID = "b2dd2c0f-8a09-4549-9d76-ab43b8572695"
+
     static var clientID: String? {
         let id = Bundle.main.object(forInfoDictionaryKey: "HZMSAClientID") as? String
-        return (id?.isEmpty ?? true) ? nil : id
+        return (id?.isEmpty ?? true) ? borrowedClientID : id
     }
 
     private static let scope = "XboxLive.signin offline_access"
@@ -222,8 +238,12 @@ enum MicrosoftAuth {
                    "RelyingParty": "rp://api.minecraftservices.com/", "TokenType": "JWT"], http: http)
         let xsts = (try? JSONSerialization.jsonObject(with: xstsData)) as? [String: Any] ?? [:]
         if xstsResponse.statusCode == 401 {
+            // Xbox Live's refusals, by code (Pomme's `xsts_error`, pomme-auth/src/lib.rs): the
+            // same four an Xbox sign-in meets.
             switch xsts["XErr"] as? Int {
             case 2148916233: throw AuthError.noXbox
+            case 2148916235: throw AuthError.regionUnavailable
+            case 2148916236, 2148916237: throw AuthError.adultVerification
             case 2148916238: throw AuthError.child
             default: throw AuthError.http("XSTS: \(xsts["XErr"] ?? xstsResponse.statusCode)")
             }

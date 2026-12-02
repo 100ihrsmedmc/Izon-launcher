@@ -1,25 +1,4 @@
-Horizon iOS 0.2.1: производительность, защита от перегрева и удобнее моды.
-
-### Новое
-- Игра собрана с LTO (профиль `ios`): быстрее на процессоре
-- 120 Гц на iPhone с ProMotion (раньше iOS держала игру на 60 Гц)
-- Настройки → «Режим производительности»: мир рисуется в 75 % разрешения и поднимается до 100 %, пока хватает кадров (включён по умолчанию)
-- Настройки → «Генерация кадров» (FSR 3.1), выключена по умолчанию
-- Настройки → «Защита от перегрева»: на горячем телефоне дальность прорисовки временно 6 или 4 чанка, потом возвращается
-- Моды: вкладка «В игре» открывается первой, кнопки «Включить все» и «Выключить все» для Rust-модов
-- Вкладки лаунчера крупнее, с откликом при переключении
-
-### Исправлено
-- Версия приложения в iOS и AltStore теперь настоящая (раньше 1.0)
-
-Полный список: ios/CHANGELOG.md
-
-### Установка
-IPA без подписи: ставь через AltStore, SideStore или Sideloadly. Нужен iOS 17+. Источник для AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`. Файлы игры берутся из своей копии Minecraft Java.
-
----
-
-Horizon iOS 0.2.1: performance, a heat guard and handier mods.
+IZON 0.2.1, built on Horizon iOS 0.2.1: performance, a heat guard and handier mods.
 
 ### New
 - The game is built with LTO (the `ios` profile): faster on the CPU
@@ -30,10 +9,17 @@ Horizon iOS 0.2.1: performance, a heat guard and handier mods.
 - Mods: the "In game" tab opens first; "Enable all" and "Disable all" for Rust mods
 - Bigger launcher tabs that respond when switched
 
+### Sign-in and text
+- Microsoft sign-in works in a build with no Azure registration of its own: the device-code flow
+  falls back to the public client ID Pomme's launcher publishes for the same flow. It is borrowed:
+  its owner carries these sign-ins and Microsoft can revoke it, so register your own for a fork you
+  ship (ios/AZURE_APP.md).
+- The launcher, the touch controls and the system permission prompts are in English
+
 ### Fixed
 - The app's version in iOS and AltStore is the real one (it said 1.0)
 
 Full list: ios/CHANGELOG.md
 
 ### Install
-Unsigned IPA: install with AltStore, SideStore or Sideloadly. Requires iOS 17+. AltStore / SideStore source: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`. Game files come from your own copy of Minecraft Java.
+Unsigned IPA: install with AltStore, SideStore or Sideloadly. Requires iOS 17+. AltStore / SideStore source: `https://github.com/100ihrsmedmc/Izon-launcher/releases/latest/download/altstore.json`. Game files come from your own copy of Minecraft Java.

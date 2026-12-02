@@ -10,6 +10,14 @@
 use std::ffi::{CStr, CString, c_char};
 use std::sync::Mutex;
 
+/// mimalloc, as on the desktop: world generation, meshing and the tick allocate and free small
+/// blocks on every worker at once, and the system heap serialises those (16 % of a chunk's
+/// generation time on Windows, a quarter more memory held). The game's own binary sets this in
+/// `horizon-client/src/main.rs`; a static library has no `main`, so it is set here, in the crate
+/// the app links. `horizon-threads` is the same allocator the desktop uses.
+#[global_allocator]
+static ALLOCATOR: horizon_threads::GameAllocator = horizon_threads::GAME_ALLOCATOR;
+
 unsafe extern "C" {
     /// iOS 13+: how much more this process may allocate before iOS ends it (jetsam).
     fn os_proc_available_memory() -> usize;
@@ -96,6 +104,7 @@ pub unsafe extern "C" fn hz_play(args_json: *const c_char) -> bool {
         let _ = std::env::set_current_dir(dir);
     }
     watch_memory();
+    watch_frames();
     horizon_client::ios::request_play(args);
     true
 }
@@ -132,6 +141,63 @@ fn watch_memory() {
     });
 }
 
+/// Writes a frame loop that stopped: every 8 s the phase it was in, the memory left and the frames
+/// drawn, then once the loop thread's stack. A freeze leaves the log's last line as the only clue,
+/// and a stack names the call that is holding it.
+fn watch_frames() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        // The thread that runs the loop: the one that calls this.
+        let loop_thread = horizon_threads::stack_dump::Watched::current();
+        let _ = std::thread::Builder::new()
+            .name("frame-watch".into())
+            .spawn(move || {
+                const STALL_MS: u64 = 8_000;
+                const STACK_AFTER_MS: u64 = 10_000;
+                let mut reported = 0;
+                let mut dumps = 0;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    if !horizon_threads::frame_watch::active() {
+                        // The app is in the background: no frames are expected there.
+                        reported = 0;
+                        dumps = 0;
+                        continue;
+                    }
+                    let (stalled, phase) = horizon_threads::frame_watch::stalled();
+                    if stalled < STALL_MS {
+                        reported = 0;
+                        continue;
+                    }
+                    if stalled < reported + STALL_MS {
+                        continue;
+                    }
+                    reported = stalled;
+                    let left = horizon_threads::memory_budget::headroom()
+                        .map_or(String::new(), |bytes| format!(", {} MiB left", bytes >> 20));
+                    log::warn!(
+                        "Horizon: no frame for {} s (phase: {}, {} frames drawn{left})",
+                        stalled / 1000,
+                        phase.name(),
+                        horizon_threads::frame_watch::frames()
+                    );
+                    if dumps < 2 && stalled >= STACK_AFTER_MS * (dumps + 1) {
+                        dumps += 1;
+                        match loop_thread.stack(std::time::Duration::from_secs(2)) {
+                            Ok(stack) => {
+                                log::warn!("Horizon: the frame loop's stack while frozen:\n{stack}")
+                            }
+                            Err(why) => {
+                                log::warn!("Horizon: the frame loop's stack was not read: {why:?}")
+                            }
+                        }
+                    }
+                    horizon_client::logging::flush();
+                }
+            });
+    });
+}
+
 /// A touch control's control line (`key space down`, `mouse left click`, `turn 2.5 -1`), run at
 /// the next frame. Any thread.
 ///
@@ -145,11 +211,34 @@ pub unsafe extern "C" fn hz_input(line: *const c_char) {
     }
 }
 
+/// A line from Swift into the game's own log, beside the frames it explains: the display's
+/// refresh rate and the app's lifecycle say why a run's frames are 8.2 or 16.8 ms apart.
+///
+/// # Safety
+/// `line` is null or a NUL-terminated string valid for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hz_note(line: *const c_char) {
+    // Safety: the caller's contract.
+    if let Some(line) = unsafe { text(line) } {
+        log::info!("Horizon: {line}");
+    }
+}
+
 /// Whether the player is in the world with no screen open: the touch controls show only then,
 /// and elsewhere a finger is the pointer.
 #[unsafe(no_mangle)]
 pub extern "C" fn hz_playing() -> bool {
     horizon_client::ios::playing()
+}
+
+/// The largest render distance this device's memory allows, in chunks, for the launcher's
+/// slider; 0 when iOS reports no limit. The game caps itself with the same figure
+/// (`horizon_threads::memory_budget`), so this only shows the player what fits.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_max_render_distance() -> i32 {
+    horizon_threads::memory_budget::headroom()
+        .map(horizon_threads::memory_budget::safe_render_distance)
+        .unwrap_or(0)
 }
 
 static LAST_ERROR: Mutex<Option<CString>> = Mutex::new(None);

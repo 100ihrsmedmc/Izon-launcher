@@ -2,53 +2,63 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## Unreleased
+
+### New
+- Microsoft sign-in works in a build with no Azure registration of its own: the device-code flow
+  falls back to the public client ID Pomme's launcher publishes for the same flow. It is borrowed,
+  so register your own before shipping ([AZURE_APP.md](AZURE_APP.md)).
+
+### Changed
+- The launcher, the touch controls and the system permission prompts are in English.
+
 ## 0.2.1 (2026-11-15)
 
-### Новое
-- 120 Гц на iPhone с ProMotion (раньше iOS держала игру на 60 Гц)
-- Сборка игры с LTO (профиль `ios`): быстрее на процессоре
-- Настройки → «Режим производительности»: мир рисуется в 75 % разрешения и поднимается до 100 %, пока хватает кадров (включён по умолчанию, выключается)
-- Настройки → «Генерация кадров» (FSR 3.1), выключена по умолчанию
-- Настройки → «Защита от перегрева»: на горячем телефоне дальность прорисовки временно 6 или 4 чанка
-- Моды: вкладка «В игре» открывается первой, кнопки «Включить все» и «Выключить все» для Rust-модов
-- Вкладки лаунчера крупнее, с откликом при переключении
+### New
+- 120 Hz on ProMotion iPhones (iOS held the game at 60 Hz)
+- The game is built with LTO (the `ios` profile): faster on the CPU
+- Settings → "Performance mode": the world draws at 75% resolution and rises to 100% while the frames allow it (on by default, can be turned off)
+- Settings → "Frame generation" (FSR 3.1), off by default
+- Settings → "Thermal guard": on a hot phone the render distance drops to 6 or 4 chunks for a while
+- Mods: the "In game" tab opens first; "Enable all" and "Disable all" for Rust mods
+- Bigger launcher tabs that respond when switched
 
-### Исправлено
-- Версия приложения в iOS и AltStore теперь настоящая (раньше 1.0)
+### Fixed
+- The app's version in iOS and AltStore is the real one (it said 1.0)
 
 ## 0.2.0 (2026-11-15)
 
-### Новое
-- Встроенный реестр Horizon: нативные (Rust) моды, которые применяются и собираются под iPhone, вкомпилированы в игру (локально 81 из 95): AppleSkin, JEI, REI, Jade, Minimap, Waypoints, Zoom, Freecam, Fullbright, Dynamic Lights, Keystrokes, Simple Voice Chat и другие
-- Моды без кода, ресурспаки и шейдеры из реестра лежат в приложении и при первом запуске копируются в папку игры
-- Лаунчер в стиле оригинального Horizon (шрифты Geist, страницы-пилюли): Играть, Моды, Новое (релизы этого порта), Настройки; аккаунты открываются отдельным листом
-- Моды: каталог Horizon и Modrinth (ресурспаки и шейдеры), установка в один тап, удаление, переключатель у каждого мода (пишется в `horizon-mods.txt`, как в Options → Mods)
-- В игре появились Horizon Settings и страница Mods с настройками модов
-- Клавиатура: ввод в любое текстовое поле игры, включая имя и адрес сервера, название мира, таблички и книги; Backspace и Enter
-- Кнопки меню (ЛКМ, ПКМ, Назад, колёсико) стали второй раскладкой, вкладка «В меню» в редакторе; новые кнопки: Клавиатура, колёсико вверх и вниз
-- Дальность прорисовки в настройках до 128 чанков
-- Иконка приложения
-- Источник для AltStore / SideStore (`altstore.json` в каждом релизе)
+### New
+- Horizon's registry built in: native (Rust) mods that apply to and build for the iPhone are compiled into the game (81 of 95 locally): AppleSkin, JEI, REI, Jade, Minimap, Waypoints, Zoom, Freecam, Fullbright, Dynamic Lights, Keystrokes, Simple Voice Chat and others
+- Mods without code, resource packs and shaders from the registry ship in the app and are copied into the game folder on first launch
+- A launcher in the original Horizon's style (Geist typefaces, pill pages): Play, Mods, What's new (this port's releases), Settings; accounts open in their own sheet
+- Mods: the Horizon and Modrinth catalogues (resource packs and shaders), one-tap install, delete, a switch per mod (written to `horizon-mods.txt`, as Options → Mods does)
+- Horizon Settings and a Mods page with the mods' settings inside the game
+- Keyboard: typing into any text field in the game, including the name and address of a server, a world's name, signs and books; Backspace and Enter
+- Menu buttons (LMB, RMB, Back, the wheel) became a second layout, with an "In menus" tab in the editor; new buttons: Keyboard, wheel up and down
+- Render distance up to 128 chunks in Settings
+- An app icon
+- An AltStore / SideStore source (`altstore.json` on every release)
 
-### Исправлено
-- Вылет редактора управления при удалении кнопки
-- «Назад» и клавиши ничего не делали в главном меню (новые команды `text` и `text-key`)
-- Сборка приложения падала, когда у встроенных модов не было контента (папка `native-content`)
+### Fixed
+- The controls editor crashed when a button was deleted
+- "Back" and the keys did nothing in the main menu (new `text` and `text-key` commands)
+- The app's build failed when the built-in mods had no content (the `native-content` folder)
 
 ## 0.1.0 (2026-11-14)
 
-### Новое
-- Игра как статическая библиотека Rust (`crates/horizon-ios`) внутри одного цикла событий winit; Metal через wgpu
-- Нативный лаунчер на SwiftUI: вход, импорт файлов игры, выбор мира, настройки
-- Сенсорное управление в стиле PojavLauncher: крестовина, Присесть и Бег переключателями, Прыжок, ЛКМ/ПКМ, хотбар; любая клавиша и сочетания клавиш; редактор раскладки
-- Виртуальная мышь в меню и инвентаре: курсор как в Windows, тап — клик, два пальца — прокрутка; в мире палец только поворачивает камеру
-- Пауза и сохранение мира при сворачивании; при нехватке памяти дальность прорисовки снижается сама
-- LAN-миры и серверы в локальной сети
-- Диагностика в «Файлы → Horizon → logs»: `latest.log`, `panic.txt`, `signal.txt`, `startup-trace.json`, журнал памяти
-- CI: IPA без подписи на каждый пуш, релиз по тегу `ios-v<версия>` или по полю `release` в Run workflow
+### New
+- The game as a Rust static library (`crates/horizon-ios`) inside one winit event loop; Metal through wgpu
+- A native SwiftUI launcher: sign-in, importing the game files, choosing a world, settings
+- Touch controls in PojavLauncher's style: a cross to walk, Sneak and Sprint as toggles, Jump, LMB/RMB, the hotbar; any key and key combinations; a layout editor
+- A virtual mouse in the menus and the inventory: a Windows-like cursor, a tap to click, two fingers to scroll; in the world a finger only turns the camera
+- Pause and save the world when the app is backgrounded; a memory warning lowers the render distance by itself
+- LAN worlds and servers on the local network
+- Diagnostics in Files → Horizon → logs: `latest.log`, `panic.txt`, `signal.txt`, `startup-trace.json`, the memory log
+- CI: an unsigned IPA on every push, a release by an `ios-v<version>` tag or the `release` field of Run workflow
 
-### Исправлено
-- Вылет при входе в мир сразу после загрузки: цикл событий теперь на стеке 16 МБ
-- Курсор кликал правее, чем стоял, на айфонах с вырезом
-- Игра занимала только угол экрана; вылет из-за HDR10-вывода (на iOS теперь SDR)
-- Ошибка запуска возвращает в лаунчер с текстом вместо закрытия приложения
+### Fixed
+- A crash on entering a world right after loading: the event loop now runs on a 16 MB stack
+- The cursor clicked to the right of where it stood on iPhones with a notch
+- The game filled only a corner of the screen; a crash from HDR10 output (iOS now gets SDR)
+- A start that failed returns to the launcher with the reason instead of ending the app

@@ -53,7 +53,7 @@ final class AccountStore: ObservableObject {
     @discardableResult
     func signInLocally(name: String) -> Bool {
         guard let name = LocalAccount.normalizedName(name) else {
-            error = String(localized: "Ник должен содержать от 3 до 16 символов: латинские буквы, цифры или подчёркивание.")
+            error = String(localized: "A name is 3 to 16 characters: Latin letters, digits or underscore.")
             return false
         }
         signIn?.cancel()

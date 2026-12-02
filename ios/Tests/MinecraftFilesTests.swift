@@ -59,6 +59,20 @@ struct MinecraftFilesTests {
             check(false, "plan: \(error)")
         }
 
+        // The iOS app leaves the natives out: they are the desktop game's, and
+        // `horizon-prepare` reads only the jars.
+        do {
+            let planned = try MinecraftFiles.plan(version: fixture.manifest, pins: fixture.pins,
+                                                  dir: fixture.dir, natives: false)
+            check(planned.files.count == 3, "without natives: the client, one library, the logging setup")
+            check(!planned.files.contains { $0.path.path.contains("native.jar") },
+                  "the natives' classifier is left out")
+            check(planned.files.contains { $0.path.path.hasSuffix("/libraries/org/example/x.jar") },
+                  "the library's jar is still there")
+        } catch {
+            check(false, "plan without natives: \(error)")
+        }
+
         // A path that could leave the folder is refused.
         do {
             var manifest = fixture.manifest
@@ -113,6 +127,25 @@ struct MinecraftFilesTests {
             check(false, "objects: \(error)")
         }
 
+        // The download says where it got to, for a device that dies in the middle of it.
+        let recorder = LogRecorder()
+        MinecraftFiles.log.set { recorder.add($0) }
+        do {
+            let net = FakeNet(fixture.bodies)
+            try await MinecraftFiles.download(into: fixture.dir, pins: fixture.pins,
+                                              transport: net, jobs: 2)
+            let lines = recorder.lines
+            check(lines.contains { $0.hasPrefix("download: \(fixture.pins.version) into") },
+                  "the download logs its start")
+            check(lines.contains { $0.hasPrefix("download: version file read") },
+                  "the download logs the version file")
+            check(lines.contains { $0.hasPrefix("download: index read") }, "the download logs the index")
+            check(lines.last == "download: done", "the download logs its end")
+        } catch {
+            check(false, "logged download: \(error)")
+        }
+        MinecraftFiles.log.set { _ in }
+
         // MARK: A whole download, then a second that asks for nothing
 
         let net = FakeNet(fixture.bodies)
@@ -142,6 +175,20 @@ struct MinecraftFilesTests {
             check(net.requests.isEmpty, "files already there and whole are not asked for again")
         } catch {
             check(false, "second download: \(error)")
+        }
+
+        // Without natives, the classifier is never asked for: the iOS app downloads for
+        // `horizon-prepare`, whose classpath holds jars only.
+        do {
+            let app = Fixture()
+            let net = FakeNet(app.bodies)
+            try await MinecraftFiles.download(into: app.dir, pins: app.pins, natives: false,
+                                              transport: net, jobs: 2)
+            check(!net.requests.contains { $0.contains("native.jar") },
+                  "the natives are not downloaded when they are left out")
+            check(app.file("libraries/org/example/x.jar") == app.library, "the library is still downloaded")
+        } catch {
+            check(false, "download without natives: \(error)")
         }
 
         // A damaged file is fetched again.
@@ -237,7 +284,7 @@ struct MinecraftFilesTests {
         } catch {
             check(false, "needed bytes: \(error)")
         }
-        check(MinecraftFiles.gigabytes(1_500_000_000) == "1.5 ГБ", "bytes are shown in gigabytes")
+        check(MinecraftFiles.gigabytes(1_500_000_000) == "1.5 GB", "bytes are shown in gigabytes")
 
         if failures == 0 {
             print("Minecraft file tests passed")
@@ -344,6 +391,24 @@ private struct Fixture {
 }
 
 /// Answers Mojang's servers from a table, and counts what was asked for.
+/// Collects the download's log lines: the sink is called from the download's tasks.
+private final class LogRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [String] = []
+
+    func add(_ line: String) {
+        lock.lock()
+        kept.append(line)
+        lock.unlock()
+    }
+
+    var lines: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return kept
+    }
+}
+
 private final class FakeNet: MinecraftFiles.Transport, @unchecked Sendable {
     private let lock = NSLock()
     private let bodies: [String: Data]

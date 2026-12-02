@@ -750,6 +750,9 @@ impl Game<'_> {
                         // IntegratedServer.tickServer: the tick the game pauses saves
                         // everything (saveEverything, without flushing), as an
                         // autosave does.
+                        horizon_threads::frame_watch::mark(
+                            horizon_threads::frame_watch::Phase::Save,
+                        );
                         log::info!("Saving and pausing game...");
                         self.save_game_with(false)?;
                     }

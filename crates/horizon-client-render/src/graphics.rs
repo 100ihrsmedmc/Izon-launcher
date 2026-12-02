@@ -709,16 +709,51 @@ pub const INTEGRATED_LOD_DISTANCE: u32 = 128;
 pub fn lod_capped(info: &wgpu::AdapterInfo) -> bool {
     info.device_type == wgpu::DeviceType::IntegratedGpu && !info.name.starts_with("Apple")
 }
+/// The farthest LOD distance on iOS. An iPad ends an app that asks for more memory than the
+/// system allows - five gigabytes on the M4 - and a device's log showed the free memory falling a
+/// gigabyte a second into `wgpu error: Out of Memory` with far terrain at the Quality preset's 64
+/// chunks. Sixteen chunks of far terrain is what fits beside the world.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub const IOS_LOD_DISTANCE: u32 = 16;
+
 /// A LOD distance as far terrain uses it on this adapter.
 pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
-    let distance = distance.min(crate::lod::MAX_CHUNKS);
+    #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
+    let mut distance = distance.min(crate::lod::MAX_CHUNKS);
     if lod_capped(info) {
-        distance.min(INTEGRATED_LOD_DISTANCE)
-    } else {
-        distance
+        distance = distance.min(INTEGRATED_LOD_DISTANCE);
     }
+    #[cfg(target_os = "ios")]
+    if distance > IOS_LOD_DISTANCE {
+        log::info!(
+            "Horizon: far terrain at {distance} chunks is more than iOS has memory for; drawing {IOS_LOD_DISTANCE}"
+        );
+        distance = IOS_LOD_DISTANCE;
+    }
+    distance
 }
 impl Graphics {
+    /// A phone gets one answer with a shader pack and another without: the pack's full-screen
+    /// passes cost more than a hundred and twenty frames a second has to give, so the world is
+    /// drawn at Balanced and the governor holds sixty; without a pack the same GPU has the whole
+    /// frame and draws every pixel at a hundred and twenty.
+    #[cfg(target_os = "ios")]
+    pub fn apply_ios_shader_mode(&mut self) {
+        if self.shader_pack.trim().is_empty() {
+            self.upscaling = Upscaling::Native;
+            self.taa = false;
+            self.dynamic_resolution = false;
+            self.target_fps = 120;
+        } else {
+            self.upscaling = Upscaling::Balanced;
+            self.taa = true;
+            // Not the governor: a pack holds eleven colour buffers, and a render size that moves
+            // rebuilds every one of them - the log showed a gigabyte going in a second and a frame
+            // that took 1624 ms. A fixed ratio costs nothing to hold.
+            self.dynamic_resolution = false;
+            self.target_fps = 60;
+        }
+    }
     /// `lod_distance` as far terrain uses it on this adapter.
     pub fn lod_distance_on(&self, info: &wgpu::AdapterInfo) -> u32 {
         lod_distance_capped(self.lod_distance, info)
@@ -840,6 +875,9 @@ pub struct Graphics {
     pub taa: bool,
     /// TAA upscaling; anything but `Native` comes with `taa` on.
     pub upscaling: Upscaling,
+    /// Whether the first seconds in a world pick the upscaler for the player, from the GPU time
+    /// they were given (`frame_autotune`).
+    pub auto_tune: bool,
     /// How much the upscaled picture is sharpened, 0..=100 (percent of the most).
     pub upscaling_sharpness: u32,
     /// F2 screenshots at this many times the game's resolution: 1, 2, 4 or 8.
@@ -894,6 +932,10 @@ pub struct Graphics {
     /// not `shaderPack`, which versions before the clean-room rewrite saved and which stays
     /// ignored.
     pub shader_pack: String,
+    /// A preset another program asked for (`presetRequest:performance`, the iOS launcher's
+    /// switch), applied once by `Settings::load` and cleared there. Never saved: the file holds
+    /// the settings the preset produced, not the request.
+    pub preset_request: Option<Preset>,
 }
 impl Default for Graphics {
     fn default() -> Self {
@@ -930,11 +972,19 @@ impl Default for Graphics {
             workers: 0,
             overlay: Overlay::Off,
             resolution_scale: 100,
-            dynamic_resolution: false,
-            target_fps: 60,
+            // A phone's display is 120 Hz and its GPU is the side that runs out first: the
+            // governor holds the target by moving the resolution, which is the one thing that
+            // buys frames without taking the world away.
+            dynamic_resolution: cfg!(target_os = "ios"),
+            target_fps: if cfg!(target_os = "ios") { 120 } else { 60 },
             fxaa: false,
-            taa: false,
-            upscaling: Upscaling::Native,
+            taa: cfg!(target_os = "ios"),
+            auto_tune: cfg!(target_os = "ios"),
+            upscaling: if cfg!(target_os = "ios") {
+                Upscaling::Balanced
+            } else {
+                Upscaling::Native
+            },
             upscaling_sharpness: 85,
             screenshot_quality: 1,
             frame_generation: FrameGeneration::Off,
@@ -951,6 +1001,7 @@ impl Default for Graphics {
             translucent_batching: true,
             hdr_smooth_gradients: true,
             shader_pack: String::new(),
+            preset_request: None,
         }
     }
 }
@@ -1016,6 +1067,14 @@ impl Graphics {
     }
     pub fn parse(text: &str) -> Self {
         let mut g = Self::default();
+        g.parse_into(text);
+        g
+    }
+    /// Reads `text`'s keys over this value: what the file names wins, what it leaves out stays
+    /// as it is here. `Settings::load` reads a file twice with it, so that the launcher's own
+    /// switches stay on top of a preset it asked for (`presetRequest`).
+    pub fn parse_into(&mut self, text: &str) {
+        let g = self;
         // UI Brightness: `hdrUiNits`, else an older file's share of Paper White.
         let (mut ui_nits, mut ui_share) = (None, None);
         for line in text.lines() {
@@ -1031,6 +1090,11 @@ impl Graphics {
             let number = |d: u32| value.parse().unwrap_or(d);
             match key.trim() {
                 "preset" => g.preset = Preset::parse(value),
+                // A preset the launcher asks for, applied once by `Settings::load`; a name that
+                // is no preset (`custom`) asks for nothing.
+                "presetRequest" => {
+                    g.preset_request = Some(Preset::parse(value)).filter(|p| *p != Preset::Custom)
+                }
                 "lodDistance" => {
                     g.lod_distance = number(g.lod_distance).min(crate::lod::MAX_CHUNKS)
                 }
@@ -1098,6 +1162,7 @@ impl Graphics {
                 "fxaa" => g.fxaa = flag(g.fxaa),
                 "taa" => g.taa = flag(g.taa),
                 "upscaling" => g.upscaling = Upscaling::parse(value),
+                "autoTune" => g.auto_tune = flag(g.auto_tune),
                 "upscalingSharpness" => {
                     g.upscaling_sharpness = number(g.upscaling_sharpness).min(100)
                 }
@@ -1125,7 +1190,11 @@ impl Graphics {
                 "batchTranslucent" => g.translucent_batching = flag(g.translucent_batching),
                 "hdrSmoothGradients" => g.hdr_smooth_gradients = flag(g.hdr_smooth_gradients),
                 "graphicsApi" => g.api = GraphicsApi::from_name(value).unwrap_or_default(),
-                "pickedShaderPack" => g.shader_pack = value.to_owned(),
+                "pickedShaderPack" => {
+                    g.shader_pack = value.to_owned();
+                    #[cfg(target_os = "ios")]
+                    g.apply_ios_shader_mode();
+                }
                 "overlay" => {
                     g.overlay = match value {
                         "fps" => Overlay::Fps,
@@ -1145,7 +1214,6 @@ impl Graphics {
             }
             _ => 0,
         });
-        g
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
@@ -1548,6 +1616,7 @@ mod tests {
             translucent_batching: false,
             hdr_smooth_gradients: false,
             shader_pack: "Golden Hour".into(),
+            preset_request: None,
         };
         assert_eq!(Graphics::parse(&g.serialize()), g);
         // A legacy marker's hold, which names no driver, round-trips too; none writes no line.

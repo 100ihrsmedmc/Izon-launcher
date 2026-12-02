@@ -47,6 +47,15 @@ final class TouchControlsController: UIViewController {
         rebuild()
         setPlaying(false)
         link = CADisplayLink(target: self, selector: #selector(tick))
+        // A display link that asks for nothing gets whatever ProMotion decides, and on a scene
+        // that changes little it steps down - 120, then 90, then 60, then 30 - which the game's
+        // log showed as frames falling away with the GPU three quarters idle. Asking for the
+        // range it actually needs keeps the display there.
+        link?.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 60,
+            maximum: Float(UIScreen.main.maximumFramesPerSecond),
+            preferred: Float(UIScreen.main.maximumFramesPerSecond)
+        )
         link?.add(to: .main, forMode: .common)
     }
 
@@ -152,12 +161,12 @@ final class TouchControlsController: UIViewController {
 
     private func chat() {
         gameInput("key t tap")
-        let alert = UIAlertController(title: String(localized: "Чат"), message: nil, preferredStyle: .alert)
-        alert.addTextField { $0.placeholder = String(localized: "Сообщение или /команда") }
-        alert.addAction(UIAlertAction(title: String(localized: "Отмена"), style: .cancel) { _ in
+        let alert = UIAlertController(title: String(localized: "Chat"), message: nil, preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = String(localized: "A message or /command") }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in
             gameInput("key esc tap")
         })
-        alert.addAction(UIAlertAction(title: String(localized: "Отправить"), style: .default) { _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Send"), style: .default) { _ in
             let text = alert.textFields?.first?.text ?? ""
             if text.isEmpty {
                 gameInput("key esc tap")

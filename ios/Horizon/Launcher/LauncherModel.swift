@@ -8,14 +8,8 @@ struct LauncherPrefs: Codable {
     var controlScale: Double = 1
     var controlOpacity: Double = 1
     var lastWorld: String = ""
-    /// Performance mode: the world renders at 75 % and rises to 100 % while the frame rate holds.
-    var performanceMode: Bool = true
-    /// FSR 3.1 frame interpolation: every second frame is made from its neighbours.
-    var frameGeneration: Bool = false
-    /// A hot phone gets a shorter render distance until it cools.
-    var thermalGuard: Bool = true
-    /// What `performanceMode` and `frameGeneration` were when horizon-graphics.txt was last written.
-    var appliedGraphics: String = ""
+    /// A prepare service the owner runs themselves; empty means Download + Import.
+    var prepareService: String = ""
 
     init() {}
 
@@ -27,27 +21,7 @@ struct LauncherPrefs: Codable {
         controlScale = try c.decodeIfPresent(Double.self, forKey: .controlScale) ?? controlScale
         controlOpacity = try c.decodeIfPresent(Double.self, forKey: .controlOpacity) ?? controlOpacity
         lastWorld = try c.decodeIfPresent(String.self, forKey: .lastWorld) ?? lastWorld
-        performanceMode = try c.decodeIfPresent(Bool.self, forKey: .performanceMode) ?? performanceMode
-        frameGeneration = try c.decodeIfPresent(Bool.self, forKey: .frameGeneration) ?? frameGeneration
-        thermalGuard = try c.decodeIfPresent(Bool.self, forKey: .thermalGuard) ?? thermalGuard
-        appliedGraphics = try c.decodeIfPresent(String.self, forKey: .appliedGraphics) ?? appliedGraphics
-    }
-}
-
-/// The game's graphics file, horizon-graphics.txt beside options.txt (`key:value` lines, graphics.rs).
-enum GraphicsFile {
-    static var url: URL { Paths.gameDir.appendingPathComponent("horizon-graphics.txt") }
-
-    /// Sets `values`, keeping every other line as the game wrote it.
-    static func set(_ values: [(String, String)]) {
-        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        var lines = text.split(whereSeparator: \.isNewline).map(String.init)
-        for (key, value) in values {
-            lines.removeAll { $0.hasPrefix("\(key):") }
-            lines.append("\(key):\(value)")
-        }
-        try? FileManager.default.createDirectory(at: Paths.gameDir, withIntermediateDirectories: true)
-        try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        prepareService = try c.decodeIfPresent(String.self, forKey: .prepareService) ?? prepareService
     }
 }
 
@@ -62,30 +36,22 @@ final class LauncherSettings: ObservableObject {
     var controlScale: Double { get { prefs.controlScale } set { prefs.controlScale = newValue } }
     var controlOpacity: Double { get { prefs.controlOpacity } set { prefs.controlOpacity = newValue } }
     var lastWorld: String { get { prefs.lastWorld } set { prefs.lastWorld = newValue } }
-    var performanceMode: Bool { get { prefs.performanceMode } set { prefs.performanceMode = newValue } }
-    var frameGeneration: Bool { get { prefs.frameGeneration } set { prefs.frameGeneration = newValue } }
-    var thermalGuard: Bool { get { prefs.thermalGuard } set { prefs.thermalGuard = newValue } }
+    var prepareService: String { get { prefs.prepareService } set { prefs.prepareService = newValue } }
 
-    /// Writes the launcher's graphics switches into horizon-graphics.txt, once per change: what the player
-    /// sets in the game's own Graphics screen afterwards stays until a switch here is flipped again.
-    func applyGraphics() {
-        let wanted = "performance:\(prefs.performanceMode) frames:\(prefs.frameGeneration)"
-        guard wanted != prefs.appliedGraphics else { return }
-        let fps = max(60, UIScreen.main.maximumFramesPerSecond)
-        GraphicsFile.set([
-            ("resolutionScale", prefs.performanceMode ? "75" : "100"),
-            ("dynamicResolution", prefs.performanceMode ? "true" : "false"),
-            ("targetFps", String(fps)),
-            ("frameGeneration", prefs.frameGeneration ? "fsr3.1" : "off"),
-        ])
-        prefs.appliedGraphics = wanted
-        save()
-    }
+    /// The most chunks this device's memory allows (`hz_max_render_distance`, the same figure
+    /// the game caps itself with; 0 means iOS reports no limit, and 32 is the launcher's own cap).
+    static let memoryRenderDistance: Int = {
+        let limit = Int(hz_max_render_distance())
+        return limit > 0 ? limit : 32
+    }()
 
     static func load() -> LauncherSettings {
         let data = try? Data(contentsOf: Paths.settings)
-        let prefs = data.flatMap { try? JSONDecoder().decode(LauncherPrefs.self, from: $0) }
-        return LauncherSettings(prefs ?? LauncherPrefs())
+        var prefs = data.flatMap { try? JSONDecoder().decode(LauncherPrefs.self, from: $0) } ?? LauncherPrefs()
+        // A distance saved on a phone with more room is capped here: the game caps itself too,
+        // but the slider should not offer what this device cannot hold.
+        prefs.renderDistance = min(prefs.renderDistance, Double(memoryRenderDistance))
+        return LauncherSettings(prefs)
     }
 
     func save() {
@@ -106,6 +72,8 @@ final class LauncherModel: ObservableObject {
     @Published var resourcesReady = Paths.resourcesReady
     @Published var status: String?
     @Published var importing = false
+    /// What the last "Test" of the prepare service address said.
+    @Published var prepareServiceStatus: String?
     @Published var worlds: [String] = []
 
     init() { refreshWorlds() }
@@ -119,6 +87,18 @@ final class LauncherModel: ObservableObject {
 
     var canPlay: Bool {
         account.hasAccount && resourcesReady
+    }
+
+    /// Asks the address in Settings whether it answers, without preparing anything.
+    func testPrepareService() async {
+        guard let address = PrepareService.address(settings.prepareService) else {
+            prepareServiceStatus = String(localized: "No address")
+            return
+        }
+        prepareServiceStatus = String(localized: "Checking…")
+        prepareServiceStatus = await PrepareService.healthy(address)
+            ? String(localized: "Answered ok")
+            : String(localized: "No answer")
     }
 
     /// Copies a prepared resources folder (`.local/horizon-client/26.3`) picked in Files.
@@ -137,7 +117,7 @@ final class LauncherModel: ObservableObject {
             }
             let message: String?
             if !FileManager.default.fileExists(atPath: source.appendingPathComponent("horizon-resources.json").path) {
-                message = String(localized: "В этой папке нет horizon-resources.json. Выбери папку .local/horizon-client/26.3, подготовленную horizon-prepare.")
+                message = String(localized: "This folder has no horizon-resources.json. Choose the .local/horizon-client/26.3 folder horizon-prepare made.")
             } else {
                 do {
                     try? FileManager.default.removeItem(at: Paths.resources)
@@ -161,7 +141,6 @@ final class LauncherModel: ObservableObject {
     func play(world: String?) {
         status = nil
         settings.save()
-        settings.applyGraphics()
         controls.save()
         Task {
             do {
@@ -180,7 +159,7 @@ final class LauncherModel: ObservableObject {
                 }
                 let json = String(data: try JSONSerialization.data(withJSONObject: args), encoding: .utf8)!
                 if !json.withCString({ hz_play($0) }) {
-                    status = String(localized: "Не удалось передать параметры игре.")
+                    status = String(localized: "The arguments could not be passed to the game.")
                 }
             } catch {
                 status = error.localizedDescription

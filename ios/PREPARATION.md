@@ -43,6 +43,54 @@ laptop, 63–66 s of it with the batch JVM options.
   (`crates/horizon-client-render/src/assets.rs`), so skipping the exporters yields a resource folder
   that does not load.
 
+## Preparing without a computer of your own
+
+`horizon-prepare` needs a JDK and a machine that can run one, which the phone cannot do yet. A
+GitHub runner can: **Actions → Prepare → Run workflow** builds `horizon-prepare`, downloads the
+pinned version's files from Mojang (`tools/prepare_download.py`, the same set the app's Download
+fetches), runs the exporters with Java 25, checks the folder with `--check`, and leaves `26.3` as
+the run's artifact. On the phone: download the artifact, unzip it in Files, then **Game files →
+Import…** and choose the folder.
+
+The folder holds files derived from Minecraft, so it stays out of the tree: the run keeps it three
+days, and it should be deleted once imported.
+
+## Preparing without a server, in Cloud Shell
+
+[../deploy/cloud-shell](../deploy/cloud-shell/README.md) is the shortest path for one player who has
+no computer and no card: Cloud Shell is free, runs the same three commands, and hands the finished
+`26.3.zip` to the phone through its download button. Import it in Settings -> Game files.
+
+## Preparing for a player, from a server
+
+`tools/prepare_service.py` runs the same preparation for one signed-in player and hands that player
+the folder. The app posts the Minecraft access token it already holds after sign-in; the service
+checks it against Mojang's own services first (`entitlements/mcstore`, then `minecraft/profile`), so
+only an account that owns Java Edition is served, and it downloads the version's files from Mojang's
+CDN for that request, as the desktop flow does. Each player's copy is cached under their own id and
+never handed to anyone else; no token is logged.
+
+Preparations run one after another, so a burst of players would leave the last of them on a request
+for an hour. The service answers with a job instead: `POST /prepare` returns `{"job": ..., "ahead":
+...}` at once, `GET /job/<id>` says `waiting`, `preparing` or `ready` and how many players are still
+ahead, `GET /job/<id>/zip` streams the folder when it is ready, and `GET /status` says what the
+queue holds. A queue longer than `--queue` is refused with 429 and `Retry-After`, which is what the
+app shows as "busy, try again in a minute" instead of a screen that never moves.
+
+    cargo build --release -p horizon-prepare
+    JAVA_HOME=/path/to/jdk-25 python3 tools/prepare_service.py --port 8098 --cache /srv/izon-cache
+
+A host needs JDK 25, about 2 GB of memory and 1.5 GB of disk per player prepared (700 MB of
+downloads, 690 MB of resources, and the zip); [../deploy/prepare](../deploy/prepare/README.md) runs
+it with Docker and HTTPS on a free ARM machine, and
+[../deploy/huggingface-gradio](../deploy/huggingface-gradio/README.md) runs it on a Hugging Face
+Space that a free account may host, which asks for no card. `tools/prepare_service_test.py` checks
+the gate, the queue and the player's place in it, the cache and the zip without a phone, an account
+or the 700 MB: a stub answers as Mojang does, and a two-line script stands in for the preparer.
+
+What the app still needs is the other half: a Prepare button that posts its token, downloads the zip
+with progress, and unpacks it into `Documents/resources/26.3`.
+
 ## What a real on-device preparation needs
 
 In order, and each is a project of its own:
