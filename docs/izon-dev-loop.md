@@ -461,7 +461,15 @@ Verified while adding this, on 2026-12-02:
 - the full loop — dispatch, poll, diff, review, resume, approval, loop stop, timeout, rate
   limit, duplicate, no-secret, injection and redaction — runs against a fake that speaks the
   documented contract over a real socket (29 tests);
-- the workflow YAML parses, and the guard the workflow calls is the tested Python one.
+- the workflow YAML parses (and `actionlint` accepts it), and the guard the workflow calls
+  is the tested Python one;
+- on 2026-12-02 the Cloud API answered read-only `GET /api/automation/v1/capabilities`
+  (listing `github` with `workflow_run.*` and `pull_request_review.*`) and
+  `GET /api/v1/app-conversations/search` in the shape the tool parses, and the GitHub REST
+  client read this commit's check runs; none of those calls created a task;
+- the loop's own run for this change, `46953960010` on `806e8c5`, passed: the only failing
+  check was `python tests`, marked pre-existing at the base, which means the new tests ran on
+  GitHub's runner.
 
 Not verified here, and not claimed:
 
