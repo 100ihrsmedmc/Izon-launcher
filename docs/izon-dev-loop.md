@@ -381,10 +381,11 @@ stops after collecting the diff (`awaiting_manual_review`) and a person reviews 
 - **A manual run:** Actions → **IZON dev orchestrator** → Run workflow. It always runs,
   whatever the variable says, and is the way to try it before enabling it.
 
-`workflow_run` and `pull_request_review` events are delivered to workflows on the **default
-branch** only. Until this file is merged there, the automatic paths do not fire from a
-feature branch; use the manual run. That is also why nothing here was observed end to end
-before merge.
+GitHub registers a workflow from the **default branch**. Until this file is merged there,
+neither the `workflow_run`/`pull_request_review` events nor `gh workflow run` from a feature
+branch can start it: on 2026-12-02 `gh workflow run izon-dev-orchestrator.yml --ref
+ci/izon-dev-loop` answered `HTTP 404: workflow ... not found on the default branch`. Run the
+tool locally (`--dry-run`, or against a real key) to try it before merge.
 
 ### Bounds
 
@@ -479,7 +480,11 @@ Not verified here, and not claimed:
 - whether this repository has the secrets or variables above: the token used for this work
   cannot list them, so the tool validates at run time and fails closed;
 - whether GitHub delivers `workflow_run`/`pull_request_review` to this repository: those
-  events need this workflow on the default branch, which this change does not do.
+  events need this workflow on the default branch, which this change does not do;
+- a manual dispatch of the workflow: `gh workflow run izon-dev-orchestrator.yml --ref
+  ci/izon-dev-loop` answered `404 workflow ... not found on the default branch`, so there is
+  no orchestrator workflow run to cite. The tool itself was run locally (dry run and the
+  fake-server suite) and its guard is exercised by the loop's own CI run.
 
 Remaining setup for a real unattended loop: add `OPENHANDS_API_KEY`,
 `IZON_REVIEW_API_KEY`, the `IZON_REVIEW_MODEL` variable (and optionally
