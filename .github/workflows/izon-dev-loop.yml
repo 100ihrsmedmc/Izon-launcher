@@ -55,7 +55,9 @@ jobs:
             echo "base=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
             echo "head=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
           else
-            echo "base=" >> "$GITHUB_OUTPUT"
+            # A push compares with the commit before it: enough to tell a regression this push
+            # added from a failure the branch already carried.
+            echo "base=$(git rev-parse --verify -q HEAD^1 || true)" >> "$GITHUB_OUTPUT"
             echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
 
