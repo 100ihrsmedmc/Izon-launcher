@@ -4,6 +4,15 @@ Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/rele
 
 ## Unreleased
 
+### Fixed
+- A shader pack's terrain no longer paints a black one-block square (or, from another angle, a
+  black wedge) at a far tile's origin. A far tile's solid draws name their records from `FAR_BASE`,
+  and the pack's flat terrain pull read those indices as chunk-section records (`PACKED_BASE`),
+  a quarter of the index space past the page: a device read zeros back and drew a black quad where
+  the tile begins. The pull now decodes a far record as `terrain.wgsl`'s `far_corner` does. Seen
+  with Sildur's Enhanced Default v1.20 Fancy on an iPad; gone with the pack off, which is why it is
+  the pack's path and not Horizon's own terrain pipeline.
+
 ### Changed
 - `HORIZON_PACK_DIAG=1`'s line now names the program drawing each part (`gbuffers_basic` there is
   a fallback painting Horizon's own geometry), whether the game's own sky, sun and moon and clouds
