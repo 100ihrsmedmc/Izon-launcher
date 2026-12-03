@@ -1237,6 +1237,11 @@ impl<R> Row<R> {
         self.why = why;
         self
     }
+    /// What the chosen value does, in the strip instead of `about` (a warning, say).
+    pub(crate) fn chosen(mut self, chosen: Option<String>) -> Self {
+        self.chosen = chosen;
+        self
+    }
     pub(crate) fn cost(mut self, cost: style::Cost) -> Self {
         self.cost = Some(cost);
         self

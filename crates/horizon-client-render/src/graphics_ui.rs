@@ -122,6 +122,13 @@ pub enum H {
     GraphicsApi,
     TranslucentBatching,
     HdrSmoothGradients,
+    /// Preload the world ahead of the player: the game's own `/pregen`, run
+    /// from Video Settings on a world this window hosts.
+    Preload,
+    PreloadChunks,
+    PreloadStatus,
+    PreloadPause,
+    PreloadCancel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -818,6 +825,11 @@ impl H {
                 n => (1.0 + crate::graphics::peak_step_of(n as f32)) / PEAK_POSITIONS as f32,
             }),
             H::HdrBlackLevel => Some(g.hdr_black_level as f32 / 100.0),
+            H::PreloadChunks => Some(
+                (crate::preload::clamp_chunks(g.preload_chunks) - crate::preload::MIN_CHUNKS)
+                    as f32
+                    / (crate::preload::MAX_CHUNKS - crate::preload::MIN_CHUNKS) as f32,
+            ),
             _ => None,
         }
     }
@@ -833,6 +845,9 @@ impl H {
             H::HdrPaperWhite | H::HdrUiBrightness => Some(crate::graphics::NITS_STEPS),
             H::HdrPeak => Some(PEAK_POSITIONS),
             H::HdrBlackLevel => Some(100),
+            H::PreloadChunks => Some(
+                (crate::preload::MAX_CHUNKS - crate::preload::MIN_CHUNKS) / crate::preload::STEP,
+            ),
             _ => None,
         }
     }
@@ -978,6 +993,19 @@ impl H {
                     Overlay::Graph => "FPS and Graph",
                 },
             ),
+            // The rows themselves are built by `preload_rows`, which knows what the world's
+            // server is doing; these are what the search and the narrator read.
+            H::Preload => labelled("Chunk Preloading", on_off(g.preload)),
+            H::PreloadChunks => labelled(
+                "Preload Chunks",
+                lang::tr(
+                    "%s chunks",
+                    &[&crate::preload::clamp_chunks(g.preload_chunks)],
+                ),
+            ),
+            H::PreloadStatus => Text::literal(lang::get("Preloading")),
+            H::PreloadPause => Text::literal(lang::get("Pause Preloading")),
+            H::PreloadCancel => Text::literal(lang::get("Cancel Preloading")),
         }
     }
     fn set_slider(self, s: &mut Settings, v: f32) {
@@ -1005,6 +1033,13 @@ impl H {
                 }
             }
             H::HdrBlackLevel => g.hdr_black_level = (v * 100.0).round() as u32,
+            H::PreloadChunks => {
+                let steps = (crate::preload::MAX_CHUNKS - crate::preload::MIN_CHUNKS)
+                    / crate::preload::STEP;
+                let step = (v * steps as f32).round() as u32;
+                g.preload_chunks =
+                    crate::preload::MIN_CHUNKS + step.min(steps) * crate::preload::STEP;
+            }
             _ => {}
         }
     }
@@ -1097,6 +1132,7 @@ impl H {
             H::GraphicsApi => g.api = step(GraphicsApi::choices(), g.api, back),
             H::TranslucentBatching => g.translucent_batching = !g.translucent_batching,
             H::HdrSmoothGradients => g.hdr_smooth_gradients = !g.hdr_smooth_gradients,
+            H::Preload => g.preload = !g.preload,
             H::Pacing => {
                 g.pacing = match g.pacing {
                     Pacing::Efficient => Pacing::Precise,
@@ -1185,7 +1221,16 @@ impl Item {
     fn steps(self, s: &Settings, out: &EffectiveOutput) -> bool {
         self.switch(s, out).is_none()
             && self.slider(s).is_none()
-            && !matches!(self, Item::Horizon(H::HdrCalibrate | H::ShaderPacks))
+            && !matches!(
+                self,
+                Item::Horizon(
+                    H::HdrCalibrate
+                        | H::ShaderPacks
+                        | H::PreloadStatus
+                        | H::PreloadPause
+                        | H::PreloadCancel
+                )
+            )
     }
     /// On/off settings and their value.
     pub fn switch(self, s: &Settings, out: &EffectiveOutput) -> Option<bool> {
@@ -1216,6 +1261,7 @@ impl Item {
             Item::Horizon(H::HdrSmoothGradients) => {
                 g.hdr_smooth_gradients && out.wide_frame_supported
             }
+            Item::Horizon(H::Preload) => g.preload,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Extra(e) => return e.switch(&s.extras),
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -1438,6 +1484,87 @@ pub struct GraphicsScreen {
     /// The output of the renderer the settings are drawn for (`OptionsUi::draw`), handed in
     /// each time the screen is reached.
     pub(crate) output: EffectiveOutput,
+    /// The pregeneration of the world this window hosts, handed in with the output:
+    /// who may preload, and what it is doing now.
+    pub(crate) preload: crate::preload::View,
+}
+
+impl GraphicsScreen {
+    /// The Performance page's preloading rows: the switch, its target, what it is doing now,
+    /// and its pause and cancel. Only a world this window hosts can preload: a remote server
+    /// decides its own chunk distance, so there the rows say so rather than pretending.
+    fn preload_rows(&self, s: &Settings) -> Vec<Row<Item>> {
+        use crate::preload::{MAX_CHUNKS, MIN_CHUNKS, STEP};
+        let g = &s.horizon;
+        let hosted = self.preload.hosted;
+        let running = self.preload.running || self.preload.paused;
+        // A world someone else hosts has no server to ask; at the title screen the switch is
+        // the saved choice for the world about to open, and it stays live.
+        let why = (self.preload.in_world && !hosted).then(|| {
+            lang::get("Only in a world you host: a server decides its own chunk distance.")
+        });
+        let chunks = crate::preload::clamp_chunks(g.preload_chunks);
+        let span = (MAX_CHUNKS - MIN_CHUNKS) as f32;
+        let target = Row::new(
+            Item::Horizon(H::PreloadChunks),
+            lang::get("Preload Chunks"),
+            Value::Slider {
+                position: (chunks - MIN_CHUNKS) as f32 / span,
+                steps: Some((MAX_CHUNKS - MIN_CHUNKS) / STEP),
+                text: lang::tr("%s chunks", &[&chunks]),
+            },
+        )
+        .about(crate::preload::estimate_text(chunks))
+        .chosen(crate::preload::warning(chunks));
+        let target = match &why {
+            Some(why) => target.blocked(Some(why.clone())),
+            None => target.live(g.preload),
+        };
+        vec![
+            Row::new(
+                Item::Horizon(H::Preload),
+                lang::get("Chunk Preloading"),
+                Value::Switch(g.preload),
+            )
+            .about(lang::get(
+                "Generates and saves the terrain around you before you walk into it, so new \
+                 chunks don't stutter. This world's own server does the work.",
+            ))
+            .cost(crate::graphics_style::Cost::Medium)
+            .blocked(why.clone()),
+            target,
+            Row::new(
+                Item::Horizon(H::PreloadStatus),
+                lang::get("Preloading"),
+                Value::Read(self.preload.status()),
+            )
+            .about(lang::get(
+                "Progress and time left. Pause or cancel it below.",
+            )),
+            Row::new(
+                Item::Horizon(H::PreloadPause),
+                lang::get(if self.preload.paused {
+                    "Resume Preloading"
+                } else {
+                    "Pause Preloading"
+                }),
+                Value::Press,
+            )
+            .about(lang::get(
+                "Holds the pregeneration where it is until you resume it.",
+            ))
+            .live(running),
+            Row::new(
+                Item::Horizon(H::PreloadCancel),
+                lang::get("Cancel Preloading"),
+                Value::Press,
+            )
+            .about(lang::get(
+                "Stops it. The chunks already saved stay in the world.",
+            ))
+            .live(running),
+        ]
+    }
 }
 
 impl Screen for GraphicsScreen {
@@ -1455,7 +1582,14 @@ impl Screen for GraphicsScreen {
             g::gpu_culling_offer(),
             g::reduced_far_detail_suggested(),
         );
-        shell::stamp_of(&(read(s), s.fullbright_held, offers))
+        let preload = (
+            self.preload.hosted,
+            self.preload.running,
+            self.preload.paused,
+            self.preload.done,
+            self.preload.total,
+        );
+        shell::stamp_of(&(read(s), s.fullbright_held, offers, preload))
     }
     fn sheets(&self, s: &Settings) -> Vec<Sheet<Page, Item>> {
         let sheet = |(page, groups): (Page, Vec<(&'static str, Vec<Setting>)>)| Sheet {
@@ -1476,7 +1610,14 @@ impl Screen for GraphicsScreen {
             listed: true,
             heading: None,
         };
-        rows().into_iter().map(sheet).collect()
+        let mut sheets: Vec<Sheet<Page, Item>> = rows().into_iter().map(sheet).collect();
+        if let Some(page) = sheets.iter_mut().find(|sh| sh.id == Page::Performance) {
+            page.groups.push(Group {
+                name: "Preloading",
+                rows: self.preload_rows(s),
+            });
+        }
+        sheets
     }
     fn press(&mut self, s: &mut Settings, item: Item, back: bool) -> Vec<Output> {
         match item {
@@ -1495,6 +1636,33 @@ impl Screen for GraphicsScreen {
                     Output::Push(OptionsPage::ShaderPacks),
                 ]
             }
+            // The switch starts or stops the pregeneration; the two presses pause, resume and
+            // cancel the task the world's own server runs (`preload::request` carries the ask
+            // to the game, which hands it to that server).
+            Item::Horizon(H::Preload) => {
+                item.cycle(s, back, self.framebuffer, &self.output);
+                crate::preload::request(if s.horizon.preload {
+                    crate::preload::Action::Start {
+                        chunks: s.horizon.preload_chunks,
+                    }
+                } else {
+                    crate::preload::Action::Cancel
+                });
+                vec![Output::Event(Event::Changed)]
+            }
+            Item::Horizon(H::PreloadPause) => {
+                crate::preload::request(if self.preload.paused {
+                    crate::preload::Action::Resume
+                } else {
+                    crate::preload::Action::Pause
+                });
+                Vec::new()
+            }
+            Item::Horizon(H::PreloadCancel) => {
+                crate::preload::request(crate::preload::Action::Cancel);
+                Vec::new()
+            }
+            Item::Horizon(H::PreloadStatus | H::PreloadChunks) => Vec::new(),
             _ => {
                 item.cycle(s, back, self.framebuffer, &self.output);
                 vec![Output::Event(Event::Changed)]
@@ -2083,6 +2251,7 @@ mod tests {
         let mut screen = GraphicsScreen {
             framebuffer: FB,
             output: NONE,
+            preload: crate::preload::View::default(),
         };
         let default = Settings::default();
         for (_, item) in items() {
@@ -3033,6 +3202,190 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    /// The preload requests are one queue for the process, emptied at the start of the two
+    /// tests that press the rows: they take it in turn.
+    fn preload_turn() -> std::sync::MutexGuard<'static, ()> {
+        crate::preload::test_turn()
+    }
+
+    /// The Preloading group exists on the Performance page, and only a world this window
+    /// hosts can use it: on someone else's server the rows say why instead of pretending.
+    #[test]
+    fn preloading_rows_are_blocked_without_a_world_this_window_hosts() {
+        let s = Settings::default();
+        let screen = GraphicsScreen {
+            preload: crate::preload::View {
+                in_world: true,
+                ..crate::preload::View::default()
+            },
+            ..GraphicsScreen::default()
+        };
+        let sheets = screen.sheets(&s);
+        let performance = sheets
+            .iter()
+            .find(|sh| sh.id == Page::Performance)
+            .expect("the Performance page");
+        let group = performance
+            .groups
+            .iter()
+            .find(|g| g.name == "Preloading")
+            .expect("the Preloading group");
+        assert_eq!(
+            group.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+            vec![
+                Item::Horizon(H::Preload),
+                Item::Horizon(H::PreloadChunks),
+                Item::Horizon(H::PreloadStatus),
+                Item::Horizon(H::PreloadPause),
+                Item::Horizon(H::PreloadCancel),
+            ]
+        );
+        assert!(
+            !group.rows[0].live,
+            "the switch is not live on another's server"
+        );
+        assert!(
+            group.rows[0]
+                .why
+                .as_deref()
+                .is_some_and(|why| why.contains("world you host")),
+            "{:?}",
+            group.rows[0].why
+        );
+        assert!(!group.rows[1].live);
+        assert_eq!(
+            group.rows[2].value,
+            Value::Read(lang::get("Only in a world you host"))
+        );
+        // At the title screen the switch is the saved choice for the world about to open.
+        let title = GraphicsScreen::default();
+        let rows = title.preload_rows(&s);
+        assert!(
+            rows[0].live,
+            "the switch is the choice for the world to come"
+        );
+        assert!(!rows[1].live, "its target waits for the switch");
+        assert_eq!(
+            rows[2].value,
+            Value::Read(lang::get("Starts when you open a world you host"))
+        );
+        assert!(!rows[3].live && !rows[4].live);
+    }
+
+    /// A hosted world's rows follow the task: idle shows no pause or cancel, running shows
+    /// both, and the presses ask the server for exactly one action.
+    #[test]
+    fn pause_resume_and_cancel_follow_the_task() {
+        let _turn = preload_turn();
+        // The target is greyed until the switch is on (`row`: a setting of a switch that is off).
+        let mut s = Settings::default();
+        s.horizon.preload = true;
+        let mut screen_ui = ui();
+        screen_ui.screen.preload = crate::preload::View {
+            hosted: true,
+            in_world: true,
+            running: true,
+            done: 340,
+            total: 1_089,
+            per_second: 60.0,
+            paused: false,
+        };
+        let rows = screen_ui.screen.preload_rows(&s);
+        assert!(rows[0].live && rows[1].live);
+        assert!(rows[3].live, "pause while running");
+        assert!(rows[4].live, "cancel while running");
+        assert_eq!(rows[3].name, lang::get("Pause Preloading"));
+        let Value::Read(status) = &rows[2].value else {
+            panic!("the status is read, not pressed");
+        };
+        assert!(status.contains("340"), "{status}");
+        assert!(status.contains("12s"), "{status}");
+
+        screen_ui
+            .screen
+            .press(&mut s, Item::Horizon(H::PreloadPause), false);
+        assert_eq!(crate::preload::take(), vec![crate::preload::Action::Pause]);
+        screen_ui.screen.preload.paused = true;
+        screen_ui.screen.preload.running = false;
+        let rows = screen_ui.screen.preload_rows(&s);
+        assert_eq!(rows[3].name, lang::get("Resume Preloading"));
+        screen_ui
+            .screen
+            .press(&mut s, Item::Horizon(H::PreloadPause), false);
+        assert_eq!(crate::preload::take(), vec![crate::preload::Action::Resume]);
+        screen_ui
+            .screen
+            .press(&mut s, Item::Horizon(H::PreloadCancel), false);
+        assert_eq!(crate::preload::take(), vec![crate::preload::Action::Cancel]);
+
+        screen_ui.screen.preload = crate::preload::View {
+            hosted: true,
+            in_world: true,
+            ..crate::preload::View::default()
+        };
+        let rows = screen_ui.screen.preload_rows(&s);
+        assert!(!rows[3].live && !rows[4].live, "nothing to pause or cancel");
+    }
+
+    /// The switch starts and stops the pregeneration, and a target above 10,000 warns.
+    #[test]
+    fn the_switch_starts_and_cancels_and_a_large_target_warns() {
+        let _turn = preload_turn();
+        let mut s = Settings::default();
+        let mut screen_ui = ui();
+        screen_ui.screen.preload = crate::preload::View {
+            hosted: true,
+            in_world: true,
+            ..crate::preload::View::default()
+        };
+        screen_ui
+            .screen
+            .press(&mut s, Item::Horizon(H::Preload), false);
+        assert!(s.horizon.preload);
+        assert_eq!(
+            crate::preload::take(),
+            vec![crate::preload::Action::Start { chunks: 1_000 }]
+        );
+        screen_ui
+            .screen
+            .press(&mut s, Item::Horizon(H::Preload), false);
+        assert!(!s.horizon.preload);
+        assert_eq!(crate::preload::take(), vec![crate::preload::Action::Cancel]);
+
+        s.horizon.preload_chunks = 10_000;
+        assert!(screen_ui.screen.preload_rows(&s)[1].chosen.is_none());
+        s.horizon.preload_chunks = 11_000;
+        let warning = screen_ui.screen.preload_rows(&s)[1]
+            .chosen
+            .clone()
+            .expect("a warning above 10,000 chunks");
+        assert!(warning.contains("disk"), "{warning}");
+        assert!(warning.contains("render distance"), "{warning}");
+    }
+
+    /// The target's slider covers 1,000 to 100,000 and never touches the render distance.
+    #[test]
+    fn the_preload_target_slides_the_whole_range_and_keeps_the_render_distance() {
+        use crate::preload::{MAX_CHUNKS, MIN_CHUNKS, STEP};
+        let mut s = Settings::default();
+        let item = Item::Horizon(H::PreloadChunks);
+        let near = (s.render_distance, s.simulation_distance);
+        assert_eq!(
+            item.slider(&s),
+            Some(0.0),
+            "defaults to the smallest target"
+        );
+        let steps = (MAX_CHUNKS - MIN_CHUNKS) / STEP;
+        for step in 0..=steps {
+            let at = step as f32 / steps as f32;
+            item.set_slider(&mut s, at, &NONE);
+            assert_eq!(s.horizon.preload_chunks, MIN_CHUNKS + step * STEP, "{step}");
+            assert_eq!(item.slider(&s), Some(at), "{step}");
+            assert_eq!((s.render_distance, s.simulation_distance), near);
+        }
+        assert_eq!(s.horizon.preload_chunks, MAX_CHUNKS);
     }
 }
 

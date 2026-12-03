@@ -188,6 +188,7 @@ impl Game<'_> {
             .renderer
             .as_ref()
             .map_or(Default::default(), |r| r.output());
+        self.preload_frame();
         ui.draw(&self.settings, output, batch, &self.gui.atlas, self.cursor);
         self.ui.options = ui;
         self.show_calibration((batch.width, batch.height));

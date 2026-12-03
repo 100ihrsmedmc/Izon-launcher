@@ -719,10 +719,12 @@ pub const IOS_LOD_DISTANCE: u32 = 16;
 
 /// The far terrain distance `lod_distance_capped` last reported: one log line per ask, not one
 /// per chunk column a frame asks for (a device log held 12719 copies of it).
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 static REPORTED_LOD: AtomicU32 = AtomicU32::new(0);
 
 /// Whether a capped far terrain distance is worth a log line: the first time that distance is
 /// asked for, and again when it changes.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 fn report_capped(distance: u32) -> bool {
     REPORTED_LOD.swap(distance, Ordering::Relaxed) != distance
 }
@@ -826,6 +828,13 @@ pub struct Graphics {
     pub preset: Preset,
     /// Distant surface terrain range, in chunks; 0 disables LODs.
     pub lod_distance: u32,
+    /// Preload the world ahead of the player (the game's own pregeneration,
+    /// `/pregen`) when a world this window hosts opens. Only a world we host
+    /// can preload: a server decides its own chunk distance.
+    pub preload: bool,
+    /// The chunks a preload generates, as the Video Settings slider shows it
+    /// ([`crate::preload::MIN_CHUNKS`]..=[`crate::preload::MAX_CHUNKS`]).
+    pub preload_chunks: u32,
     /// How finely far terrain is drawn; Full unless the player picks Reduced.
     pub far_detail: FarDetail,
     /// Far terrain from servers' BlueMap web maps; no server has one unless
@@ -964,6 +973,8 @@ impl Default for Graphics {
         Self {
             preset: Preset::Custom,
             lod_distance: 0,
+            preload: false,
+            preload_chunks: crate::preload::DEFAULT_CHUNKS,
             far_detail: FarDetail::Full,
             blue_map: crate::bluemap::Settings::default(),
             cave_culling: true,
@@ -1120,6 +1131,10 @@ impl Graphics {
                 "lodDistance" => {
                     g.lod_distance = number(g.lod_distance).min(crate::lod::MAX_CHUNKS)
                 }
+                "preload" => g.preload = flag(g.preload),
+                "preloadChunks" => {
+                    g.preload_chunks = crate::preload::clamp_chunks(number(g.preload_chunks))
+                }
                 "farDetail" => g.far_detail = FarDetail::parse(value),
                 "blueMapRadius" => {
                     if let Some(radius) = crate::bluemap::Settings::parse_radius(value) {
@@ -1239,7 +1254,7 @@ impl Graphics {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "preset:{}\nlodDistance:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
+            "preset:{}\nlodDistance:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\npreload:{}\npreloadChunks:{}\n",
             self.preset.name(),
             self.lod_distance,
             self.far_detail.name(),
@@ -1297,6 +1312,8 @@ impl Graphics {
             bool_text(self.translucent_batching),
             bool_text(self.hdr_smooth_gradients),
             self.gpu_culling.key(),
+            bool_text(self.preload),
+            self.preload_chunks,
         );
         if let Some(driver) = &self.hdr_failed_start {
             text += &format!("hdrFailedStart:{driver}\n");
@@ -1611,6 +1628,8 @@ mod tests {
         let g = Graphics {
             preset: Preset::Balanced,
             lod_distance: 256,
+            preload: true,
+            preload_chunks: 25_000,
             far_detail: FarDetail::Reduced,
             blue_map: crate::bluemap::Settings {
                 radius: 40,
@@ -1954,6 +1973,30 @@ mod tests {
                     .text
                     .contains(&format!("{INTEGRATED_LOD_DISTANCE} chunks"))),
             "the LOD Distance description names the cap"
+        );
+    }
+
+    #[test]
+    fn preloading_is_opt_in_and_its_target_is_bounded() {
+        let g = Graphics::default();
+        assert!(!g.preload);
+        assert_eq!(g.preload_chunks, crate::preload::MIN_CHUNKS);
+        let g = Graphics::parse("preload:true\npreloadChunks:25000\n");
+        assert!(g.preload);
+        assert_eq!(g.preload_chunks, 25_000);
+        assert!(
+            g.serialize()
+                .contains("preload:true\npreloadChunks:25000\n")
+        );
+        assert_eq!(Graphics::parse(&g.serialize()), g);
+        // The screen's own range, whatever the file says.
+        assert_eq!(
+            Graphics::parse("preloadChunks:1\n").preload_chunks,
+            crate::preload::MIN_CHUNKS
+        );
+        assert_eq!(
+            Graphics::parse("preloadChunks:9999999\n").preload_chunks,
+            crate::preload::MAX_CHUNKS
         );
     }
 

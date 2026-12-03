@@ -29,7 +29,7 @@ use std::{
     net::TcpListener,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, AtomicU64, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel},
     },
     thread::JoinHandle,
@@ -61,6 +61,13 @@ struct Flags {
     /// while it is not.
     published: AtomicU16,
     smoothed_tick_ms: AtomicU32,
+    /// The switch's start has been handed to the server for this world open: set by the
+    /// server's first tick with a player in the world, so a finished run is not restarted.
+    preload_started: AtomicBool,
+    /// The chunks the last task of this world open reached, so a finished or cancelled run
+    /// keeps its counts on the screen; zero until the first task reports.
+    preload_done: AtomicU64,
+    preload_total: AtomicU64,
     /// `options.renderDistance` and `options.simulationDistance`, which the
     /// server follows while it runs (IntegratedServer.tickServer).
     render_distance: AtomicI32,
@@ -114,6 +121,12 @@ impl Integrated {
                 g.resend_commands_filtered();
             }
         }));
+    }
+    /// The preloading the graphics screen asked for: start, pause, resume or cancel the
+    /// pregeneration of the world this window hosts. A world it does not host has no server
+    /// to ask (its chunks are the server's to decide), so nothing is sent.
+    pub(super) fn queue_preload(&self, action: crate::preload::Action) {
+        let _ = self.tasks.send(Box::new(move |g| g.preload_action(action)));
     }
     /// The generator of the server's level in `dimension`, once it has run.
     pub fn terrain(
@@ -367,6 +380,24 @@ impl Game<'_> {
         // Check on the server, after earlier updates have run, so a later toggle
         // wins. Do not block the window when an unrelated setting changes.
         server.queue_pregen_option(enabled);
+    }
+
+    /// The graphics screen's preloading rows, each frame they are drawn: what the screen asked
+    /// for is handed to this window's server (`preload::request`), and a window without one
+    /// says so, nothing else having published a view (`preload::publish`).
+    pub(super) fn preload_frame(&mut self) {
+        let asked = crate::preload::take();
+        match &self.integrated {
+            Some(server) => {
+                for action in asked {
+                    server.queue_preload(action);
+                }
+            }
+            None => crate::preload::publish(crate::preload::View {
+                in_world: self.player.is_some(),
+                ..crate::preload::View::NONE
+            }),
+        }
     }
 
     /// `Minecraft.hasSingleplayerServer`: a world of this window's own, run
@@ -724,6 +755,45 @@ impl Game<'_> {
         self.integrated_tick_loop(&flags)
     }
 
+    /// The pregeneration's progress for the window's graphics screen, and the switch's start
+    /// handed to the server the first tick the world has a player in it (so the preload runs
+    /// around where the player arrives, and a finished run is not started again).
+    fn publish_preload(&mut self, flags: &Flags) {
+        if self.settings.horizon.preload
+            && self.cmds.pregen.is_none()
+            && self.player.is_some()
+            && !flags.preload_started.swap(true, Ordering::Relaxed)
+        {
+            self.preload_action(crate::preload::Action::Start {
+                chunks: self.settings.horizon.preload_chunks,
+            });
+        }
+        let view = match self.pregen_status() {
+            Some((done, total, paused, rate)) => {
+                flags.preload_done.store(done, Ordering::Relaxed);
+                flags.preload_total.store(total, Ordering::Relaxed);
+                crate::preload::View {
+                    hosted: true,
+                    in_world: true,
+                    running: !paused,
+                    paused,
+                    done,
+                    total,
+                    per_second: rate,
+                }
+            }
+            // A finished or cancelled task keeps the counts it reached; a world just opened
+            // has none of its own yet and shows idle.
+            None => crate::preload::View {
+                hosted: true,
+                in_world: true,
+                done: flags.preload_done.load(Ordering::Relaxed),
+                total: flags.preload_total.load(Ordering::Relaxed),
+                ..crate::preload::View::NONE
+            },
+        };
+        crate::preload::publish(view);
+    }
     fn integrated_tick_loop(&mut self, flags: &Flags) -> Result<()> {
         let mut next = Instant::now();
         let mut was_paused = false;
@@ -798,6 +868,7 @@ impl Game<'_> {
             }
             self.apply_publish();
             self.publish_load_view();
+            self.publish_preload(flags);
             self.wait_for_next_server_tick(&mut next, paused);
         }
         if failure.is_none() {
