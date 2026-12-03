@@ -2309,6 +2309,76 @@ impl Refused {
     }
 }
 
+/// What `HORIZON_PACK_DIAG` prints once a second, for a device run: what a black polygon on the
+/// screen is told apart by.
+///
+/// The program names say which program draws each part, so a `gbuffers_basic` there means the
+/// pack's fallback paints Horizon's own geometry for that part (a pack with no `gbuffers_skybasic`
+/// still has its sky drawn, through the fallback). `hides` says whether the game's own sky, sun
+/// and moon and clouds are suppressed, so a shape can be placed on the pack's side or Horizon's.
+/// `shows_sky` says whether the pack's sky draws at all this frame, and why not where it does not
+/// (`skybox` and `sky_blocked` are the game's own gates, `end` the End's dragon-fight fan). The
+/// colours are the clear the world's background is (`clear0`; `None` is the fog colour) and the
+/// sky's, so a screenshot's colour traces back to one of them.
+struct Diag<'a> {
+    size: [u32; 2],
+    window: [u32; 2],
+    far: f32,
+    clear0: Option<[f32; 4]>,
+    sky_color: [f32; 3],
+    fog_color: [f32; 3],
+    skybox: bool,
+    sky_blocked: bool,
+    end: bool,
+    shows_sky: bool,
+    hides_sky: bool,
+    hides_celestial: bool,
+    hides_clouds: bool,
+    terrain: Option<&'a str>,
+    sky: Option<&'a str>,
+    celestial: Option<&'a str>,
+    lines: Option<&'a str>,
+    clouds: Option<&'a str>,
+    post: Vec<&'a str>,
+}
+
+/// A part's program name, or `None` when the pack has none for it.
+fn pass_name(p: &Option<Pass>) -> Option<&str> {
+    p.as_ref().map(|p| p.name.as_str())
+}
+
+/// The one line `HORIZON_PACK_DIAG` writes, from what the frame and the pack's parts hold.
+fn diag_line(d: &Diag<'_>) -> String {
+    let scale = super::pack_sky::PackSky::horizon_scale(d.far);
+    let corner = super::pack_sky::HORIZON_HALF * scale * 3f32.sqrt();
+    let or = |p: Option<&str>| p.unwrap_or("-").to_owned();
+    format!(
+        "pack diag: size={:?} window={:?} far={} scale={scale:.3} corner={corner:.1} \
+         clear0={:?} skyColor={:?} fogColor={:?} shows_sky={} skybox={} blocked={} end={} \
+         hides=sky:{} celestial:{} clouds:{} programs=terrain:{} sky:{} celestial:{} lines:{} \
+         clouds:{} post={:?}",
+        d.size,
+        d.window,
+        d.far,
+        d.clear0,
+        d.sky_color,
+        d.fog_color,
+        d.shows_sky,
+        d.skybox,
+        d.sky_blocked,
+        d.end,
+        d.hides_sky,
+        d.hides_celestial,
+        d.hides_clouds,
+        or(d.terrain),
+        or(d.sky),
+        or(d.celestial),
+        or(d.lines),
+        or(d.clouds),
+        d.post,
+    )
+}
+
 impl PackPost {
     /// The shared atlas's normal and specular paged maps (`paged_maps.rs`), which the programs
     /// drawing its geometry read as `normals` and `specular`; set before the first frame (a pass's
@@ -5214,8 +5284,9 @@ impl PackPost {
         terrain: &mut TerrainDraw<'_>,
     ) {
         self.resize(device, size);
-        // `HORIZON_PACK_DIAG=1` prints what the sky's coverage and clear depend on, once a
-        // second, for a device run: the far plane, the enclosing cube's scale, the clear.
+        // `HORIZON_PACK_DIAG=1` prints what a black polygon is told apart by, once a second, for
+        // a device run: the far plane and the sky's coverage of it, the clear, which program
+        // draws each part and whether the pack's sky shows at all this frame.
         if std::env::var_os("HORIZON_PACK_DIAG").is_some() {
             use std::sync::atomic::{AtomicU64, Ordering};
             static LAST: AtomicU64 = AtomicU64::new(0);
@@ -5223,16 +5294,37 @@ impl PackPost {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
             if LAST.swap(now, Ordering::Relaxed) != now {
-                let scale = super::pack_sky::PackSky::horizon_scale(frame.depth_far);
+                let sky = self.sky.as_ref();
                 eprintln!(
-                    "pack diag: size={size:?} window={window:?} far={} scale={scale:.3} \
-                     corner={:.1} clear0={:?} sky={} celestial={} clouds={}",
-                    frame.depth_far,
-                    super::pack_sky::HORIZON_HALF * scale * 3f32.sqrt(),
-                    self.clears[0],
-                    self.sky.is_some(),
-                    self.sky.as_ref().is_some_and(|s| s.textured.is_some()),
-                    self.clouds.is_some(),
+                    "{}",
+                    diag_line(&Diag {
+                        size,
+                        window,
+                        far: frame.depth_far,
+                        clear0: self.clears[0],
+                        sky_color: frame.sky.sky_color,
+                        fog_color: frame.sky.fog_color,
+                        skybox: frame.skybox,
+                        sky_blocked: frame.sky_blocked,
+                        end: super::end_fog_sky(frame),
+                        shows_sky: super::sky_visible(frame) || super::end_fog_sky(frame),
+                        hides_sky: self.hides_sky,
+                        hides_celestial: self.hides_celestial,
+                        hides_clouds: self.hides_clouds,
+                        terrain: pass_name(&self.terrain),
+                        sky: sky.and_then(|s| s.basic.as_ref()).map(|p| p.name.as_str()),
+                        celestial: sky
+                            .and_then(|s| s.textured.as_ref())
+                            .map(|p| p.name.as_str()),
+                        lines: pass_name(&self.lines),
+                        clouds: pass_name(&self.clouds),
+                        post: self
+                            .passes
+                            .iter()
+                            .filter(|p| matches!(p.group, Group::Composite | Group::Final))
+                            .map(|p| p.name.as_str())
+                            .collect(),
+                    })
                 );
             }
         }
@@ -6515,3 +6607,6 @@ mod colortex_mip_blend_tests;
 
 #[cfg(test)]
 mod material_route_tests;
+
+#[cfg(test)]
+mod diag_line_tests;

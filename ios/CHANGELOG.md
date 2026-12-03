@@ -2,6 +2,14 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## Unreleased
+
+### Changed
+- `HORIZON_PACK_DIAG=1`'s line now names the program drawing each part (`gbuffers_basic` there is
+  a fallback painting Horizon's own geometry), whether the game's own sky, sun and moon and clouds
+  are suppressed, whether the pack's sky draws at all that frame and which gate held it, and the
+  sky and fog colours, so a device log says what a black polygon is.
+
 ## 2.0.0 (2026-12-02)
 
 ### Fixed

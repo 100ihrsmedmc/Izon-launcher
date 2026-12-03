@@ -455,4 +455,37 @@ mod tests {
         // A low one shrinks it instead of clipping it.
         assert!(PackSky::horizon_scale(512.0) < 1.0);
     }
+
+    /// The far plane a device run reported with a shader pack (render distance 16, the default
+    /// cloud range 128) leaves the enclosing cube at its fixed size: the scale only engages when
+    /// the cloud range and the render distance together keep the far plane under 896
+    /// (`886.8 / 0.99`), and then the cube shrinks to fit rather than being clipped. A black
+    /// polygon at the reported settings is therefore not the cube leaving the far plane.
+    #[test]
+    fn the_reported_render_distance_leaves_the_cube_unclipped() {
+        let far = crate::camera::depth_far(16, 128);
+        assert_eq!(far, 2048.0);
+        assert_eq!(PackSky::horizon_scale(far), 1.0);
+        assert!(HORIZON_HALF * 3f32.sqrt() < far);
+        // The default cloud range alone keeps the cube whole at every render distance; a short
+        // one shrinks it, and no pair of settings clips it.
+        for chunks in 1..=32 {
+            assert_eq!(
+                PackSky::horizon_scale(crate::camera::depth_far(chunks, 128)),
+                1.0
+            );
+            for clouds in [0, 2, 8, 56, 128] {
+                let far = crate::camera::depth_far(chunks, clouds);
+                let corner = HORIZON_HALF * PackSky::horizon_scale(far) * 3f32.sqrt();
+                assert!(
+                    corner <= far,
+                    "{chunks} chunks, clouds {clouds}: {corner} > {far}"
+                );
+            }
+        }
+        // Render distance 14 at a short cloud range is the first that holds the corner
+        // (`14 * 64 = 896 > 886.8`); below it the cube is scaled down, not clipped.
+        assert_eq!(PackSky::horizon_scale(crate::camera::depth_far(14, 2)), 1.0);
+        assert!(PackSky::horizon_scale(crate::camera::depth_far(13, 2)) < 1.0);
+    }
 }
