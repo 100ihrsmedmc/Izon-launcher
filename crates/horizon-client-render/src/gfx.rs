@@ -7416,6 +7416,20 @@ impl Renderer {
             self.queue.submit([encoder.finish()]);
         }
         self.pack_terrain_flat = flat;
+        // `HORIZON_PACK_DIAG=1`: which path a pack's terrain program draws (`flat` reads its
+        // vertices from the arena and derives each face's normal, `sections` reads them as
+        // attributes and gives every face the up direction), and the atlas a quad's sprite
+        // rectangle comes from (`sprites` layers; a layer past them reads the first cell).
+        if std::env::var_os("HORIZON_PACK_DIAG").is_some() {
+            eprintln!(
+                "pack diag: terrain={} atlas={:?} sprites={}",
+                if flat { "flat" } else { "sections" },
+                self.pack_atlas.as_ref().map(|a| a.size()),
+                self.pack_atlas
+                    .as_ref()
+                    .map_or(0, |a| a.rects_table().len() / 2),
+            );
+        }
         Some(
             self.pack_atlas
                 .as_ref()?

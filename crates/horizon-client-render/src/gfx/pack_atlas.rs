@@ -801,6 +801,9 @@ impl PackAtlas {
              hz_MultiTexCoord1 = vec4(float(hz_v_light.y), float(hz_v_light.x), 0.0, 1.0);\n    \
              hz_MultiTexCoord2 = hz_MultiTexCoord1;\n    \
              hz_Color = vec4(hz_v_color.rgb, {color_a});\n    \
+             // Only the attribute path (`flat` draws derive both from the triangle, `FACE`):
+             // `TerrainVertex` is vanilla's 24-byte block format, which has no normal. A device
+             // with flat draws (Metal, which iOS runs) never reaches this line.
              hz_Normal = vec3(0.0, 1.0, 0.0);\n    \
              hz_tangent = vec4(1.0, 0.0, 0.0, 1.0);\n",
             scale[0], scale[1],
@@ -887,6 +890,10 @@ mod fade_test;
 #[cfg(test)]
 #[path = "pack_atlas/midpoint_test.rs"]
 mod midpoint_test;
+
+#[cfg(test)]
+#[path = "pack_atlas/normal_test.rs"]
+mod normal_test;
 
 #[cfg(test)]
 mod tests {
