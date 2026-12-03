@@ -8,7 +8,9 @@ Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/rele
 - `HORIZON_PACK_DIAG=1`'s line now names the program drawing each part (`gbuffers_basic` there is
   a fallback painting Horizon's own geometry), whether the game's own sky, sun and moon and clouds
   are suppressed, whether the pack's sky draws at all that frame and which gate held it, and the
-  sky and fog colours, so a device log says what a black polygon is.
+  sky and fog colours, so a device log says what a black polygon is. It also names the path a
+  pack's terrain draws (`flat`, whose faces carry their own normals, or `sections`, whose faces all
+  carry up) and how many sprites its atlas holds.
 
 ## 2.0.0 (2026-12-02)
 
