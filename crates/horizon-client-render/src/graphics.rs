@@ -2,6 +2,7 @@
 //! `horizon-graphics.txt` next to `options.txt` so that file stays exactly
 //! vanilla's. Every default reproduces vanilla's rendering; only choices the
 //! player makes here depart from it.
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::{fs, path::Path};
 
 pub const FILE: &str = "horizon-graphics.txt";
@@ -716,6 +717,16 @@ pub fn lod_capped(info: &wgpu::AdapterInfo) -> bool {
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub const IOS_LOD_DISTANCE: u32 = 16;
 
+/// The far terrain distance `lod_distance_capped` last reported: one log line per ask, not one
+/// per chunk column a frame asks for (a device log held 12719 copies of it).
+static REPORTED_LOD: AtomicU32 = AtomicU32::new(0);
+
+/// Whether a capped far terrain distance is worth a log line: the first time that distance is
+/// asked for, and again when it changes.
+fn report_capped(distance: u32) -> bool {
+    REPORTED_LOD.swap(distance, Ordering::Relaxed) != distance
+}
+
 /// A LOD distance as far terrain uses it on this adapter.
 pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
     #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
@@ -725,9 +736,11 @@ pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
     }
     #[cfg(target_os = "ios")]
     if distance > IOS_LOD_DISTANCE {
-        log::info!(
-            "Horizon: far terrain at {distance} chunks is more than iOS has memory for; drawing {IOS_LOD_DISTANCE}"
-        );
+        if report_capped(distance) {
+            log::info!(
+                "Horizon: far terrain at {distance} chunks is more than iOS has memory for; drawing {IOS_LOD_DISTANCE}"
+            );
+        }
         distance = IOS_LOD_DISTANCE;
     }
     distance
@@ -2019,5 +2032,23 @@ mod tests {
         assert_eq!(g.battery_limit(260, false, true), 30);
         assert_eq!(g.battery_limit(260, true, false), 30);
         assert_eq!(g.battery_limit(10, true, false), 10);
+    }
+}
+
+#[cfg(test)]
+mod lod_report_tests {
+    use super::report_capped;
+
+    /// The far terrain cap is asked for once per chunk column a frame; only its first ask and a
+    /// change are worth a line (a device log held 12719 copies of one).
+    #[test]
+    fn a_capped_far_terrain_distance_is_reported_once_per_value() {
+        assert!(report_capped(24), "the first ask");
+        for _ in 0..1000 {
+            assert!(!report_capped(24), "the same ask again");
+        }
+        assert!(report_capped(32), "a new distance");
+        assert!(!report_capped(32));
+        assert!(report_capped(24), "back to a distance seen before");
     }
 }
