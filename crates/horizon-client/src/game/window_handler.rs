@@ -357,7 +357,9 @@ impl Game<'_> {
 
 /// The window as this device can have it. iOS: the whole screen, whatever size the desktop
 /// game asked for (a 1280 x 720 point view is larger than a phone, and only its corner shows).
-pub(super) fn fit_device(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+pub(super) fn fit_device(
+    attributes: winit::window::WindowAttributes,
+) -> winit::window::WindowAttributes {
     #[cfg(target_os = "ios")]
     let attributes = {
         let mut a = attributes;
@@ -397,15 +399,13 @@ impl ApplicationHandler for Game<'_> {
         self.unclaimed_window = agent_started && !self.options.offscreen;
         // `--offscreen` renders into a texture: its window would only show white.
         let window_step = startup::step("window.create");
-        let window = match event_loop.create_window(
-            fit_device(
-                attributes
+        let window = match event_loop.create_window(fit_device(
+            attributes
                 .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                 .with_visible(!self.options.offscreen)
                 .with_active(!agent_started),
-            )
-        ) {
+        )) {
             Ok(w) => Arc::new(w),
             Err(e) => {
                 self.error = Some(e.into());

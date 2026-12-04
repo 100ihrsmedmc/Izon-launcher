@@ -152,11 +152,7 @@ fn translucent_batchable(info: &wgpu::AdapterInfo, multi_draw: bool) -> bool {
 
 /// Calculates distance from camera to section center in blocks.
 /// Used to determine whether a section receives shader processing.
-fn section_distance_to_camera(
-    section_key: (i32, i32, i32),
-    camera: glam::Vec3,
-    min_y: i32,
-) -> f32 {
+fn section_distance_to_camera(section_key: (i32, i32, i32), camera: glam::Vec3, min_y: i32) -> f32 {
     let section_center = glam::Vec3::new(
         section_key.0 as f32 * 16.0 + 8.0,
         (min_y + section_key.1 * 16) as f32 + 8.0,
@@ -177,11 +173,11 @@ fn split_by_shader_distance(
     if shader_distance_chunks == 0 {
         return (visible, vec![]);
     }
-    
+
     let distance_blocks = shader_distance_chunks as f32 * 16.0;
     let mut shader_visible = Vec::with_capacity(visible.len() / 2);
     let mut vanilla_visible = Vec::with_capacity(visible.len() / 2);
-    
+
     for v in visible {
         let dist = section_distance_to_camera(v.key, camera, min_y);
         if dist <= distance_blocks {
@@ -190,7 +186,7 @@ fn split_by_shader_distance(
             vanilla_visible.push(v);
         }
     }
-    
+
     (shader_visible, vanilla_visible)
 }
 
@@ -1596,17 +1592,19 @@ pub struct Renderer {
     pub capture: Option<capture::Request>,
     /// Outcome of the last capture: its summary, or the error.
     pub capture_result: Option<std::result::Result<serde_json::Value, String>>,
-    
-    /// Draw calls for sections outside shader render distance (vanilla rendering)
-    vanilla_draws: Vec<[u32; 5]>,
-    vanilla_draw_pages: Vec<(u32, Option<u32>)>,
-    
+
+    /// Where the sections outside the shader distance sit in `draws`: their solid
+    /// runs (grouped by page), then their translucent ones, back to front.
+    vanilla_first: u32,
+    vanilla_solid: u32,
+    vanilla_translucent: u32,
+
     /// Runs of vanilla sections by page, for batching
     vanilla_solid_runs: page_runs::PageRuns,
-    
+
     /// Translucent draws for vanilla sections
     vanilla_translucent_draws: Vec<(u64, u32, [u32; 5], (u32, Option<u32>))>,
-    
+
     /// Visible sections split into shader/vanilla lists (cached for frame)
     shader_visible_cache: Vec<resident::Visible>,
     vanilla_visible_cache: Vec<resident::Visible>,
@@ -5173,9 +5171,10 @@ impl Renderer {
                 .then(capture::Copies::default),
             capture: None,
             capture_result: None,
-            
-            vanilla_draws: Vec::new(),
-            vanilla_draw_pages: Vec::new(),
+
+            vanilla_first: 0,
+            vanilla_solid: 0,
+            vanilla_translucent: 0,
             vanilla_solid_runs: page_runs::PageRuns::default(),
             vanilla_translucent_draws: Vec::new(),
             shader_visible_cache: Vec::new(),
@@ -6150,7 +6149,31 @@ impl Renderer {
         count: u32,
         pulled: bool,
     ) {
-        let (draws, pages) = (&self.draws[..], &self.draw_pages[..]);
+        self.draw_list(
+            pass,
+            &self.draws,
+            &self.draw_pages,
+            indirect,
+            base,
+            first,
+            count,
+            pulled,
+        );
+    }
+    /// `draws`/`pages` `first..first + count`, whose indirect commands are `indirect`'s from
+    /// `base` on: one multi-draw per run of one page, or a call per draw without it.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_list(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        draws: &[[u32; 5]],
+        pages: &[(u32, Option<u32>)],
+        indirect: &wgpu::Buffer,
+        base: u32,
+        first: u32,
+        count: u32,
+        pulled: bool,
+    ) {
         let (mut i, end) = (first as usize, (first + count) as usize);
         while i < end {
             let (page, index_page) = pages[i];
@@ -8565,13 +8588,12 @@ impl Renderer {
             !gpu_frame || self.occlusion.generation() == graph_given,
             "the walk reads the graph GPU culling was given"
         );
-        
+
         // Store original visible count BEFORE split for instance buffer sizing
         let original_visible_len = visible.len();
-        
+
         // Split visible sections by shader render distance if pack draws terrain
-        let (shader_visible, vanilla_visible) = if pack_terrain 
-            && frame.shader_render_distance > 0 
+        let (shader_visible, vanilla_visible) = if pack_terrain && frame.shader_render_distance > 0
         {
             let camera_vec = glam::Vec3::new(camera[0] as f32, camera[1] as f32, camera[2] as f32);
             split_by_shader_distance(
@@ -8583,14 +8605,14 @@ impl Renderer {
         } else {
             (visible, vec![])
         };
-        
+
         // Cache for later use in draw list construction
         self.shader_visible_cache = shader_visible.clone();
         self.vanilla_visible_cache = vanilla_visible.clone();
-        
+
         // Use shader_visible for existing draw list construction
-        let visible = shader_visible;
-        
+        let mut visible = shader_visible;
+
         let now = std::time::Instant::now();
         let mut visible_lods = std::mem::take(&mut self.visible_lods);
         visible_lods.clear();
@@ -8608,7 +8630,7 @@ impl Renderer {
         shadow_visible.clear();
         if let Some(v) = &shadow_view {
             let radius = (frame.detail_distance / 16.0) as i32;
-            
+
             // Apply shader render distance to shadow pass if active
             let shadow_reach = if pack_terrain && frame.shader_render_distance > 0 {
                 let shader_distance_blocks = frame.shader_render_distance as f32 * 16.0;
@@ -8616,7 +8638,7 @@ impl Renderer {
             } else {
                 v.distance
             };
-            
+
             let light = ShadowCull {
                 light: shadow_box(v),
                 casters: v.view_casters.then(|| shadow_casters(cull_proj, v.light)),
@@ -8764,19 +8786,16 @@ impl Renderer {
                         .map(|v| section_instance(v.origin, 0, visibility(v.key))),
                 ),
         );
-        
+
         // Add vanilla section origins after shader+LODs+shadow sections
         if !self.vanilla_visible_cache.is_empty() {
-            self.origins.extend(
-                self.vanilla_visible_cache
-                    .iter()
-                    .map(|v| {
-                        let code = fade_code(sections.get(v.slot), &v.key);
-                        section_instance(v.origin, code, visibility(v.key))
-                    }),
-            );
+            self.origins
+                .extend(self.vanilla_visible_cache.iter().map(|v| {
+                    let code = fade_code(sections.get(v.slot), &v.key);
+                    section_instance(v.origin, code, visibility(v.key))
+                }));
         }
-        
+
         if !self.origins.is_empty() {
             self.uploads.buffer(
                 &mut encoder,
@@ -9215,55 +9234,81 @@ impl Renderer {
         );
         let shadow_translucent = self.draws.len() as u32 - shadow_first - shadow_solid;
         laps.lap("r_nearby");
-        
-        // Build vanilla draw lists for sections outside shader distance
-        let vanilla_base = listed + self.shader_visible_cache.len();
-        self.vanilla_draws.clear();
-        self.vanilla_draw_pages.clear();
+
+        // Sections outside the shader distance keep their own draws, after the shader's:
+        // solid quads grouped by page, then translucent ones back to front, as vanilla
+        // draws them. They share the indirect list, so one upload carries both.
+        self.vanilla_first = self.draws.len() as u32;
+        self.vanilla_solid = 0;
+        self.vanilla_translucent = 0;
         self.vanilla_solid_runs.clear();
         self.vanilla_translucent_draws.clear();
-        
         if !self.vanilla_visible_cache.is_empty() && pack_terrain {
             let vanilla_visible = &self.vanilla_visible_cache;
-            
+            // The instance list holds the shader's sections, then the far tiles, then the
+            // shadow camera's, then these (`origins`, above).
+            let first_instance = (visible.len() + visible_lods.len() + shadow_visible.len()) as u32;
             for (i, v) in vanilla_visible.iter().enumerate() {
+                let instance = first_instance + i as u32;
                 let s = self.sections.get_mut(v.slot);
-                let instance = (vanilla_base + i) as u32;
-                let before = self.vanilla_draws.len();
-                
-                // All solid faces (opaque + cutout combined, like non-Metal path)
+                let before = self.draws.len();
                 facing_runs(&s.sides, eye, v.origin, |first, quads| {
                     let base = s.solid_base() + first * 4;
-                    self.vanilla_draws.push([quads * 6, 1, 0, base, instance]);
-                    self.vanilla_draw_pages.push((s.page, None));
+                    self.draws.push([quads * 6, 1, 0, base, instance]);
+                    self.draw_pages.push((s.page, None));
                 });
-                
-                let len = self.vanilla_draws.len() - before;
-                self.vanilla_solid_runs.push(v.distance, s.page, before, len, [0; 3]);
-                
-                // Translucent quads
+                let len = self.draws.len() - before;
+                self.vanilla_solid_runs
+                    .push(v.distance, s.page, before, len, [0; 3]);
                 if let Some((index_page, index_start)) = s.sorted_indices {
-                    let (page, start) = s.translucent_at;
-                    let distance = v.distance;
+                    let origin = [
+                        v.key.0 * 16,
+                        self.layout.min_y() + v.key.1 * 16,
+                        v.key.2 * 16,
+                    ];
+                    if !s.sort.is_sorted()
+                        && let Some(indices) =
+                            s.sort
+                                .update(camera.to_array(), origin, &mut self.translucent_sorter)
+                    {
+                        self.uploads.buffer(
+                            &mut encoder,
+                            self.sorted_indices.buffer(index_page),
+                            index_start * 4,
+                            bytemuck::cast_slice(indices),
+                        );
+                    }
+                    let (page, first) = s.translucent_at;
                     self.vanilla_translucent_draws.push((
-                        distance,
+                        v.distance,
                         instance,
-                        [s.translucent * 6, 1, index_start as u32, start as u32, instance],
+                        [
+                            s.translucent * 6,
+                            1,
+                            index_start as u32,
+                            first as u32,
+                            instance,
+                        ],
                         (page, Some(index_page)),
                     ));
                 }
             }
-            
-            // Group by page for batching
             self.vanilla_solid_runs.regroup(
-                &mut self.vanilla_draws,
-                &mut self.vanilla_draw_pages,
-                0
+                &mut self.draws,
+                &mut self.draw_pages,
+                self.vanilla_first as usize,
             );
+            self.vanilla_solid = self.draws.len() as u32 - self.vanilla_first;
+            self.vanilla_translucent_draws
+                .sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+            for &(_, _, draw, pages) in &self.vanilla_translucent_draws {
+                self.draws.push(draw);
+                self.draw_pages.push(pages);
+            }
+            self.vanilla_translucent =
+                self.draws.len() as u32 - self.vanilla_first - self.vanilla_solid;
         }
-        
-        let vanilla_solid_draws = self.vanilla_draws.len() as u32;
-        
+
         // Metal replays a multi-draw as one draw call per entry.
         let mut section_draw_calls = if self.multi_draw && self.info.backend != wgpu::Backend::Metal
         {
@@ -9920,11 +9965,8 @@ impl Renderer {
         if flat_frame {
             section_draw_calls = self.flat.as_ref().map_or(0, |f| f.shadow_calls[0]);
         } else if self.multi_draw && !self.draws.is_empty() {
-            // Calculate total draws including vanilla sections
-            let total_draws = self.draws.len() 
-                + self.vanilla_draws.len() 
-                + self.vanilla_translucent_draws.len();
-            
+            let total_draws = self.draws.len();
+
             if total_draws as u64 > self.indirect_capacity {
                 self.indirect_capacity = (total_draws as u64).next_power_of_two();
                 self.indirect = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -11457,57 +11499,46 @@ impl Renderer {
                     pass.split(self.own_timing.as_mut(), "after translucent");
                 }
             }
-            
-            // Vanilla rendering pass for sections outside shader distance
-            if !self.vanilla_draws.is_empty() && pack_terrain && frame.shader_render_distance > 0 {
+
+            // Sections outside the shader distance, with the plain pipelines: their solid
+            // quads, then their translucent ones back to front, from the same indirect list.
+            if self.vanilla_solid > 0 && pack_terrain && frame.shader_render_distance > 0 {
                 pass.split(self.own_timing.as_mut(), "vanilla solid terrain");
                 pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
-                
-                // Use vanilla solid pipeline (no shader processing)
-                pass.set_pipeline(&self.solid.get(hdr));
+                pass.set_pipeline(self.solid.get(hdr));
                 pass.set_bind_group(0, &self.group, &[]);
                 if let Some(group) = warp_group {
                     pass.set_bind_group(2, group, &[]);
                 }
-                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
-                
-                // Upload vanilla draw commands to indirect buffer
-                let vanilla_offset = (solid_draws + translucent_draws) as usize * std::mem::size_of::<[u32; 5]>();
-                self.uploads.buffer(
-                    &mut encoder,
+                self.draw_list(
+                    &mut pass,
+                    &self.draws,
+                    &self.draw_pages,
                     &self.indirect,
-                    vanilla_offset as u64,
-                    bytemuck::cast_slice(&self.vanilla_draws)
+                    0,
+                    self.vanilla_first,
+                    self.vanilla_solid,
+                    false,
                 );
-                
-                // Draw vanilla solid sections
-                for i in 0..self.vanilla_draws.len() {
-                    let offset = (vanilla_offset + i * std::mem::size_of::<[u32; 5]>()) as u64;
-                    pass.draw_indexed_indirect(&self.indirect, offset);
-                }
-                
-                // Vanilla translucent pass
-                if !self.vanilla_translucent_draws.is_empty() {
+                if self.vanilla_translucent > 0 {
                     pass.split(self.own_timing.as_mut(), "vanilla translucent terrain");
                     pass.stage(self.own_timing.as_mut(), "vanilla translucent terrain");
-                    
                     pass.set_pipeline(&self.translucent);
-                    
-                    // Sort vanilla translucent by distance (back to front)
-                    let mut sorted_vanilla: Vec<_> = self.vanilla_translucent_draws.iter().collect();
-                    sorted_vanilla.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-                    
-                    for (i, (_, _, draw, _)) in sorted_vanilla.iter().enumerate() {
-                        let offset = (vanilla_offset + (self.vanilla_draws.len() + i) * std::mem::size_of::<[u32; 5]>()) as u64;
-                        self.uploads.buffer(&mut encoder, &self.indirect, offset, bytemuck::cast_slice(&[*draw]));
-                        pass.draw_indexed_indirect(&self.indirect, offset);
-                    }
-                    
+                    self.draw_list(
+                        &mut pass,
+                        &self.draws,
+                        &self.draw_pages,
+                        &self.indirect,
+                        0,
+                        self.vanilla_first + self.vanilla_solid,
+                        self.vanilla_translucent,
+                        false,
+                    );
                     pass.split(self.own_timing.as_mut(), "after vanilla");
                 }
             }
-            
+
             // LevelRenderer.executeTranslucentAfterTerrain: vanilla's
             // translucent particle layer draws after translucent terrain —
             // the quads write depth, so before it they would hide the glass
@@ -12808,6 +12839,28 @@ mod frame_policy_tests;
 
 #[cfg(test)]
 mod tests {
+    /// Sections beyond the shader distance keep the plain pipelines: the split measures the
+    /// distance from the camera to each section's centre, in blocks (16 to a chunk).
+    #[test]
+    fn the_shader_distance_split_keeps_far_sections_plain() {
+        use super::*;
+
+        let section = |x: i32| resident::Visible {
+            distance: 0,
+            key: (x, 0, 0),
+            slot: 0,
+            origin: [0.0; 3],
+        };
+        let camera = glam::Vec3::new(8.0, 8.0, 8.0);
+        let (shader, plain) =
+            split_by_shader_distance(vec![section(0), section(1), section(2)], camera, 0, 1);
+        assert_eq!(shader.iter().map(|v| v.key.0).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(plain.iter().map(|v| v.key.0).collect::<Vec<_>>(), [2]);
+        // Auto (0) leaves every section to the shaders.
+        let (shader, plain) = split_by_shader_distance(vec![section(0), section(9)], camera, 0, 0);
+        assert_eq!((shader.len(), plain.len()), (2, 0));
+    }
+
     #[test]
     fn taa_culling_covers_jittered_view_edges_but_still_rejects_behind_the_camera() {
         use super::*;

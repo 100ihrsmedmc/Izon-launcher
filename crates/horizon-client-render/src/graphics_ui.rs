@@ -540,7 +540,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                     h(
                         H::ShaderRenderDistance,
                         None,
-                        "Independent render distance for shader packs, in chunks (0 = use normal distance).",
+                        "Shader terrain this many chunks out; farther terrain draws plain.",
                     ),
                     h(
                         H::ShadowCache,

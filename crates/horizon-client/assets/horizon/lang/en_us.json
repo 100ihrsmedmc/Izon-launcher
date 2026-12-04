@@ -687,6 +687,8 @@
   "F2 screenshots at this many times the game's resolution. Higher takes longer.": "F2 screenshots at this many times the game's resolution. Higher takes longer.",
   "Frame Generation": "Frame Generation",
   "Shows a made-up frame between each two real ones: smoother, a little more lag.": "Shows a made-up frame between each two real ones: smoother, a little more lag.",
+  "Shader Render Distance": "Shader Render Distance",
+  "Shader terrain this many chunks out; farther terrain draws plain.": "Shader terrain this many chunks out; farther terrain draws plain.",
   "Shadow Cache": "Shadow Cache",
   "Shaders": "Shaders",
   "Shader packs, Horizon's and shaders/ folder ones, and their options.": "Shader packs, Horizon's and shaders/ folder ones, and their options.",

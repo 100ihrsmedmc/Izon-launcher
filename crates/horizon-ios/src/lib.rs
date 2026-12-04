@@ -85,13 +85,14 @@ pub unsafe extern "C" fn hz_play(args_json: *const c_char) -> bool {
     if let Some(home) = args.iter().skip_while(|a| *a != "--home").nth(1) {
         let _ = std::fs::create_dir_all(home);
         // Safety: before the game starts its threads; only this thread runs Rust yet.
-        unsafe { std::env::set_var("HORIZON_STARTUP_TRACE", std::path::Path::new(home).join("startup-trace.json")) };
+        unsafe {
+            std::env::set_var(
+                "HORIZON_STARTUP_TRACE",
+                std::path::Path::new(home).join("startup-trace.json"),
+            )
+        };
     }
-    if let Some(dir) = args
-        .iter()
-        .skip_while(|a| *a != "--game-dir")
-        .nth(1)
-    {
+    if let Some(dir) = args.iter().skip_while(|a| *a != "--game-dir").nth(1) {
         let _ = std::fs::create_dir_all(dir);
         let _ = std::env::set_current_dir(dir);
     }
@@ -122,7 +123,10 @@ fn watch_memory() {
                         || at.elapsed().as_secs() >= 1
                     {
                         at = std::time::Instant::now();
-                        log::info!("Horizon iOS: {} MiB left before the memory limit", mib(left));
+                        log::info!(
+                            "Horizon iOS: {} MiB left before the memory limit",
+                            mib(left)
+                        );
                         horizon_client::logging::flush();
                         logged = left;
                     }
@@ -189,7 +193,10 @@ pub extern "C" fn hz_pointer_wheel(lines: f32) {
 fn install_panic_note() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_owned();
         let text = format!(
             "panic on thread {thread}: {info}\n\n{}",
             std::backtrace::Backtrace::force_capture()

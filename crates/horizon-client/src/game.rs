@@ -9178,13 +9178,12 @@ impl Game<'_> {
         {
             let light = self.world.light(block[0], block[1], block[2]);
             // Use shader_render_distance if a shader pack is active and it's non-zero
-            let render_distance = if self.pack_ids.is_some()
-                && self.settings.horizon.shader_render_distance > 0
-            {
-                self.settings.horizon.shader_render_distance as i32
-            } else {
-                self.streaming.radius
-            };
+            let render_distance =
+                if self.pack_ids.is_some() && self.settings.horizon.shader_render_distance > 0 {
+                    self.settings.horizon.shader_render_distance as i32
+                } else {
+                    self.streaming.radius
+                };
             let frame = horizon_client::environment::Frame {
                 rain,
                 thunder,
