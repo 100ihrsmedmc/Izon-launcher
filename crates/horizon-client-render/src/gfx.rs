@@ -8566,6 +8566,9 @@ impl Renderer {
             "the walk reads the graph GPU culling was given"
         );
         
+        // Store original visible count BEFORE split for instance buffer sizing
+        let original_visible_len = visible.len();
+        
         // Split visible sections by shader render distance if pack draws terrain
         let (shader_visible, vanilla_visible) = if pack_terrain 
             && frame.shader_render_distance > 0 
@@ -8709,8 +8712,10 @@ impl Renderer {
             // the sections GPU culling draws: every layer animates.
             self.animate(&mut encoder, frame.ticks, !frame.title && !gpu_frame);
         }
-        let listed = visible.len() + visible_lods.len();
-        let instances = listed + shadow_visible.len();
+        // Use original_visible_len for listed to account for all visible sections before split
+        let listed = original_visible_len + visible_lods.len();
+        // Instance buffer must hold: shader sections + LODs + shadow sections + vanilla sections
+        let instances = listed + shadow_visible.len() + self.vanilla_visible_cache.len();
         if instances as u64 > self.instance_capacity {
             self.instance_capacity = (instances as u64).next_power_of_two();
             self.instances = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -8758,6 +8763,19 @@ impl Renderer {
                         .map(|v| section_instance(v.origin, 0, visibility(v.key))),
                 ),
         );
+        
+        // Add vanilla section origins after shader+LODs+shadow sections
+        if !self.vanilla_visible_cache.is_empty() {
+            self.origins.extend(
+                self.vanilla_visible_cache
+                    .iter()
+                    .map(|v| {
+                        let code = fade_code(sections.get(v.slot), &v.key);
+                        section_instance(v.origin, code, visibility(v.key))
+                    }),
+            );
+        }
+        
         if !self.origins.is_empty() {
             self.uploads.buffer(
                 &mut encoder,
@@ -9901,8 +9919,13 @@ impl Renderer {
         if flat_frame {
             section_draw_calls = self.flat.as_ref().map_or(0, |f| f.shadow_calls[0]);
         } else if self.multi_draw && !self.draws.is_empty() {
-            if self.draws.len() as u64 > self.indirect_capacity {
-                self.indirect_capacity = (self.draws.len() as u64).next_power_of_two();
+            // Calculate total draws including vanilla sections
+            let total_draws = self.draws.len() 
+                + self.vanilla_draws.len() 
+                + self.vanilla_translucent_draws.len();
+            
+            if total_draws as u64 > self.indirect_capacity {
+                self.indirect_capacity = (total_draws as u64).next_power_of_two();
                 self.indirect = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("Section draws"),
                     size: self.indirect_capacity * 20,
