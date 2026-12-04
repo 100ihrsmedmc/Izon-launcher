@@ -9631,6 +9631,7 @@ impl Game<'_> {
             shadow_cache: self.settings.horizon.shadow_cache,
             distance,
             detail_distance: (self.streaming.radius * 16) as f32,
+            shader_render_distance: self.settings.horizon.shader_render_distance,
             depth_far,
             underwater,
             water_plane: if title
