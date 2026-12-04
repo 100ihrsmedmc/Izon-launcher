@@ -1602,7 +1602,7 @@ pub struct Renderer {
     vanilla_draw_pages: Vec<(u32, Option<u32>)>,
     
     /// Runs of vanilla sections by page, for batching
-    vanilla_solid_runs: PageRuns,
+    vanilla_solid_runs: page_runs::PageRuns,
     
     /// Translucent draws for vanilla sections
     vanilla_translucent_draws: Vec<(u64, u32, [u32; 5], (u32, Option<u32>))>,
@@ -5176,7 +5176,7 @@ impl Renderer {
             
             vanilla_draws: Vec::new(),
             vanilla_draw_pages: Vec::new(),
-            vanilla_solid_runs: PageRuns::new(),
+            vanilla_solid_runs: page_runs::PageRuns::new(),
             vanilla_translucent_draws: Vec::new(),
             shader_visible_cache: Vec::new(),
             vanilla_visible_cache: Vec::new(),
@@ -8611,7 +8611,8 @@ impl Renderer {
             
             // Apply shader render distance to shadow pass if active
             let shadow_reach = if pack_terrain && frame.shader_render_distance > 0 {
-                (frame.shader_render_distance as f32 * 16.0).min(v.distance)
+                let shader_distance_blocks = frame.shader_render_distance as f32 * 16.0;
+                v.distance.map(|d| d.min(shader_distance_blocks))
             } else {
                 v.distance
             };

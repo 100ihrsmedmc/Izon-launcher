@@ -507,6 +507,7 @@ impl Scene {
             shadow_cache: false,
             distance: f.distance,
             detail_distance: f.detail_distance,
+            shader_render_distance: 0, // Captures use Auto mode
             depth_far: f.depth_far,
             underwater: f.underwater,
             water_plane: f.water_plane,
