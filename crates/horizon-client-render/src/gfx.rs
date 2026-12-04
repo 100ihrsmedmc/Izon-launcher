@@ -1389,6 +1389,9 @@ pub struct Renderer {
     /// `DrawIndexedIndirectArgs` for this frame's solid then translucent draws.
     indirect: wgpu::Buffer,
     indirect_capacity: u64,
+    /// The far sections' draws, outside the shader distance.
+    vanilla_indirect: wgpu::Buffer,
+    vanilla_indirect_capacity: u64,
     /// Indirect draws may set `first_instance` (the section origin).
     pub multi_draw: bool,
     /// Per-frame scratch, kept to avoid allocating every frame.
@@ -4824,6 +4827,18 @@ impl Renderer {
             },
             mapped_at_creation: false,
         });
+        // The far sections' draws (outside the shader distance) keep their own indirect
+        // list: a flat frame draws the shader's through its tables, not an indirect buffer.
+        let vanilla_indirect = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Vanilla section draws"),
+            size: 1024 * 20,
+            usage: if multi_draw {
+                wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST
+            } else {
+                wgpu::BufferUsages::COPY_DST
+            },
+            mapped_at_creation: false,
+        });
         // HORIZON_GPU_CULL=0 turns occlusion culling off, `all` culls every
         // frame however few its draws and little it hides, `shader` tests in
         // the shader as on Metal (A/B checks).
@@ -5073,6 +5088,8 @@ impl Renderer {
             translucency_cursor: 0,
             indirect,
             indirect_capacity: 1024,
+            vanilla_indirect,
+            vanilla_indirect_capacity: 1024,
             multi_draw,
             visible: Vec::new(),
             visible_lods: Vec::new(),
@@ -9307,6 +9324,24 @@ impl Renderer {
             }
             self.vanilla_translucent =
                 self.draws.len() as u32 - self.vanilla_first - self.vanilla_solid;
+            let far = self.draws.len() as u64 - u64::from(self.vanilla_first);
+            if self.multi_draw && far > 0 {
+                if far > self.vanilla_indirect_capacity {
+                    self.vanilla_indirect_capacity = far.next_power_of_two();
+                    self.vanilla_indirect = self.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("Vanilla section draws"),
+                        size: self.vanilla_indirect_capacity * 20,
+                        usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+                self.uploads.buffer(
+                    &mut encoder,
+                    &self.vanilla_indirect,
+                    0,
+                    bytemuck::cast_slice(&self.draws[self.vanilla_first as usize..]),
+                );
+            }
         }
 
         // Metal replays a multi-draw as one draw call per entry.
@@ -9925,8 +9960,8 @@ impl Renderer {
                         &self.device,
                         &mut encoder,
                         &mut self.uploads,
-                        &self.draws,
-                        &self.draw_pages,
+                        &self.draws[..self.vanilla_first as usize],
+                        &self.draw_pages[..self.vanilla_first as usize],
                         phase1_draws as usize,
                         solid_draws as usize,
                         [shadow_first, shadow_first + shadow_solid].map(|d| d as usize),
@@ -9964,11 +9999,11 @@ impl Renderer {
         }
         if flat_frame {
             section_draw_calls = self.flat.as_ref().map_or(0, |f| f.shadow_calls[0]);
-        } else if self.multi_draw && !self.draws.is_empty() {
-            let total_draws = self.draws.len();
+        } else if self.multi_draw && self.vanilla_first > 0 {
+            let total_draws = u64::from(self.vanilla_first);
 
-            if total_draws as u64 > self.indirect_capacity {
-                self.indirect_capacity = (total_draws as u64).next_power_of_two();
+            if total_draws > self.indirect_capacity {
+                self.indirect_capacity = total_draws.next_power_of_two();
                 self.indirect = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("Section draws"),
                     size: self.indirect_capacity * 20,
@@ -9980,7 +10015,7 @@ impl Renderer {
                 &mut encoder,
                 &self.indirect,
                 0,
-                bytemuck::cast_slice(&self.draws),
+                bytemuck::cast_slice(&self.draws[..self.vanilla_first as usize]),
             );
         }
         let view_target = target_texture.create_view(&wgpu::TextureViewDescriptor {
@@ -11501,7 +11536,8 @@ impl Renderer {
             }
 
             // Sections outside the shader distance, with the plain pipelines: their solid
-            // quads, then their translucent ones back to front, from the same indirect list.
+            // quads, then their translucent ones back to front, from their own list (a flat
+            // frame draws the shader's through its tables, not an indirect buffer).
             if self.vanilla_solid > 0 && pack_terrain && frame.shader_render_distance > 0 {
                 pass.split(self.own_timing.as_mut(), "vanilla solid terrain");
                 pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
@@ -11515,8 +11551,8 @@ impl Renderer {
                     &mut pass,
                     &self.draws,
                     &self.draw_pages,
-                    &self.indirect,
-                    0,
+                    &self.vanilla_indirect,
+                    self.vanilla_first,
                     self.vanilla_first,
                     self.vanilla_solid,
                     false,
@@ -11529,8 +11565,8 @@ impl Renderer {
                         &mut pass,
                         &self.draws,
                         &self.draw_pages,
-                        &self.indirect,
-                        0,
+                        &self.vanilla_indirect,
+                        self.vanilla_first,
                         self.vanilla_first + self.vanilla_solid,
                         self.vanilla_translucent,
                         false,
