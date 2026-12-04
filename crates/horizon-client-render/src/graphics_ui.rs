@@ -119,6 +119,8 @@ pub enum H {
     ShadowCache,
     /// Opens the shader pack list (`options_ui::Page::ShaderPacks`).
     ShaderPacks,
+    /// Independent render distance for shader packs (0 = use normal render distance).
+    ShaderRenderDistance,
     GraphicsApi,
     TranslucentBatching,
     HdrSmoothGradients,
@@ -536,6 +538,11 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         "Picks a shader pack, Horizon's or a shaders/ folder one, and sets its options.",
                     ),
                     h(
+                        H::ShaderRenderDistance,
+                        None,
+                        "Independent render distance for shader packs, in chunks (0 = use normal distance).",
+                    ),
+                    h(
                         H::ShadowCache,
                         Saves,
                         "Reuses the pack shadow map when sun, view and world match. Off by default.",
@@ -805,6 +812,7 @@ impl H {
                     .unwrap_or(LOD_STEPS.len() - 1);
                 Some(i as f32 / (LOD_STEPS.len() - 1) as f32)
             }
+            H::ShaderRenderDistance => Some(g.shader_render_distance as f32 / 128.0),
             H::Workers => Some(g.workers as f32 / max_workers() as f32),
             H::ResolutionScale => Some((g.resolution_scale as f32 - 50.0) / 150.0),
             H::TargetFps => Some((g.target_fps as f32 - 30.0) / 210.0),
@@ -959,6 +967,10 @@ impl H {
             H::ShadowCache => labelled("Shadow Cache", on_off(g.shadow_cache)),
             // A press across the row, as Calibrate...: the list it opens shows the pick.
             H::ShaderPacks => Text::literal(lang::get("Shader Packs...")),
+            H::ShaderRenderDistance => match g.shader_render_distance {
+                0 => labelled("Shader Render Distance", "Auto"),
+                n => labelled("Shader Render Distance", lang::tr("%s chunks", &[&n])),
+            },
             H::GraphicsApi => labelled("Graphics API", g.api.label()),
             // These two are greyed out where the device can't (`Item::blocked`): Off, as
             // they are there, while the saved value waits for a device that can.
@@ -992,6 +1004,7 @@ impl H {
             H::LodDistance => {
                 g.lod_distance = LOD_STEPS[(v * (LOD_STEPS.len() - 1) as f32).round() as usize]
             }
+            H::ShaderRenderDistance => g.shader_render_distance = (v * 128.0).round() as u32,
             H::Workers => g.workers = (v * max_workers() as f32).round() as u32,
             H::ResolutionScale => g.resolution_scale = (50.0 + (v * 30.0).round() * 5.0) as u32,
             H::TargetFps => g.target_fps = (30.0 + (v * 42.0).round() * 5.0) as u32,

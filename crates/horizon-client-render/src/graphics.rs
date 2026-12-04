@@ -1918,4 +1918,34 @@ mod tests {
         assert_eq!(g.battery_limit(260, true, false), 30);
         assert_eq!(g.battery_limit(10, true, false), 10);
     }
+
+    #[test]
+    fn shader_render_distance_parses_and_serializes() {
+        let mut g = Graphics::default();
+        assert_eq!(g.shader_render_distance, 0);
+        g.parse("shaderRenderDistance:16");
+        assert_eq!(g.shader_render_distance, 16);
+        assert!(g.serialize().contains("shaderRenderDistance:16\n"));
+    }
+
+    #[test]
+    fn shader_render_distance_clamps_to_valid_range() {
+        let mut g = Graphics::default();
+        g.parse("shaderRenderDistance:200");
+        assert_eq!(g.shader_render_distance, 128, "should clamp to max 128");
+        g.parse("shaderRenderDistance:0");
+        assert_eq!(g.shader_render_distance, 0, "0 is valid (auto)");
+    }
+
+    #[test]
+    fn shader_render_distance_roundtrips() {
+        for value in [0, 1, 16, 32, 64, 128] {
+            let mut g = Graphics::default();
+            g.shader_render_distance = value;
+            let serialized = g.serialize();
+            let mut g2 = Graphics::default();
+            g2.parse(&serialized);
+            assert_eq!(g2.shader_render_distance, value);
+        }
+    }
 }

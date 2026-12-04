@@ -9177,12 +9177,20 @@ impl Game<'_> {
             || self.pack.polytone_post.is_some()
         {
             let light = self.world.light(block[0], block[1], block[2]);
+            // Use shader_render_distance if a shader pack is active and it's non-zero
+            let render_distance = if self.pack_ids.is_some()
+                && self.settings.horizon.shader_render_distance > 0
+            {
+                self.settings.horizon.shader_render_distance as i32
+            } else {
+                self.streaming.radius
+            };
             let frame = horizon_client::environment::Frame {
                 rain,
                 thunder,
                 game_time: self.world.game_time,
                 day_time: self.view_day_time(),
-                render_distance: self.streaming.radius,
+                render_distance,
                 sky_type: match self.dimension_type().skybox {
                     horizon_world::dimension_type::Skybox::Overworld => 1,
                     horizon_world::dimension_type::Skybox::End => 2,
