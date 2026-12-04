@@ -5176,7 +5176,7 @@ impl Renderer {
             
             vanilla_draws: Vec::new(),
             vanilla_draw_pages: Vec::new(),
-            vanilla_solid_runs: page_runs::PageRuns::new(),
+            vanilla_solid_runs: page_runs::PageRuns::default(),
             vanilla_translucent_draws: Vec::new(),
             shader_visible_cache: Vec::new(),
             vanilla_visible_cache: Vec::new(),
@@ -9239,7 +9239,7 @@ impl Renderer {
                 });
                 
                 let len = self.vanilla_draws.len() - before;
-                self.vanilla_solid_runs.push(v.distance, s.page, before, len, v.key);
+                self.vanilla_solid_runs.push(v.distance, s.page, before, len, [0; 3]);
                 
                 // Translucent quads
                 if let Some((index_page, index_start)) = s.sorted_indices {
