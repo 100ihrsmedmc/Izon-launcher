@@ -8605,10 +8605,18 @@ impl Renderer {
         shadow_visible.clear();
         if let Some(v) = &shadow_view {
             let radius = (frame.detail_distance / 16.0) as i32;
+            
+            // Apply shader render distance to shadow pass if active
+            let shadow_reach = if pack_terrain && frame.shader_render_distance > 0 {
+                (frame.shader_render_distance as f32 * 16.0).min(v.distance)
+            } else {
+                v.distance
+            };
+            
             let light = ShadowCull {
                 light: shadow_box(v),
                 casters: v.view_casters.then(|| shadow_casters(cull_proj, v.light)),
-                reach: v.distance,
+                reach: shadow_reach,
             };
             let mut boxed = std::mem::take(&mut self.shadow_boxed_scratch);
             let mut seen = std::mem::take(&mut self.shadow_seen_scratch);
@@ -8620,7 +8628,7 @@ impl Renderer {
                             planes: [glam::Vec4::W; 6],
                         },
                         casters: None,
-                        reach: v.distance,
+                        reach: shadow_reach,
                     };
                     let near = radius.min((d / 16.0).ceil() as i32);
                     self.sections.visible(
@@ -9202,20 +9210,17 @@ impl Renderer {
             for (i, v) in vanilla_visible.iter().enumerate() {
                 let s = self.sections.get_mut(v.slot);
                 let instance = (vanilla_base + i) as u32;
+                let before = self.vanilla_draws.len();
                 
-                // Solid faces
-                facing_runs_from(&s.sides, eye, mirror_low, v.origin, 0, |first, quads| {
+                // All solid faces (opaque + cutout combined, like non-Metal path)
+                facing_runs(&s.sides, eye, v.origin, |first, quads| {
                     let base = s.solid_base() + first * 4;
                     self.vanilla_draws.push([quads * 6, 1, 0, base, instance]);
                     self.vanilla_draw_pages.push((s.page, None));
                 });
                 
-                // Cutout faces
-                facing_runs_from(&s.sides, eye, mirror_low, v.origin, 1, |first, quads| {
-                    let base = s.solid_base() + first * 4;
-                    self.vanilla_draws.push([quads * 6, 1, 0, base, instance]);
-                    self.vanilla_draw_pages.push((s.page, None));
-                });
+                let len = self.vanilla_draws.len() - before;
+                self.vanilla_solid_runs.push(v.distance, s.page, before, len, v.key);
                 
                 // Translucent quads
                 if let Some((index_page, index_start)) = s.sorted_indices {
@@ -11428,6 +11433,57 @@ impl Renderer {
                     pass.split(self.own_timing.as_mut(), "after translucent");
                 }
             }
+            
+            // Vanilla rendering pass for sections outside shader distance
+            if !self.vanilla_draws.is_empty() && pack_terrain && frame.shader_render_distance > 0 {
+                pass.split(self.own_timing.as_mut(), "vanilla solid terrain");
+                pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
+                
+                // Use vanilla solid pipeline (no shader processing)
+                pass.set_pipeline(&self.solid.get(hdr));
+                pass.set_bind_group(0, &self.group, &[]);
+                if let Some(group) = warp_group {
+                    pass.set_bind_group(2, group, &[]);
+                }
+                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                
+                // Upload vanilla draw commands to indirect buffer
+                let vanilla_offset = (solid_draws + translucent_draws) as usize * std::mem::size_of::<[u32; 5]>();
+                self.uploads.buffer(
+                    &mut encoder,
+                    &self.indirect,
+                    vanilla_offset as u64,
+                    bytemuck::cast_slice(&self.vanilla_draws)
+                );
+                
+                // Draw vanilla solid sections
+                for i in 0..self.vanilla_draws.len() {
+                    let offset = (vanilla_offset + i * std::mem::size_of::<[u32; 5]>()) as u64;
+                    pass.draw_indexed_indirect(&self.indirect, offset);
+                }
+                
+                // Vanilla translucent pass
+                if !self.vanilla_translucent_draws.is_empty() {
+                    pass.split(self.own_timing.as_mut(), "vanilla translucent terrain");
+                    pass.stage(self.own_timing.as_mut(), "vanilla translucent terrain");
+                    
+                    pass.set_pipeline(&self.translucent);
+                    
+                    // Sort vanilla translucent by distance (back to front)
+                    let mut sorted_vanilla: Vec<_> = self.vanilla_translucent_draws.iter().collect();
+                    sorted_vanilla.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+                    
+                    for (i, (_, _, draw, _)) in sorted_vanilla.iter().enumerate() {
+                        let offset = (vanilla_offset + (self.vanilla_draws.len() + i) * std::mem::size_of::<[u32; 5]>()) as u64;
+                        self.uploads.buffer(&mut encoder, &self.indirect, offset, bytemuck::cast_slice(&[*draw]));
+                        pass.draw_indexed_indirect(&self.indirect, offset);
+                    }
+                    
+                    pass.split(self.own_timing.as_mut(), "after vanilla");
+                }
+            }
+            
             // LevelRenderer.executeTranslucentAfterTerrain: vanilla's
             // translucent particle layer draws after translucent terrain —
             // the quads write depth, so before it they would hide the glass
