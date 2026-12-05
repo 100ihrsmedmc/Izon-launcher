@@ -167,17 +167,50 @@ fn joins(a: [u32; 5], b: [u32; 5]) -> bool {
     a[2] == 0 && b[2] == 0 && a[4] == b[4] && b[3] == a[3] + a[0]
 }
 
-/// The entries of one page that continue each other's vertices, as one call each: where
-/// the backend has no indirect multi-draw (Metal, GL) every entry is a call of its own.
-fn merge_draws(draws: &[[u32; 5]]) -> Vec<[u32; 5]> {
-    let mut out: Vec<[u32; 5]> = Vec::with_capacity(draws.len());
-    for &d in draws {
-        match out.last_mut() {
-            Some(last) if joins(*last, d) => last[0] += d[0],
-            _ => out.push(d),
+/// The entries of one page as the calls they draw as, without allocating: where the
+/// backend has no indirect multi-draw (Metal, GL) every entry is a call of its own,
+/// except the ones that continue the call before them.
+struct Joined<'a> {
+    draws: &'a [[u32; 5]],
+    next: usize,
+    acc: Option<[u32; 5]>,
+}
+
+impl<'a> Joined<'a> {
+    fn new(draws: &'a [[u32; 5]]) -> Joined<'a> {
+        Joined {
+            draws,
+            next: 0,
+            acc: None,
         }
     }
-    out
+}
+
+impl Iterator for Joined<'_> {
+    type Item = [u32; 5];
+
+    fn next(&mut self) -> Option<[u32; 5]> {
+        while let Some(&d) = self.draws.get(self.next) {
+            self.next += 1;
+            match self.acc {
+                Some(last) if joins(last, d) => {
+                    self.acc = Some([last[0] + d[0], last[1], last[2], last[3], last[4]]);
+                }
+                _ => {
+                    if let Some(done) = self.acc.replace(d) {
+                        return Some(done);
+                    }
+                }
+            }
+        }
+        self.acc.take()
+    }
+}
+
+/// `Joined` as a list, for tests.
+#[cfg(test)]
+fn merge_draws(draws: &[[u32; 5]]) -> Vec<[u32; 5]> {
+    Joined::new(draws).collect()
 }
 
 /// The calls `draw_list` makes for `first..first + count`: one per entry, or, where
@@ -198,7 +231,7 @@ fn draw_calls(
     let mut i = first;
     while i < end {
         let run = pages[i..end].iter().take_while(|&&p| p == pages[i]).count();
-        calls += merge_draws(&draws[i..i + run]).len();
+        calls += Joined::new(&draws[i..i + run]).count();
         i += run;
     }
     calls
@@ -6277,10 +6310,9 @@ impl Renderer {
             if self.multi_draw {
                 let offset = (i - base as usize) as u64 * 20;
                 pass.multi_draw_indexed_indirect(indirect, offset, run as u32);
-            } else if self.profile.emulated_multi_draw
-                && draws[i..i + run].windows(2).any(|w| joins(w[0], w[1]))
-            {
-                for d in &merge_draws(&draws[i..i + run]) {
+            } else if self.profile.emulated_multi_draw {
+                // No indirect multi-draw: one call per entry, joined where they continue.
+                for d in Joined::new(&draws[i..i + run]) {
                     pass.draw_indexed(d[2]..d[2] + d[0], d[3] as i32, d[4]..d[4] + 1);
                 }
             } else {
@@ -10624,6 +10656,8 @@ impl Renderer {
                 // Outside the shader distance: the same faces, the plain mirrored pipeline.
                 if self.vanilla_solid > 0 {
                     pass.set_pipeline(&self.solid_mirror);
+                    // A flat mirror frame sets no instance buffer (its pages carry them).
+                    pass.set_vertex_buffer(1, self.instances.slice(..));
                     self.draw_list(
                         &mut pass,
                         &self.draws,
@@ -11172,9 +11206,6 @@ impl Renderer {
                 pass.split(self.own_timing.as_mut(), "vanilla solid terrain");
                 pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
                 pass.set_bind_group(0, &self.group, &[]);
-                if let Some(group) = warp_group {
-                    pass.set_bind_group(2, group, &[]);
-                }
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 // These are `self.solid`'s pipelines, built for the flat layout when it exists.
                 let pulled = self.flat.is_some();
@@ -11754,9 +11785,6 @@ impl Renderer {
                 pass.stage(self.own_timing.as_mut(), "vanilla translucent terrain");
                 pass.set_pipeline(&self.translucent);
                 pass.set_bind_group(0, &self.group, &[]);
-                if let Some(group) = warp_group {
-                    pass.set_bind_group(2, group, &[]);
-                }
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 self.draw_list(
                     &mut pass,
@@ -11766,7 +11794,9 @@ impl Renderer {
                     self.vanilla_first,
                     self.vanilla_first + self.vanilla_solid,
                     self.vanilla_translucent,
-                    self.flat.is_some(),
+                    // `self.translucent` keeps the one-group layout: its page is a vertex
+                    // buffer, not the flat frames' bind group.
+                    false,
                 );
                 pass.split(self.own_timing.as_mut(), "after vanilla");
             }
