@@ -146,3 +146,41 @@ See [Graphics](graphics.md) for how the spans are used to chase a slow frame.
 cargo build --profile fast -p horizon-client --features system-allocator
 heaptrack target/fast/horizon-client --resources .local/horizon-client/26.3 --world T
 ```
+
+## What mimalloc buys, measured: `alloc_bench`
+
+`cargo run --release -p horizon-threads --example alloc_bench` allocates the game's two patterns on
+the system heap and on mimalloc in one process, on one thread and on every worker: `local` (small
+blocks allocated, written and freed by the thread that made them: world generation, meshing, the
+tick) and `hand-off` (blocks made on a worker and freed where another thread uploaded them, as a
+finished mesh is). It prints nanoseconds per operation for both allocators.
+
+On a 4-core Linux x86-64 container (2026-11-29, one run, `--release`):
+
+```
+1 thread(s): local system 9.86 ns, mimalloc 8.37 ns (-15 %); hand-off system 318.85 ns, mimalloc 72.17 ns (-77 %)
+3 thread(s): local system 5.80 ns, mimalloc 4.82 ns (-17 %); hand-off system 240.56 ns, mimalloc 95.97 ns (-60 %)
+```
+
+The local gain is the small one and the hand-off gain is the reason the allocator is installed: the
+system heap keeps one free list per process and takes a lock on every cross-thread free, mimalloc's
+are per thread. A phone's allocator is not the same as glibc's, so these are the numbers for this
+machine; the pattern, not the constant, is what carries over. The iOS app installs the same
+allocator as the desktop (`#[global_allocator]` in `crates/horizon-ios/src/lib.rs`).
+
+## iOS: the app's own limit, and the render distance that fits
+
+iOS gives an app a share of the device's RAM and ends it (jetsam) when it passes that share, so the
+limit the game has to respect is not the phone's memory. `os_proc_available_memory` is that headroom,
+and `horizon-threads/src/memory_budget.rs` turns it into a ceiling for the render distance: 4 chunks
+under 640 MiB, then 6, 8, 12, 16 and 24 as the headroom grows. The ceiling only ever lowers what the
+player chose, never raises it. `loading_window.rs` applies it to the loaded setting (the launcher's
+`--render-distance` flag or `options.txt`), a memory warning lowers the distance further by two
+chunks and to the ceiling when the ceiling is the lower of the two (`window_handler.rs`,
+`on_memory_warning`), and `hz_max_render_distance` reports the same ceiling to the launcher so its
+slider stops where the phone does.
+
+The table is calibrated from the game's own figures (a world at distance 12 peaks near 1.1 GB with
+its textures and meshes) and capped at 24 because frame time, not only memory, makes more chunks
+useless on a phone. Device measurements may move the numbers; `memory_budget`'s tests pin the shape
+(never above the player's choice, never below 4, rising with headroom).

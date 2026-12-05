@@ -79,6 +79,23 @@ fn duration(seconds: f64) -> String {
 }
 
 impl Game<'_> {
+    /// Start `pregen` in the level the player is in and say so: the task `/pregen start` runs
+    /// and the one the Video Settings switch starts. The caller checks that none is running.
+    fn begin_pregen(&mut self, pregen: Pregen, message: Text) {
+        let now = Instant::now();
+        self.feedback(message);
+        self.cmds.pregen = Some(PregenTask {
+            pregen,
+            dim: self.dim,
+            paused: false,
+            ran: Duration::ZERO,
+            resumed: now,
+            reported: now,
+            moved: now,
+            owner: self.lan_acting,
+        });
+    }
+
     pub(super) fn cmd_pregen(&mut self, id: &str, ctx: &Context) -> R<i32> {
         match id {
             "pregen.start" => {
@@ -100,26 +117,18 @@ impl Game<'_> {
                     [p[0].floor() as i32, p[2].floor() as i32]
                 };
                 let pregen = Pregen::new((x >> 4, z >> 4), radius >> 4, shape);
-                let now = Instant::now();
                 let total = pregen.total;
-                self.feedback(Text::literal(format!(
-                    "Pregenerating {total} chunks of {}: a {} of radius {radius} around {x} {z}",
-                    self.dim.id(),
-                    match shape {
-                        Shape::Square => "square",
-                        Shape::Circle => "circle",
-                    },
-                )));
-                self.cmds.pregen = Some(PregenTask {
+                self.begin_pregen(
                     pregen,
-                    dim: self.dim,
-                    paused: false,
-                    ran: Duration::ZERO,
-                    resumed: now,
-                    reported: now,
-                    moved: now,
-                    owner: self.lan_acting,
-                });
+                    Text::literal(format!(
+                        "Pregenerating {total} chunks of {}: a {} of radius {radius} around {x} {z}",
+                        self.dim.id(),
+                        match shape {
+                            Shape::Square => "square",
+                            Shape::Circle => "circle",
+                        },
+                    )),
+                );
                 Ok(total as i32)
             }
             "pregen.pause" | "pregen.continue" => {
@@ -170,6 +179,76 @@ impl Game<'_> {
                 Ok(done)
             }
         }
+    }
+
+    /// The Video Settings preloading rows: start, pause, resume or cancel the
+    /// task. No permission is checked, unlike the command: turning the switch
+    /// on is the player's own choice on a world this process hosts, and
+    /// `Integrated::queue_preload` only exists there (a remote server's chunks
+    /// are its own to decide). What it generates is the same `Pregen` the
+    /// command runs.
+    pub(in crate::game) fn preload_action(&mut self, action: crate::preload::Action) {
+        use crate::preload::Action;
+        match action {
+            Action::Start { chunks } => {
+                if self.cmds.pregen.is_some() {
+                    return;
+                }
+                let radius = crate::preload::radius_chunks(chunks);
+                let p = self.source_position();
+                let (x, z) = (p[0].floor() as i32, p[2].floor() as i32);
+                let pregen = Pregen::new((x >> 4, z >> 4), radius, Shape::Square);
+                let total = pregen.total;
+                let (side, _) = crate::preload::area(radius);
+                self.begin_pregen(
+                    pregen,
+                    Text::literal(format!(
+                        "Preloading {total} chunks of {}: a {side} x {side} square around {x} {z}",
+                        self.dim.id(),
+                    )),
+                );
+            }
+            Action::Pause | Action::Resume => {
+                let pause = matches!(action, Action::Pause);
+                let Some(task) = self.cmds.pregen.as_mut() else {
+                    return;
+                };
+                if task.paused != pause {
+                    task.paused = pause;
+                    if pause {
+                        task.ran += task.resumed.elapsed();
+                    } else {
+                        task.resumed = Instant::now();
+                    }
+                }
+                if pause && self.dim == task.dim {
+                    self.streaming.set_band(None);
+                }
+            }
+            Action::Cancel => {
+                if let Some(task) = self.cmds.pregen.take() {
+                    if self.dim == task.dim {
+                        self.streaming.set_band(None);
+                    }
+                    self.feedback(Text::literal("Preloading cancelled. ").append(task.progress()));
+                }
+            }
+        }
+    }
+
+    /// The pregeneration's progress, for the window's graphics screen
+    /// (`Game::publish_preload`): done, total, paused, and chunks a second
+    /// so far.
+    pub(in crate::game) fn pregen_status(&self) -> Option<(u64, u64, bool, f64)> {
+        let task = self.cmds.pregen.as_ref()?;
+        let seconds = task.running_for().as_secs_f64();
+        let p = &task.pregen;
+        Some((
+            p.done,
+            p.total,
+            task.paused,
+            p.done as f64 / seconds.max(1e-3),
+        ))
     }
 
     /// Move the task's band past the rows that are lit and hand it to the

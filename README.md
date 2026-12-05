@@ -66,7 +66,7 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 
 - Gamepads on iOS.
 - Discord, friends and Horizon's other online extras.
-- Quitting the game closes the app: there is no way back to the launcher without restarting it.
+- Quitting the game leaves the app on the game's view: iOS can't end an app programmatically, so the game's request to stop the loop is ignored ([ios/README.md](ios/README.md#quitting-the-game)).
 - Microsoft sign-in needs an Azure app registration of this fork's own, approved by Mojang ([ios/AZURE_APP.md](ios/AZURE_APP.md)). Until then only local profiles work.
 - The game files are prepared on a computer: iOS has no Java, and the exporters that build the resources are Java ([ios/PREPARATION.md](ios/PREPARATION.md)).
 - The built-in native mods (FPS counter, Keystrokes, Zoom, Minimap, Recipes, Coordinates HUD) are missing, because their registry is private ([ios/MODS.md](ios/MODS.md)).

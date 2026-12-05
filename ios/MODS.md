@@ -40,7 +40,7 @@ mod and would be passed off as one.
 - **Modrinth** (`api.modrinth.com`, reachable, HTTP 200) in the launcher's Mods page: content mods
   (`.hmod`), resource packs and shader packs install and turn on. They are data, not code, so iOS
   can run them.
-- The Mods page reports the Horizon tab's failure honestly: "Реестр Horizon недоступен: …".
+- The Mods page reports the Horizon tab's failure honestly: "Horizon's registry is unavailable: …".
 - Any mod the player already has as a file can be imported: the game folder's `horizon-mods`,
   `resourcepacks` and `shaderpacks` are ordinary folders in Documents.
 

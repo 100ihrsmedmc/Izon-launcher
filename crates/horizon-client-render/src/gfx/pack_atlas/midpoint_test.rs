@@ -245,6 +245,125 @@ fn terrain_vertices_go_down_to_the_32768th_below_them() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The pack's flat terrain pull translates: `PULL_FLAT` with a section's record decoder, a far
+/// tile's (`lod::packed`) and `FACE`. The probes need an adapter; this needs none, and a device
+/// would refuse a program that does not compile rather than draw with a wrong decode.
+#[test]
+fn the_packs_flat_terrain_pull_translates() {
+    let inputs = horizon_shaders::GbuffersInputs {
+        declarations: format!(
+            "vec3 hz_v_pos; uvec2 hz_v_uv; uint hz_v_layer; vec4 hz_v_color; uvec2 hz_v_light;\n\
+             layout(set = 1, binding = 0) readonly buffer HzBlockSlots {{ uint hz_block_slots[]; }};\n\
+             layout(set = 1, binding = 1) readonly buffer HzSlotOrigins {{ vec4 hz_slot_origins[]; }};\n\
+             layout(set = 3, binding = 0) readonly buffer HzQuadSources {{ uvec2 hz_sources[]; }};\n\
+             layout(set = 3, binding = 1) readonly buffer HzVertices {{ uint hz_vertices[]; }};\n\
+             layout(set = 3, binding = 2) readonly buffer HzTerrainTables {{ int hz_tables[]; }};\n\
+             vec2 hz_cell; vec2 hz_scale; vec2 hz_mid; float hz_uv_scale; vec4 hz_tangent;\n{}",
+            super::CORNER_FN
+        ),
+        body: format!(
+            "{}\n    hz_Vertex = vec4(hz_v_pos, 1.0);\n    hz_Color = hz_v_color;\n{}",
+            super::PULL_FLAT,
+            super::FACE
+        ),
+        ..Default::default()
+    };
+    let pp = |code: &str| horizon_shaders::Preprocessed {
+        code: code.to_owned(),
+        ..Default::default()
+    };
+    let vertex = pp("void main() { gl_Position = vec4(0.0); }");
+    let fragment = pp("void main() { gl_FragData[0] = vec4(1.0); }");
+    horizon_shaders::translate_gbuffers(
+        &vertex,
+        &fragment,
+        horizon_shaders::Target::Buffers,
+        &inputs,
+    )
+    .expect("the flat pull translates");
+}
+
+/// A shader pack's flat terrain inputs read a far tile's record (`lod::packed`) as the four
+/// vertices it holds. A far draw's base vertex is `FAR_BASE`, a quarter of the index space past
+/// a section's `PACKED_BASE`; read as a section's record, the slot lands that far past the page
+/// and a device's robust read gives zeros -- a black one-block quad at the tile's origin, which
+/// is the black square a device reported with Sildur's Enhanced Default.
+#[test]
+fn far_records_feed_a_pack_the_vertices_they_hold() {
+    use crate::lod::packed as far;
+    let instance = crate::gfx::test_gpu::instance();
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        return;
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 16,
+            height: 16,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let atlas = PackAtlas::new(&device, &mut encoder, &[texture], 1, 1, 16).unwrap();
+    queue.submit([encoder.finish()]);
+    // A far tile's face: a merged 8x16 rectangle in the y plane, one colour, light and layer.
+    let quad = [
+        TerrainVertex::tiled([4.0, 96.0, 8.0], [0.0, 16.0], 3, 0xFF80_4020, 0x80F0),
+        TerrainVertex::tiled([12.0, 96.0, 8.0], [8.0, 16.0], 3, 0xFF80_4020, 0x80F0),
+        TerrainVertex::tiled([12.0, 96.0, 24.0], [8.0, 0.0], 3, 0xFF80_4020, 0x80F0),
+        TerrainVertex::tiled([4.0, 96.0, 24.0], [0.0, 0.0], 3, 0xFF80_4020, 0x80F0),
+    ];
+    let words = far::pack(&quad).expect("a merged rectangle packs");
+    let back = far::corners(words).expect("the record rebuilds the quad");
+    assert!(
+        back.iter()
+            .zip(&quad)
+            .all(|(a, b)| bytemuck::bytes_of(a) == bytemuck::bytes_of(b)),
+        "the record rebuilds the quad"
+    );
+    let record = [words];
+    let page = bytemuck::cast_slice(&record);
+    let drawn = far::FAR_BASE..far::FAR_BASE + 4;
+    let origin = 1.0;
+    let mut failures = Vec::new();
+    for expression in [
+        "gl_Vertex",
+        "gl_Color",
+        "vec4(gl_MultiTexCoord0.xy, gl_MultiTexCoord1.xy)",
+        "vec4(gl_Normal, 0.0)",
+    ] {
+        for shadow in [false, true] {
+            let flags = [true, shadow];
+            let wide = sample_probe(&device, &queue, &atlas, &quad, origin, flags, expression);
+            let compact = sample_page(
+                &device,
+                &queue,
+                &atlas,
+                page,
+                drawn.clone(),
+                origin,
+                flags,
+                expression,
+            );
+            for (corner, (w, c)) in wide.iter().zip(&compact).enumerate() {
+                if w.iter().zip(c).any(|(a, b)| (a - b).abs() > 1e-4) {
+                    failures.push(format!(
+                        "{expression}, shadow {shadow}, corner {corner}: wide {w:?}, far record {c:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A shader pack's flat terrain inputs read a compact record (`mesher::packed`) as the four
 /// vertices it holds: a whole tinted face with its own ambient occlusion per corner
 /// (`separateAo`), two more, and a slab's top kept as its vertices (`packed::FULL`).
@@ -410,7 +529,7 @@ fn sample_probe(
 
 /// `sample_probe` of the vertex indices `drawn` of an arena page holding `page`.
 #[allow(clippy::too_many_arguments)]
-fn sample_page(
+pub(super) fn sample_page(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     atlas: &PackAtlas,

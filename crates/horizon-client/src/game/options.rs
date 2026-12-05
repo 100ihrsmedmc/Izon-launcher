@@ -188,6 +188,7 @@ impl Game<'_> {
             .renderer
             .as_ref()
             .map_or(Default::default(), |r| r.output());
+        self.preload_frame();
         ui.draw(&self.settings, output, batch, &self.gui.atlas, self.cursor);
         self.ui.options = ui;
         self.show_calibration((batch.width, batch.height));
@@ -590,9 +591,7 @@ impl Game<'_> {
             }
             let scale = super::frame_autotune::world_scale(&s.horizon, &self.dynamic_resolution);
             super::frame_autotune::apply_world_post(r, &s.horizon, scale);
-            r.set_frame_generation(
-                s.horizon.frame_generation != horizon_client::graphics::FrameGeneration::Off,
-            );
+            r.set_frame_generation(frame_generation_runs(s.horizon.frame_generation));
             r.set_hdr_lighting(s.horizon.hdr_lighting);
             // Where it is offered (`Renderer::gpu_culling_offer`); unchanged, it does nothing.
             // Auto has it on while its measurements say so (`GpuCullingAuto`), and starts over
@@ -809,6 +808,17 @@ fn windowed_again(w: &winit::window::Window) {
     }
 }
 
+/// Whether frame generation runs at all, given the player's setting.
+///
+/// On iOS it cannot: its present thread is the only thread that may take an image from the surface,
+/// and that one thread parks in winit's own wait for a drawable, which only the view's draw pass
+/// feeds. A frame presented from it leaves the surface acquired, so the frame loop cannot take its
+/// own image (`Surface image is already acquired`) and the app stops. The setting is ignored here
+/// until frame generation presents where `draw_rect` draws (issue #2).
+fn frame_generation_runs(setting: horizon_client::graphics::FrameGeneration) -> bool {
+    !cfg!(target_os = "ios") && setting != horizon_client::graphics::FrameGeneration::Off
+}
+
 #[cfg(test)]
 mod fullbright_tests {
     use super::fullbright_held;
@@ -850,6 +860,21 @@ mod controller_context_tests {
         assert_eq!(
             detected_controller_style(None, GlyphStyle::PlayStation),
             GlyphStyle::PlayStation
+        );
+    }
+}
+
+#[cfg(test)]
+mod frame_generation_tests {
+    use super::frame_generation_runs;
+    use horizon_client::graphics::FrameGeneration;
+
+    #[test]
+    fn frame_generation_runs_only_where_the_surface_has_one_presenter() {
+        assert!(!frame_generation_runs(FrameGeneration::Off));
+        assert_eq!(
+            frame_generation_runs(FrameGeneration::Fsr31),
+            !cfg!(target_os = "ios")
         );
     }
 }

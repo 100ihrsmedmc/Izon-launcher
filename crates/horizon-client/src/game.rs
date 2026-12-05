@@ -11170,6 +11170,11 @@ impl Game<'_> {
                         if rendered {
                             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
                             perf_times = Some((ms(cpu), r.gpu_times.last().copied()));
+                            horizon_client::perf_log::frame(
+                                ms(elapsed),
+                                ms(cpu),
+                                r.gpu_times.last().copied(),
+                            );
                             self.frame_graph.record(
                                 ms(elapsed),
                                 ms(cpu),
@@ -11182,7 +11187,7 @@ impl Game<'_> {
                             let settled =
                                 self.screen == Screen::Playing && !self.streaming.terrain_loading();
                             frame_autotune::observe(
-                                &self.settings.horizon,
+                                &mut self.settings.horizon,
                                 settled,
                                 (&mut self.gpu_culling_auto, &mut self.dynamic_resolution),
                                 &mut self.frame_graph,

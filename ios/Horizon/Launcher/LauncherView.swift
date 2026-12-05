@@ -58,7 +58,9 @@ struct LauncherView: View {
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $showSignIn) { SignInView().presentationDetents([.large]) }
-        .sheet(isPresented: $showGameFiles) { GameFilesView().presentationDetents([.large]) }
+        .sheet(isPresented: $showGameFiles) {
+            GameFilesView(files: model.gameFiles).presentationDetents([.large])
+        }
         .fullScreenCover(isPresented: $showControls) {
             ZStack {
                 LauncherBackdrop()
@@ -546,33 +548,27 @@ struct SettingsPage: View {
 
     var body: some View {
         PageScroll {
-            PageHead(title: "Settings", subtitle: "Account, graphics, controls and game files.")
+            PageHead(title: "Settings",
+                     subtitle: "Account, controls and game files. Graphics are in the game: Esc → Options → Horizon Graphics.")
                 .padding(.bottom, 18)
             Hairline()
             NumberedRow(number: 1, title: "Account", detail: accountLine) {
                 Button("Account…") { showAccount = true }.buttonStyle(HZButton(kind: .text))
             }
-            sliderRow(2, "Render distance", "\(Int(settings.renderDistance)) chunks. More: farther view, more memory.",
-                      value: $settings.renderDistance, range: 2...128, step: 1)
+            sliderRow(2, "Render distance",
+                      "\(Int(settings.renderDistance)) chunks of the \(LauncherSettings.memoryRenderDistance) the phone's memory can hold.",
+                      value: $settings.renderDistance,
+                      range: 2...Double(LauncherSettings.memoryRenderDistance), step: 1)
             sliderRow(3, "Look sensitivity", "How fast a swipe turns.",
                       value: $settings.sensitivity, range: 0.05...1)
             sliderRow(4, "Button size", "\(Int(settings.controlScale * 100)) %",
                       value: $settings.controlScale, range: 0.6...1.6)
             sliderRow(5, "Button opacity", "\(Int(settings.controlOpacity * 100)) %",
                       value: $settings.controlOpacity, range: 0.2...1)
-            toggleRow(6, "Performance mode",
-                      "The world draws at 75% resolution and rises to 100% while frames hold.",
-                      isOn: $settings.performanceMode)
-            toggleRow(7, "Frame generation",
-                      "FSR 3.1: frames between the real ones. It can slow older iPhones down.",
-                      isOn: $settings.frameGeneration)
-            toggleRow(8, "Heat guard",
-                      "A hot phone: render distance drops to 6 or 4 chunks for a while.",
-                      isOn: $settings.thermalGuard)
-            NumberedRow(number: 9, title: "Control layout", detail: "Move them, resize them, add your own buttons.") {
+            NumberedRow(number: 6, title: "Control layout", detail: "Move them, resize them, add your own.") {
                 Button("Editor…") { showControls = true }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 10, title: "Game files",
+            NumberedRow(number: 7, title: "Game files",
                         detail: model.resourcesReady ? "Ready for Minecraft 26.3" : "Not found",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
                 HStack(spacing: 4) {
@@ -581,12 +577,26 @@ struct SettingsPage: View {
                         .buttonStyle(HZButton(kind: .text))
                 }
             }
-            NumberedRow(number: 11, title: "Game folder",
+            NumberedRow(number: 9, title: "Prepare service",
+                        detail: model.prepareServiceStatus
+                            ?? "Optional: a horizon-prepare service you run. Empty means Download + Import.") {
+                HStack(spacing: 6) {
+                    TextField("https://…", text: $settings.prepareService)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .frame(width: 190)
+                    Button("Test") { Task { await model.testPrepareService() } }
+                        .buttonStyle(HZButton(kind: .text))
+                }
+            }
+            NumberedRow(number: 10, title: "Game folder",
                         detail: "Worlds, mods and logs: Files → On My iPhone → Horizon.")
             Footer()
         }
         .onDisappear { settings.save() }
         .onChange(of: settings.prefs.renderDistance) { _, _ in settings.save() }
+        .onChange(of: settings.prefs.prepareService) { _, _ in settings.save() }
     }
 
     private var accountLine: String {

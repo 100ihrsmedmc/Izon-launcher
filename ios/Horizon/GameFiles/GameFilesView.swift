@@ -3,7 +3,10 @@ import SwiftUI
 /// The game files: Minecraft 26.3's own files from Mojang, which `horizon-prepare` turns into
 /// the resources the game plays with.
 struct GameFilesView: View {
-    @EnvironmentObject var files: GameFilesStore
+    /// Passed in, not read from the environment: a sheet does not inherit the objects a view adds
+    /// inside its body (only the ones the app puts at the root), and looking for it there trapped
+    /// the launcher as the sheet opened.
+    @ObservedObject var files: GameFilesStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

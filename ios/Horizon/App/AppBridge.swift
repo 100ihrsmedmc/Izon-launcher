@@ -3,6 +3,9 @@ import UIKit
 
 /// The windows the Swift side owns above the game's: the launcher before Play, the touch
 /// controls after. winit owns the app delegate and the game's own window.
+@_silgen_name("hz_note")
+private func hz_note(_ line: UnsafePointer<CChar>)
+
 @MainActor
 final class AppBridge {
     static let shared = AppBridge()
@@ -50,42 +53,34 @@ final class AppBridge {
         window.rootViewController = controller
         window.isHidden = false
         controlsWindow = window
-        watchHeat()
+        watchDisplayRate()
     }
 
-    private var heatObserver: NSObjectProtocol?
+    private var rateObservers: [NSObjectProtocol] = []
 
-    /// A hot phone slows its processor by itself, in jumps. Before that, the render distance comes down
-    /// (6 chunks when the phone is hot, 4 when it is about to protect itself) and returns once it cools.
-    private func watchHeat() {
-        guard heatObserver == nil else { return }
-        heatObserver = NotificationCenter.default.addObserver(
-            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyHeat() }
+    /// What the display allows and what it is set to, written into the game's log on launch and on
+    /// every trip to the background: the perf line's p50 says which rate a run got (8.2 ms is
+    /// 120 Hz, 16.8 ms is 60), so a run that stays at 60 after returning can be read against these.
+    private func watchDisplayRate() {
+        AppBridge.noteDisplay("on start")
+        guard rateObservers.isEmpty else { return }
+        let pairs: [(Notification.Name, String)] = [
+            (UIApplication.didBecomeActiveNotification, "active"),
+            (UIApplication.willResignActiveNotification, "inactive"),
+        ]
+        for (name, event) in pairs {
+            let observer = NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { AppBridge.noteDisplay(event) }
+            }
+            rateObservers.append(observer)
         }
-        applyHeat()
     }
 
-    private var heatLimited = false
-
-    private func applyHeat() {
-        let settings = launcher.settings
-        guard settings.thermalGuard else { return }
-        let chosen = Int(settings.renderDistance)
-        let limit: Int?
-        switch ProcessInfo.processInfo.thermalState {
-        case .serious: limit = 6
-        case .critical: limit = 4
-        default: limit = nil
-        }
-        if let limit, limit < chosen {
-            gameInput("render-distance \(limit)")
-            heatLimited = true
-        } else if heatLimited {
-            gameInput("render-distance \(chosen)")
-            heatLimited = false
-        }
+    private static func noteDisplay(_ event: String) {
+        let line = "display \(event): up to \(UIScreen.main.maximumFramesPerSecond) Hz"
+        line.withCString { hz_note($0) }
     }
 
     func gameFailed() {
