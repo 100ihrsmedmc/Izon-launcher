@@ -2,7 +2,7 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
-## Unreleased
+## 5.0.0 (2026-12-05)
 
 ### Fixed
 - Mods > Horizon: the registry's GitHub Pages address has answered 404 (a "Site not found" web
@@ -19,6 +19,9 @@ Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/rele
 - Mods > Modrinth: a resource pack must list 26.3 and a shader must have an Iris or OptiFine
   version (as the desktop launcher asks), and a non-2xx answer or a web page is an error instead
   of an empty list.
+- Mods > Horizon: FPS Counter, Keystrokes, Zoom and Coordinates HUD are content mods in the
+  live registry and install again. Minimap is a native Rust mod (not installable on an iPhone
+  at runtime). Recipes is not in the live registry; nothing was invented for it.
 
 
 ## 4.0.0 (2026-12-03)

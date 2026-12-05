@@ -1,54 +1,39 @@
-IZON 4.0.0: a shader shadow tier, the black polygon's cause fixed, and the phone's own frame and memory work.
+IZON 5.0.0: the Mods page reads Horizon's registry again, from its public CDN.
 
-### Fixed
-- A shader pack's terrain no longer paints a black one-block square (or a black wedge from
-  another angle) at a far tile's origin. A far tile's solid draws name their records from
-  `FAR_BASE`, and the pack's flat terrain pull read those indices as chunk-section records
-  (`PACKED_BASE`): a device read zeros back and drew a black quad where the tile begins. Seen
-  with Sildur's Enhanced Default v1.20 Fancy on an iPad, and gone with the pack off, which is
-  why it was the pack's path and not Horizon's own terrain pipeline.
-- A shader pack's sky keeps its horizon coverage at a low cloud distance: the enclosing cube
-  Horizon draws for `gbuffers_skybasic` is scaled to fit the projection's far plane.
-- A pack's terrain faces keep their own normal on flat draws.
-- The launcher's text and permission prompts are English, with no Cyrillic left in the sources.
+### Fixed: Mods > Horizon
+- The registry address the app used, `https://horizon-rust.github.io/horizon-mods/index.json`,
+  answers 404 with a GitHub Pages "Site not found" page since the registry repository became
+  private. The page parsed that HTML as JSON and showed "The data couldn't be read because it
+  isn't in the correct format".
+- The app now reads `https://dl.playhorizon.dev/mods/pages/index.json` (schema 1), checks the
+  HTTP status, content type, size and schema before parsing, and names a 404, a web page, empty
+  or malformed JSON, a newer schema and an empty registry for what they are.
+- Files and icons are read from the registry's public CDN; a file URL from any other host is
+  refused. A content mod must be a `.hmod` with no capability besides `registries`, made for
+  26.3, and not revoked.
+- The last good index is kept, then a copy a licensed build carries, so an offline start still
+  lists what it had. Retry re-fetches.
+- 79 projects load: 59 content mods, 6 resource packs and 14 shader packs.
 
-### Changed: shaders
-- Video Settings > Shaders > **Shader Shadow Distance** (was "Shader Render Distance"): full
-  pack effects and shadows within this many chunks; farther chunks keep the pack's lighting
-  without the shadow work. The pack's `shadowDistance` is capped to the same distance as it
-  loads, and the shadow pass reaches only that near tier, so a far chunk never samples a shadow
-  map that does not cover it. The render distance is never shortened and no chunk drops to the
-  plain pipelines for being far.
-- A pack that asks for a shadow map larger than the memory iOS leaves the app gets a smaller
-  one, and the startup log says the side it took.
+### Mods that were reported missing
+- FPS Counter 3.0.2, Keystrokes 3.0.1, Zoom 3.0.3 and Coordinates HUD 3.0.0 are content
+  `.hmod`s in the live registry and are installable again from Mods > Horizon.
+- Minimap (0.7.9) is a native Rust mod. It is offered by the registry but cannot be compiled or
+  loaded on an iPhone at runtime; a build includes it only when it has the private registry
+  clone at build time.
+- Recipes is not in the live registry; the only recipe-related project is Nether Star Crafting
+  (`netherstarrecipe` 1.0.0). Nothing was invented to fill the gap.
 
-### Added: the Apple GPU profile
-- The renderer reads what the device reports, never its model name: Metal, unified memory,
-  indirect multi-draw, timestamp queries, the largest texture side, the CPUs this process runs
-  on, and the headroom `os_proc_available_memory` gives. It logs the profile once at startup
-  (`apple: metal true, unified memory true, headroom ...`), and every optional path has a
-  fallback for a device that does not report it.
-
-### Added: frames, memory and preloading
-- The display link asks for 120 Hz instead of taking what it is given; the thermal guard is gone.
-- A dropped-frame counter and a slow-tail reading, so a stutter is counted, not averaged away.
-- The desktop's allocator on iOS, and the render distance fitted to the memory the app may take.
-- Far terrain is capped where the memory is not there, and the cap is reported once per distance.
-- Auto-Tune reads a window of frames, not one frame, and the first five seconds choose the upscaler.
-- Presets upscale now, and chunk preloading is in Video Settings, running on the `/pregen` task.
-- A background app is not a frozen one: a lost focus no longer pauses the game on a phone.
-
-### Launcher
-- Microsoft sign-in without an Azure registration of our own, and the game files download.
-- A prepare service address, or none at all, for the resources the game needs.
+### Mods > Modrinth
+- A resource pack must list 26.3, and a shader must have an Iris or OptiFine version. Mellow
+  still appears and installs as before.
 
 ### Not verified on a device
-- The black square/wedge fix, the shadow tier and the Apple profile are built by CI; **no iPad
-  run has confirmed them**. Sideload and try a pack (Sildur's Enhanced Default v1.20 Fancy, or
-  Mellow v3.5) at a render distance where far tiles appear; `HORIZON_PACK_DIAG=1` prints what
-  draws each part if something still looks wrong.
-- `IZON-unsigned.ipa` is unsigned: GitHub does not sign it. Sideload it with SideStore/AltStore,
+- This IPA is built by CI; **no iPad run has confirmed it**. Sideload it and open Mods >
+  Horizon.
+- `IZON-5.0.0.ipa` is unsigned: GitHub does not sign it. Sideload it with SideStore/AltStore,
   or sign it with your own certificate.
-- 3.0.0 stays as it was published; this is a new release on top of it.
-
-Full list: ios/CHANGELOG.md
+- Microsoft sign-in still uses the borrowed public client ID when `HZ_MSA_CLIENT_ID` is not set;
+  it is revocable and not an app registration of our own.
+- The native-mod build path needs a licensed clone of `horizon-rust/horizon-mods`; a build
+  without access warns and leaves the built-in native mods out.
