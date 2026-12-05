@@ -11,34 +11,34 @@ struct GameFilesView: View {
             HZ.page.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("Файлы игры").font(HZ.sans(20, .medium)).foregroundStyle(HZ.ink)
+                    Text("Game files").font(HZ.sans(20, .medium)).foregroundStyle(HZ.ink)
                     Spacer()
                     // Closing keeps the download going: reopening shows where it got to.
-                    Button("Закрыть") { dismiss() }.buttonStyle(HZButton(kind: .pill))
+                    Button("Close") { dismiss() }.buttonStyle(HZButton(kind: .pill))
                 }
-                Text("Клиент, библиотеки и ресурсы Minecraft \(MinecraftFiles.pinned.version) скачиваются с серверов Mojang в Documents/minecraft. Каждый файл сверяется с SHA-1 Mojang, целые файлы не скачиваются снова, прерванное продолжается.")
+                Text("The Minecraft client, libraries and assets download from Mojang's servers into Documents/minecraft. Every file is checked against Mojang's SHA-1, whole files are not downloaded again, and an interrupted one resumes.")
                     .font(HZ.sans(13)).foregroundStyle(HZ.muted).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
 
                 switch files.state {
                 case .idle:
-                    Button("Скачать") { files.start() }.buttonStyle(HZButton(kind: .accent))
+                    Button("Download") { files.start() }.buttonStyle(HZButton(kind: .accent))
                 case .downloading(let progress):
                     ProgressView(value: fraction(progress))
                         .tint(HZ.accent)
                     Text(line(progress)).font(HZ.mono(12)).foregroundStyle(HZ.muted)
-                    Button("Отменить") { files.cancel() }.buttonStyle(HZButton(kind: .text))
+                    Button("Cancel") { files.cancel() }.buttonStyle(HZButton(kind: .text))
                 case .done(let count):
-                    Label("Скачано: \(count) файлов", systemImage: "checkmark.circle.fill")
+                    Label("Downloaded files: \(count)", systemImage: "checkmark.circle.fill")
                         .font(HZ.sans(14, .medium)).foregroundStyle(HZ.ready)
-                    Text("Дальше эти файлы готовит horizon-prepare на компьютере (ему нужен JDK): импортируй полученную папку 26.3 здесь, в «Файлах игры».")
+                    Text("Next, horizon-prepare prepares these files on a computer (it needs a JDK): import the 26.3 folder it makes here, in Game files.")
                         .font(HZ.sans(12)).foregroundStyle(HZ.muted).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Скачать заново") { files.start() }.buttonStyle(HZButton(kind: .text))
+                    Button("Download again") { files.start() }.buttonStyle(HZButton(kind: .text))
                 case .failed(let why):
                     Text(why).font(HZ.sans(13)).foregroundStyle(HZ.danger)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Повторить") { files.start() }.buttonStyle(HZButton(kind: .accent))
+                    Button("Retry") { files.start() }.buttonStyle(HZButton(kind: .accent))
                 }
                 Spacer(minLength: 0)
             }
@@ -56,6 +56,6 @@ struct GameFilesView: View {
     private func line(_ progress: MinecraftFiles.Progress) -> String {
         let bytes = ByteCountFormatter.string(fromByteCount: progress.bytesDone, countStyle: .file)
         let total = ByteCountFormatter.string(fromByteCount: progress.bytesTotal, countStyle: .file)
-        return "\(progress.filesDone) из \(progress.filesTotal) файлов · \(bytes) из \(total)"
+        return "\(progress.filesDone) of \(progress.filesTotal) files · \(bytes) of \(total)"
     }
 }

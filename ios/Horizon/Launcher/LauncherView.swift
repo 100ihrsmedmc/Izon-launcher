@@ -9,10 +9,10 @@ struct LauncherView: View {
         case play, mods, news, settings
         var title: String {
             switch self {
-            case .play: return "Играть"
-            case .mods: return "Моды"
-            case .news: return "Новое"
-            case .settings: return "Настройки"
+            case .play: return "Play"
+            case .mods: return "Mods"
+            case .news: return "What's new"
+            case .settings: return "Settings"
             }
         }
     }
@@ -151,12 +151,12 @@ struct PlayPage: View {
     var body: some View {
         PageScroll {
             Eyebrow(text: "Minecraft 26.3",
-                    status: model.resourcesReady ? "Готово" : "Нужны файлы",
+                    status: model.resourcesReady ? "Done" : "Files needed",
                     statusColor: model.resourcesReady ? HZ.ready : HZ.warn)
             Text("IZON")
                 .font(HZ.sans(44, .medium)).foregroundStyle(HZ.ink)
                 .padding(.top, 10)
-            Text("Minecraft: Java Edition 26.3, переписанный на Rust. Сборка IZON на основе Horizon iOS (MIT): тот же мир, те же правила, без Java.")
+            Text("Minecraft: Java Edition 26.3, rewritten in Rust. IZON is built on Horizon iOS (MIT): the same world, the same rules, no Java.")
                 .font(HZ.sans(14)).foregroundStyle(HZ.muted).lineSpacing(3)
                 .frame(maxWidth: 520, alignment: .leading)
                 .padding(.top, 8)
@@ -165,7 +165,7 @@ struct PlayPage: View {
                 worldMenu
                 Spacer()
                 Button { model.play(world: world) } label: {
-                    Text("Играть").frame(minWidth: 96)
+                    Text("Play").frame(minWidth: 96)
                 }
                 .buttonStyle(HZButton(kind: .accent))
                 .disabled(!model.canPlay)
@@ -176,31 +176,31 @@ struct PlayPage: View {
             if let status = model.status {
                 Text(status).font(HZ.sans(12)).foregroundStyle(HZ.danger).padding(.bottom, 10)
             } else if !model.canPlay {
-                Text(account.hasAccount ? "Импортируй файлы игры, чтобы играть." : "Войди в аккаунт, чтобы играть.")
+                Text(account.hasAccount ? "Import the game files to play." : "Sign in to play.")
                     .font(HZ.sans(12)).foregroundStyle(HZ.muted).padding(.bottom, 10)
             }
 
             Hairline()
-            NumberedRow(number: 1, title: "Файлы игры",
-                        detail: model.resourcesReady ? "Готовы для Minecraft 26.3" :
-                            "Не найдены. Нужна папка .local/horizon-client/26.3 из horizon-prepare.",
+            NumberedRow(number: 1, title: "Game files",
+                        detail: model.resourcesReady ? "Ready for Minecraft 26.3" :
+                            "Not found. It needs the .local/horizon-client/26.3 folder from horizon-prepare.",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
                 if model.importing { ProgressView() } else {
                     HStack(spacing: 4) {
-                        Button("Скачать…") { showGameFiles = true }.buttonStyle(HZButton(kind: .text))
-                        Button(model.resourcesReady ? "Заменить…" : "Импорт…") { picking = true }
+                        Button("Download…") { showGameFiles = true }.buttonStyle(HZButton(kind: .text))
+                        Button(model.resourcesReady ? "Replace…" : "Import…") { picking = true }
                             .buttonStyle(HZButton(kind: model.resourcesReady ? .text : .pill))
                     }
                 }
             }
-            NumberedRow(number: 2, title: "Играешь как", detail: playingAs) {
-                Button("Аккаунт…") { showAccount = true }.buttonStyle(HZButton(kind: account.hasAccount ? .text : .pill))
+            NumberedRow(number: 2, title: "Playing as", detail: playingAs) {
+                Button("Account…") { showAccount = true }.buttonStyle(HZButton(kind: account.hasAccount ? .text : .pill))
             }
-            NumberedRow(number: 3, title: "Управление", detail: "Кнопки, стик и виртуальная мышь для меню") {
-                Button("Редактор…") { showControls = true }.buttonStyle(HZButton(kind: .text))
+            NumberedRow(number: 3, title: "Controls", detail: "Buttons, a stick and a virtual mouse for the menus") {
+                Button("Editor…") { showControls = true }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 4, title: "Моды", detail: modsLine) {
-                Button("Открыть") { page = .mods }.buttonStyle(HZButton(kind: .text))
+            NumberedRow(number: 4, title: "Mods", detail: modsLine) {
+                Button("Open") { page = .mods }.buttonStyle(HZButton(kind: .text))
             }
 
             Wordmark()
@@ -212,7 +212,7 @@ struct PlayPage: View {
     /// The original's version pill, here the world Play opens.
     private var worldMenu: some View {
         Menu {
-            Button("Главное меню") { world = nil }
+            Button("Main menu") { world = nil }
             if !model.worlds.isEmpty {
                 Divider()
                 ForEach(model.worlds, id: \.self) { name in
@@ -221,7 +221,7 @@ struct PlayPage: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Text(world ?? "Главное меню").font(HZ.mono(13)).foregroundStyle(HZ.ink).lineLimit(1)
+                Text(world ?? "Main menu").font(HZ.mono(13)).foregroundStyle(HZ.ink).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(HZ.muted)
             }
             .padding(.horizontal, 14).frame(minHeight: 40)
@@ -231,19 +231,19 @@ struct PlayPage: View {
 
     private var playingAs: String {
         switch account.state {
-        case .local(let name): return "\(name) · локально: онлайн-серверам нужен Microsoft-аккаунт"
+        case .local(let name): return "\(name) · local: online servers need a Microsoft account"
         case .signedIn(let name): return "\(name) · Microsoft"
-        default: return "Не выполнен вход"
+        default: return "Not signed in"
         }
     }
 
     private var modsLine: String {
-        var parts = mods.builtIn.isEmpty ? [] : ["Rust-моды: \(mods.builtIn.count)"]
+        var parts = mods.builtIn.isEmpty ? [] : ["Rust mods: \(mods.builtIn.count)"]
         parts += ModKind.allCases.compactMap { kind -> String? in
             let n = mods.count(kind)
             return n > 0 ? "\(kind.title): \(n)" : nil
         }
-        return parts.isEmpty ? "Ничего не установлено" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "Nothing installed" : parts.joined(separator: " · ")
     }
 }
 
@@ -274,10 +274,10 @@ struct ModsPage: View {
 
     var body: some View {
         PageScroll {
-            PageHead(title: "Моды",
-                     subtitle: "Моды, ресурспаки и шейдеры из реестра Horizon и с Modrinth. Только то, что работает на iPhone: моды без кода.")
+            PageHead(title: "Mods",
+                     subtitle: "Mods, resource packs and shaders from Horizon's registry and Modrinth. Only what works on an iPhone: mods without code.")
             HStack(spacing: 10) {
-                Segmented(options: [(Tab.installed, "В игре"), (Tab.horizon, "Horizon"), (Tab.modrinth, "Modrinth")],
+                Segmented(options: [(Tab.installed, "In game"), (Tab.horizon, "Horizon"), (Tab.modrinth, "Modrinth")],
                           selection: $tab)
                 Spacer()
             }
@@ -326,7 +326,7 @@ struct ModsPage: View {
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(HZ.faint)
-            TextField("", text: $query, prompt: Text("Поиск").foregroundStyle(HZ.faint))
+            TextField("", text: $query, prompt: Text("Search").foregroundStyle(HZ.faint))
                 .font(HZ.sans(13)).foregroundStyle(HZ.ink)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.search)
@@ -343,9 +343,9 @@ struct ModsPage: View {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if let error = mods.registryError, mods.registry.isEmpty {
                 Note(text: error, color: HZ.danger)
-                Button("Повторить") { Task { await mods.loadRegistry() } }.buttonStyle(HZButton(kind: .pill)).padding(.top, 8)
+                Button("Retry") { Task { await mods.loadRegistry() } }.buttonStyle(HZButton(kind: .pill)).padding(.top, 8)
             } else if items.isEmpty {
-                Note(text: "В реестре Horizon пока нет \(kind == .mod ? "модов" : kind == .shader ? "шейдеров" : "ресурспаков") для этой игры.")
+                Note(text: "Horizon's registry has no \(kind == .mod ? "mods" : kind == .shader ? "shaders" : "resource packs") for this game yet.")
             } else {
                 Hairline()
                 ForEach(Array(items.enumerated()), id: \.element.id) { i, item in itemRow(i + 1, item) }
@@ -360,7 +360,7 @@ struct ModsPage: View {
             } else if let error = mods.modrinthError {
                 Note(text: error, color: HZ.danger)
             } else if mods.modrinthHits.isEmpty {
-                Note(text: "Ничего не нашлось.")
+                Note(text: "Nothing found.")
             } else {
                 Hairline()
                 ForEach(Array(mods.modrinthHits.enumerated()), id: \.element.id) { i, item in itemRow(i + 1, item) }
@@ -372,29 +372,29 @@ struct ModsPage: View {
     private var installedList: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !mods.builtIn.isEmpty {
-                Eyebrow(text: "Rust-моды в игре", status: "\(mods.builtIn.count)", statusColor: HZ.accentText)
+                Eyebrow(text: "Rust mods in the game", status: "\(mods.builtIn.count)", statusColor: HZ.accentText)
                     .padding(.bottom, 8)
                 HStack(spacing: 16) {
-                    Button("Включить все") { mods.setNative(on: true) }.buttonStyle(HZButton(kind: .text))
-                    Button("Выключить все") { mods.setNative(on: false) }.buttonStyle(HZButton(kind: .text))
+                    Button("Enable all") { mods.setNative(on: true) }.buttonStyle(HZButton(kind: .text))
+                    Button("Disable all") { mods.setNative(on: false) }.buttonStyle(HZButton(kind: .text))
                     Spacer()
                 }
                 .padding(.bottom, 8)
                 Hairline()
                 ForEach(Array(mods.builtIn.enumerated()), id: \.element.id) { i, mod in
                     NumberedRow(number: i + 1, title: mod.id,
-                                detail: "\(mod.version) · \(mods.nativeOn(mod.id) ? "включён" : "выключен")") {
+                                detail: "\(mod.version) · \(mods.nativeOn(mod.id) ? "on" : "off")") {
                         HZToggle(isOn: Binding(get: { mods.nativeOn(mod.id) },
                                                set: { mods.setSwitch(mod.id, on: $0) }))
                     }
                 }
-                Text("Rust-моды собраны в игру: выключенный ничего не делает. Их настройки: в игре, Настройки → Моды.")
+                Text("Rust mods are compiled into the game: a disabled one does nothing. Their settings: in game, Options → Mods.")
                     .font(HZ.sans(12)).foregroundStyle(HZ.faint).padding(.top, 8)
-                Eyebrow(text: "Файлы", status: "\(mods.installed.count)", statusColor: HZ.accentText)
+                Eyebrow(text: "Files", status: "\(mods.installed.count)", statusColor: HZ.accentText)
                     .padding(.top, 22).padding(.bottom, 8)
             }
             if mods.installed.isEmpty {
-                Note(text: "Пока ничего не установлено. Файлы лежат в «Файлах»: Horizon → game → horizon-mods, resourcepacks, shaderpacks.")
+                Note(text: "Nothing installed yet. The files live in Files: Horizon → game → horizon-mods, resourcepacks, shaderpacks.")
             } else {
                 Hairline()
                 ForEach(Array(mods.installed.enumerated()), id: \.element.id) { i, mod in
@@ -404,7 +404,7 @@ struct ModsPage: View {
                                 HZToggle(isOn: Binding(get: { mods.contentOn(id) },
                                                        set: { mods.setSwitch(id, on: $0) }))
                             }
-                            Button("Удалить") { mods.remove(mod) }.buttonStyle(HZButton(kind: .text))
+                            Button("Delete") { mods.remove(mod) }.buttonStyle(HZButton(kind: .text))
                         }
                     }
                 }
@@ -414,8 +414,8 @@ struct ModsPage: View {
 
     private func fileDetail(_ mod: InstalledMod) -> String {
         if mods.contentID(mod) != nil { return "\(mod.kind.title) · \(mod.file)" }
-        let where_ = mod.kind == .shader ? "Настройки → Шейдеры" : mod.kind == .resourcepack ? "Настройки → Пакеты ресурсов" : "Настройки → Моды"
-        return "\(mod.kind.title) · включается в игре: \(where_)"
+        let where_ = mod.kind == .shader ? "Options → Shaders" : mod.kind == .resourcepack ? "Options → Resource Packs" : "Options → Mods"
+        return "\(mod.kind.title) · turned on in game: \(where_)"
     }
 
     private func matches(_ item: ModItem) -> Bool {
@@ -437,9 +437,9 @@ struct ModsPage: View {
             if mods.busy.contains(item.id) {
                 ProgressView()
             } else if mods.isInstalled(item) {
-                Text("УСТАНОВЛЕНО").font(HZ.mono(11)).foregroundStyle(HZ.accentText)
+                Text("INSTALLED").font(HZ.mono(11)).foregroundStyle(HZ.accentText)
             } else {
-                Button("Установить") { mods.install(item) }.buttonStyle(HZButton(kind: .pill))
+                Button("Install") { mods.install(item) }.buttonStyle(HZButton(kind: .pill))
             }
         }
         .padding(.vertical, 10)
@@ -449,7 +449,7 @@ struct ModsPage: View {
     private func byline(_ item: ModItem) -> String {
         var parts: [String] = []
         if !item.author.isEmpty { parts.append(item.author) }
-        if item.downloads > 0 { parts.append("\(item.downloads.formatted(.number.notation(.compactName))) загрузок") }
+        if item.downloads > 0 { parts.append("\(item.downloads.formatted(.number.notation(.compactName))) downloads") }
         return parts.joined(separator: " · ")
     }
 }
@@ -488,13 +488,13 @@ struct NewsPage: View {
 
     var body: some View {
         PageScroll {
-            PageHead(title: "Новое", subtitle: "Что изменилось в каждом релизе порта.")
+            PageHead(title: "What's new", subtitle: "What changed in each release of the port.")
                 .padding(.bottom, 18)
             if news.loading && news.releases.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if let error = news.error, news.releases.isEmpty {
                 Note(text: error, color: HZ.danger)
-                Button("Повторить") { Task { await news.load() } }.buttonStyle(HZButton(kind: .pill))
+                Button("Retry") { Task { await news.load() } }.buttonStyle(HZButton(kind: .pill))
             } else {
                 Hairline()
                 ForEach(news.releases) { release in
@@ -510,7 +510,7 @@ struct NewsPage: View {
                     .padding(.vertical, 16)
                     .overlay(alignment: .bottom) { Rectangle().fill(HZ.rule).frame(height: 1) }
                 }
-                Link("Все релизы на GitHub", destination: NewsStore.page)
+                Link("All releases on GitHub", destination: NewsStore.page)
                     .font(HZ.sans(13, .medium)).foregroundStyle(HZ.accentText).padding(.top, 14)
             }
             Footer()
@@ -546,43 +546,43 @@ struct SettingsPage: View {
 
     var body: some View {
         PageScroll {
-            PageHead(title: "Настройки", subtitle: "Аккаунт, графика, управление и файлы игры.")
+            PageHead(title: "Settings", subtitle: "Account, graphics, controls and game files.")
                 .padding(.bottom, 18)
             Hairline()
-            NumberedRow(number: 1, title: "Аккаунт", detail: accountLine) {
-                Button("Аккаунт…") { showAccount = true }.buttonStyle(HZButton(kind: .text))
+            NumberedRow(number: 1, title: "Account", detail: accountLine) {
+                Button("Account…") { showAccount = true }.buttonStyle(HZButton(kind: .text))
             }
-            sliderRow(2, "Дальность прорисовки", "\(Int(settings.renderDistance)) чанков. Больше: дальше видно, больше памяти.",
+            sliderRow(2, "Render distance", "\(Int(settings.renderDistance)) chunks. More: farther view, more memory.",
                       value: $settings.renderDistance, range: 2...128, step: 1)
-            sliderRow(3, "Чувствительность обзора", "Насколько быстро поворачивает свайп.",
+            sliderRow(3, "Look sensitivity", "How fast a swipe turns.",
                       value: $settings.sensitivity, range: 0.05...1)
-            sliderRow(4, "Размер кнопок", "\(Int(settings.controlScale * 100)) %",
+            sliderRow(4, "Button size", "\(Int(settings.controlScale * 100)) %",
                       value: $settings.controlScale, range: 0.6...1.6)
-            sliderRow(5, "Прозрачность кнопок", "\(Int(settings.controlOpacity * 100)) %",
+            sliderRow(5, "Button opacity", "\(Int(settings.controlOpacity * 100)) %",
                       value: $settings.controlOpacity, range: 0.2...1)
-            toggleRow(6, "Режим производительности",
-                      "Мир рисуется в 75 % разрешения и поднимается до 100 %, пока хватает кадров.",
+            toggleRow(6, "Performance mode",
+                      "The world draws at 75% resolution and rises to 100% while frames hold.",
                       isOn: $settings.performanceMode)
-            toggleRow(7, "Генерация кадров",
-                      "FSR 3.1: промежуточные кадры между настоящими. На старых iPhone может замедлить.",
+            toggleRow(7, "Frame generation",
+                      "FSR 3.1: frames between the real ones. It can slow older iPhones down.",
                       isOn: $settings.frameGeneration)
-            toggleRow(8, "Защита от перегрева",
-                      "Горячий телефон: дальность прорисовки временно 6 или 4 чанка.",
+            toggleRow(8, "Heat guard",
+                      "A hot phone: render distance drops to 6 or 4 chunks for a while.",
                       isOn: $settings.thermalGuard)
-            NumberedRow(number: 9, title: "Раскладка управления", detail: "Двигай, меняй размер, добавляй свои кнопки.") {
-                Button("Редактор…") { showControls = true }.buttonStyle(HZButton(kind: .text))
+            NumberedRow(number: 9, title: "Control layout", detail: "Move them, resize them, add your own buttons.") {
+                Button("Editor…") { showControls = true }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 10, title: "Файлы игры",
-                        detail: model.resourcesReady ? "Готовы для Minecraft 26.3" : "Не найдены",
+            NumberedRow(number: 10, title: "Game files",
+                        detail: model.resourcesReady ? "Ready for Minecraft 26.3" : "Not found",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
                 HStack(spacing: 4) {
-                    Button("Скачать…") { showGameFiles = true }.buttonStyle(HZButton(kind: .text))
-                    Button(model.resourcesReady ? "Заменить…" : "Импорт…") { picking = true }
+                    Button("Download…") { showGameFiles = true }.buttonStyle(HZButton(kind: .text))
+                    Button(model.resourcesReady ? "Replace…" : "Import…") { picking = true }
                         .buttonStyle(HZButton(kind: .text))
                 }
             }
-            NumberedRow(number: 11, title: "Папка игры",
-                        detail: "Миры, моды и логи: «Файлы» → На iPhone → Horizon.")
+            NumberedRow(number: 11, title: "Game folder",
+                        detail: "Worlds, mods and logs: Files → On My iPhone → Horizon.")
             Footer()
         }
         .onDisappear { settings.save() }
@@ -591,9 +591,9 @@ struct SettingsPage: View {
 
     private var accountLine: String {
         switch account.state {
-        case .local(let name): return "\(name) · локальный"
+        case .local(let name): return "\(name) · local"
         case .signedIn(let name): return "\(name) · Microsoft"
-        default: return "Не выполнен вход"
+        default: return "Not signed in"
         }
     }
 
@@ -634,22 +634,22 @@ struct AccountSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        PageHead(title: "Аккаунт", subtitle: "С кем играешь: локальный ник или Microsoft-аккаунт с купленным Java Edition.")
-                        Button("Готово") { dismiss() }.buttonStyle(HZButton(kind: .pill))
+                        PageHead(title: "Account", subtitle: "Who you play as: a local name or a Microsoft account that owns Java Edition.")
+                        Button("Done") { dismiss() }.buttonStyle(HZButton(kind: .pill))
                     }
                     .padding(.bottom, 18)
                     Hairline()
                     switch account.state {
                     case .signedIn(let name), .local(let name):
-                        NumberedRow(number: 1, title: name, detail: isLocal ? "Локальный: одиночная игра и серверы без проверки Microsoft" : "Microsoft · Java Edition куплена") {
-                            Button("Выйти") { account.signOut() }.buttonStyle(HZButton(kind: .text))
+                        NumberedRow(number: 1, title: name, detail: isLocal ? "Local: single player and servers without Microsoft's check" : "Microsoft · Java Edition owned") {
+                            Button("Sign out") { account.signOut() }.buttonStyle(HZButton(kind: .text))
                         }
                     case .working:
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 20)
                     default:
-                        NumberedRow(number: 1, title: "Локально", detail: "3–16 символов: A–Z, a–z, 0–9 и _") {
+                        NumberedRow(number: 1, title: "Local", detail: "3–16 characters: A–Z, a–z, 0–9 and _") {
                             HStack(spacing: 8) {
-                                TextField("", text: $localName, prompt: Text("Ник").foregroundStyle(HZ.faint))
+                                TextField("", text: $localName, prompt: Text("Name").foregroundStyle(HZ.faint))
                                     .font(HZ.sans(13)).foregroundStyle(HZ.ink)
                                     .textContentType(.username)
                                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -657,15 +657,15 @@ struct AccountSheet: View {
                                     .onSubmit { _ = account.signInLocally(name: localName) }
                                     .padding(.horizontal, 12).frame(width: 160, height: 34)
                                     .background(HZ.pill, in: Capsule())
-                                Button("Войти") { _ = account.signInLocally(name: localName) }
+                                Button("Sign in") { _ = account.signInLocally(name: localName) }
                                     .buttonStyle(HZButton(kind: .accent))
                             }
                         }
                         NumberedRow(number: 2, title: "Microsoft",
-                                    detail: account.configured ? "Для онлайн-серверов. Нужен купленный Java Edition."
-                                        : "Недоступно в этой сборке: нет client ID.",
+                                    detail: account.configured ? "For online servers. It needs a purchased Java Edition."
+                                        : "Not available in this build: no client ID.",
                                     detailColor: account.configured ? HZ.muted : HZ.warn) {
-                            Button("Войти…") {
+                            Button("Sign in…") {
                                 // One sheet at a time: this one closes, then the code's opens.
                                 account.startSignIn()
                                 dismiss()
@@ -703,14 +703,14 @@ struct SignInView: View {
             HZ.page.ignoresSafeArea()
             VStack(spacing: 18) {
                 HStack {
-                    Text("Вход через Microsoft").font(HZ.sans(20, .medium)).foregroundStyle(HZ.ink)
+                    Text("Sign in with Microsoft").font(HZ.sans(20, .medium)).foregroundStyle(HZ.ink)
                     Spacer()
-                    Button("Закрыть") { account.cancelSignIn(); dismiss() }.buttonStyle(HZButton(kind: .pill))
+                    Button("Close") { account.cancelSignIn(); dismiss() }.buttonStyle(HZButton(kind: .pill))
                 }
                 Spacer(minLength: 0)
                 switch account.state {
                 case .code(let code, let url):
-                    Text("Открой страницу входа Microsoft и введи код:")
+                    Text("Open Microsoft's sign-in page and enter the code:")
                         .font(HZ.sans(14)).foregroundStyle(HZ.muted)
                     Text(code)
                         .font(HZ.mono(34)).foregroundStyle(HZ.ink)
@@ -718,26 +718,26 @@ struct SignInView: View {
                         .background(HZ.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .textSelection(.enabled)
                     Text(url.absoluteString).font(HZ.mono(12)).foregroundStyle(HZ.faint)
-                    Text("Код уже скопирован.").font(HZ.sans(12)).foregroundStyle(HZ.faint)
-                    Button(copied ? "Скопировано" : "Скопировать код") {
+                    Text("The code is already copied.").font(HZ.sans(12)).foregroundStyle(HZ.faint)
+                    Button(copied ? "Copied" : "Copy the code") {
                         UIPasteboard.general.string = code
                         copied = true
                     }
                     .buttonStyle(HZButton(kind: .pill))
-                    Button("Открыть \(url.host ?? "microsoft.com")") { openURL(url) }
+                    Button("Open \(url.host ?? "microsoft.com")") { openURL(url) }
                         .buttonStyle(HZButton(kind: .accent))
-                    ProgressView("Ждём подтверждения…").font(HZ.sans(12))
+                    ProgressView("Waiting for confirmation…").font(HZ.sans(12))
                 case .signedIn(let name), .local(let name):
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(HZ.ready)
-                    Text("Вход выполнен: \(name)").font(HZ.sans(18, .medium)).foregroundStyle(HZ.ink)
-                    Button("Готово") { dismiss() }.buttonStyle(HZButton(kind: .accent))
+                    Text("Signed in: \(name)").font(HZ.sans(18, .medium)).foregroundStyle(HZ.ink)
+                    Button("Done") { dismiss() }.buttonStyle(HZButton(kind: .accent))
                 case .working:
-                    ProgressView("Проверяем аккаунт…").font(HZ.sans(12))
+                    ProgressView("Checking the account…").font(HZ.sans(12))
                 case .signedOut:
                     if let e = account.error {
                         Text(e).font(HZ.sans(13)).foregroundStyle(HZ.danger).multilineTextAlignment(.center)
                     }
-                    Button("Попробовать снова") { account.startSignIn() }.buttonStyle(HZButton(kind: .accent))
+                    Button("Try again") { account.startSignIn() }.buttonStyle(HZButton(kind: .accent))
                 }
                 Spacer(minLength: 0)
             }

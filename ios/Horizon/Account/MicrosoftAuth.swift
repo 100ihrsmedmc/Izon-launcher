@@ -44,16 +44,16 @@ enum MicrosoftAuth {
         var errorDescription: String? {
             switch self {
             case .notConfigured:
-                return String(localized: "В этой сборке нет Microsoft Client ID. Добавь свой HZMSAClientID в ios/project.yml (README).")
-            case .declined: return String(localized: "Вход отменён.")
-            case .expired: return String(localized: "Код истёк. Попробуй ещё раз.")
-            case .noXbox: return String(localized: "У аккаунта нет профиля Xbox. Создай его на xbox.com.")
-            case .child: return String(localized: "Детский аккаунт: нужно разрешение в семейной группе Microsoft.")
-            case .notApproved: return String(localized: "Это приложение ещё не одобрено Mojang для входа (App ID review).")
-            case .doesNotOwn: return String(localized: "На этом аккаунте не куплен Minecraft: Java Edition.")
-            case .noProfile: return String(localized: "Создай профиль Minecraft на minecraft.net.")
+                return String(localized: "This build has no Microsoft client ID. Add your own HZMSAClientID in ios/project.yml (README).")
+            case .declined: return String(localized: "Sign-in cancelled.")
+            case .expired: return String(localized: "The code expired. Try again.")
+            case .noXbox: return String(localized: "This account has no Xbox profile. Create one at xbox.com.")
+            case .child: return String(localized: "A child account: it needs permission in the Microsoft family group.")
+            case .notApproved: return String(localized: "Mojang has not approved this app for sign-in yet (App ID review).")
+            case .doesNotOwn: return String(localized: "This account does not own Minecraft: Java Edition.")
+            case .noProfile: return String(localized: "Create a Minecraft profile at minecraft.net.")
             case .network(let s):
-                return String(localized: "Нет связи с Microsoft: \(s). Проверь подключение и попробуй ещё раз.")
+                return String(localized: "Cannot reach Microsoft: \(s). Check the connection and try again.")
             case .http(let s): return s
             }
         }

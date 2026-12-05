@@ -136,30 +136,30 @@ final class ControlLayout: ObservableObject {
         key("", "a", x: 0.06, y: 0.71, symbol: "arrowtriangle.left.fill"),
         key("", "s", x: 0.13, y: 0.86, symbol: "arrowtriangle.down.fill"),
         key("", "d", x: 0.20, y: 0.71, symbol: "arrowtriangle.right.fill"),
-        key("Присесть", "shift", x: 0.13, y: 0.71, size: 50, toggle: true),
-        key("Бег", "ctrl", x: 0.20, y: 0.56, size: 46, toggle: true),
-        key("Прыжок", "space", x: 0.90, y: 0.74, size: 70),
-        ControlButton(label: "ЛКМ", symbol: nil, action: .mouse("left"), x: 0.78, y: 0.56, size: 62),
-        ControlButton(label: "ПКМ", symbol: nil, action: .mouse("right"), x: 0.91, y: 0.50, size: 58),
-        key("Инв.", "e", x: 0.80, y: 0.94, size: 50, aspect: 0.7),
+        key("Sneak", "shift", x: 0.13, y: 0.71, size: 50, toggle: true),
+        key("Sprint", "ctrl", x: 0.20, y: 0.56, size: 46, toggle: true),
+        key("Jump", "space", x: 0.90, y: 0.74, size: 70),
+        ControlButton(label: "LMB", symbol: nil, action: .mouse("left"), x: 0.78, y: 0.56, size: 62),
+        ControlButton(label: "RMB", symbol: nil, action: .mouse("right"), x: 0.91, y: 0.50, size: 58),
+        key("Inv.", "e", x: 0.80, y: 0.94, size: 50, aspect: 0.7),
         key("Q", "q", x: 0.70, y: 0.94, size: 44, aspect: 0.8),
-        ControlButton(label: "Чат", symbol: nil, action: .chat, x: 0.05, y: 0.08, size: 52, aspect: 0.7),
+        ControlButton(label: "Chat", symbol: nil, action: .chat, x: 0.05, y: 0.08, size: 52, aspect: 0.7),
         key("Esc", "esc", x: 0.15, y: 0.08, size: 52, aspect: 0.7),
         key("F3", "f3", x: 0.25, y: 0.08, size: 46, aspect: 0.8),
         key("F5", "f5", x: 0.34, y: 0.08, size: 46, aspect: 0.8),
         key("Tab", "tab", x: 0.43, y: 0.08, size: 46, aspect: 0.8),
         ControlButton(label: "⚙︎", symbol: nil, action: .editLayout, x: 0.95, y: 0.08, size: 46, aspect: 0.8),
-        ControlButton(label: "Хотбар", symbol: nil, action: .hotbar, x: 0.50, y: 0.95, size: 364, opacity: 0.25),
+        ControlButton(label: "Hotbar", symbol: nil, action: .hotbar, x: 0.50, y: 0.95, size: 364, opacity: 0.25),
     ]
 
     /// Over the screens (menus, inventory): LMB and RMB at the cursor, Back, the wheel, the keyboard.
     static let menuDefaults: [ControlButton] = [
-        ControlButton(label: "ЛКМ", symbol: "computermouse.fill", action: .mouse("left"), x: 0.93, y: 0.84, size: 62),
-        ControlButton(label: "ПКМ", symbol: "computermouse", action: .mouse("right"), x: 0.93, y: 0.60, size: 62),
-        ControlButton(label: "Назад", symbol: "arrow.uturn.backward", action: .key("esc"), x: 0.07, y: 0.14, size: 62),
-        ControlButton(label: "Вверх", symbol: "chevron.up", action: .wheel(1), x: 0.07, y: 0.60, size: 62),
-        ControlButton(label: "Вниз", symbol: "chevron.down", action: .wheel(-1), x: 0.07, y: 0.84, size: 62),
-        ControlButton(label: "Клавиатура", symbol: "keyboard", action: .keyboard, x: 0.93, y: 0.14, size: 62),
+        ControlButton(label: "LMB", symbol: "computermouse.fill", action: .mouse("left"), x: 0.93, y: 0.84, size: 62),
+        ControlButton(label: "RMB", symbol: "computermouse", action: .mouse("right"), x: 0.93, y: 0.60, size: 62),
+        ControlButton(label: "Back", symbol: "arrow.uturn.backward", action: .key("esc"), x: 0.07, y: 0.14, size: 62),
+        ControlButton(label: "Up", symbol: "chevron.up", action: .wheel(1), x: 0.07, y: 0.60, size: 62),
+        ControlButton(label: "Down", symbol: "chevron.down", action: .wheel(-1), x: 0.07, y: 0.84, size: 62),
+        ControlButton(label: "Keyboard", symbol: "keyboard", action: .keyboard, x: 0.93, y: 0.14, size: 62),
     ]
 }
 
@@ -185,34 +185,34 @@ enum KeyCatalog {
     private static func kb(_ s: String) -> String { "key.keyboard.\(s)" }
 
     static let groups: [Group] = [
-        Group(id: "mouse", title: "Мышь", keys: [
-            ("mouse.left", "ЛКМ"), ("mouse.right", "ПКМ"), ("mouse.middle", "СКМ"),
+        Group(id: "mouse", title: "Mouse", keys: [
+            ("mouse.left", "LMB"), ("mouse.right", "RMB"), ("mouse.middle", "MMB"),
         ]),
-        Group(id: "letters", title: "Буквы", keys:
+        Group(id: "letters", title: "Letters", keys:
             "abcdefghijklmnopqrstuvwxyz".map { (kb(String($0)), String($0).uppercased()) }),
-        Group(id: "digits", title: "Цифры", keys: (0...9).map { (kb("\($0)"), "\($0)") }),
+        Group(id: "digits", title: "Digits", keys: (0...9).map { (kb("\($0)"), "\($0)") }),
         Group(id: "fn", title: "F1–F12", keys: (1...12).map { (kb("f\($0)"), "F\($0)") }),
-        Group(id: "mods", title: "Модификаторы", keys: [
-            (kb("left.shift"), "Shift"), (kb("right.shift"), "Правый Shift"),
-            (kb("left.control"), "Ctrl"), (kb("right.control"), "Правый Ctrl"),
-            (kb("left.alt"), "Alt"), (kb("right.alt"), "Правый Alt"),
+        Group(id: "mods", title: "Modifiers", keys: [
+            (kb("left.shift"), "Shift"), (kb("right.shift"), "Right Shift"),
+            (kb("left.control"), "Ctrl"), (kb("right.control"), "Right Ctrl"),
+            (kb("left.alt"), "Alt"), (kb("right.alt"), "Right Alt"),
             (kb("left.win"), "Win / Cmd"),
         ]),
-        Group(id: "nav", title: "Управляющие", keys: [
+        Group(id: "nav", title: "Navigation", keys: [
             (kb("escape"), "Esc"), (kb("tab"), "Tab"), (kb("enter"), "Enter"),
-            (kb("space"), "Пробел"), (kb("backspace"), "Backspace"), (kb("delete"), "Delete"),
+            (kb("space"), "Space"), (kb("backspace"), "Backspace"), (kb("delete"), "Delete"),
             (kb("insert"), "Insert"), (kb("home"), "Home"), (kb("end"), "End"),
             (kb("page.up"), "Page Up"), (kb("page.down"), "Page Down"),
             (kb("up"), "↑"), (kb("down"), "↓"), (kb("left"), "←"), (kb("right"), "→"),
             (kb("caps.lock"), "Caps Lock"), (kb("print.screen"), "Print Screen"), (kb("pause"), "Pause"),
         ]),
-        Group(id: "symbols", title: "Символы", keys: [
+        Group(id: "symbols", title: "Symbols", keys: [
             (kb("grave.accent"), "`"), (kb("minus"), "-"), (kb("equal"), "="),
             (kb("left.bracket"), "["), (kb("right.bracket"), "]"), (kb("backslash"), "\\"),
             (kb("semicolon"), ";"), (kb("apostrophe"), "'"), (kb("comma"), ","),
             (kb("period"), "."), (kb("slash"), "/"),
         ]),
-        Group(id: "numpad", title: "Цифровой блок", keys:
+        Group(id: "numpad", title: "Number pad", keys:
             (0...9).map { (kb("keypad.\($0)"), "Num \($0)") } + [
                 (kb("keypad.add"), "Num +"), (kb("keypad.subtract"), "Num −"),
                 (kb("keypad.multiply"), "Num ×"), (kb("keypad.divide"), "Num ÷"),

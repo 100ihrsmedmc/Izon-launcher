@@ -16,17 +16,17 @@ enum ModKind: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .mod: return "Моды"
-        case .resourcepack: return "Ресурспаки"
-        case .shader: return "Шейдеры"
+        case .mod: return "Mods"
+        case .resourcepack: return "Resource packs"
+        case .shader: return "Shaders"
         }
     }
 
     var one: String {
         switch self {
-        case .mod: return "мод"
-        case .resourcepack: return "ресурспак"
-        case .shader: return "шейдер"
+        case .mod: return "mod"
+        case .resourcepack: return "resource pack"
+        case .shader: return "shader"
         }
     }
 }
@@ -244,7 +244,7 @@ final class ModsStore: ObservableObject {
             let (data, _) = try await URLSession.shared.data(for: request)
             registry = try Self.parseRegistry(data)
         } catch {
-            registryError = "Реестр Horizon недоступен: \(error.localizedDescription)"
+            registryError = "Horizon's registry is unavailable: \(error.localizedDescription)"
         }
     }
 
@@ -340,7 +340,7 @@ final class ModsStore: ObservableObject {
                     file: nil)
             }
         } catch {
-            if !Task.isCancelled { modrinthError = "Modrinth недоступен: \(error.localizedDescription)" }
+            if !Task.isCancelled { modrinthError = "Modrinth is unavailable: \(error.localizedDescription)" }
         }
     }
 
@@ -376,9 +376,9 @@ final class ModsStore: ObservableObject {
         case noFile, size, hash
         var errorDescription: String? {
             switch self {
-            case .noFile: return "У проекта нет файла для этой игры."
-            case .size: return "Файл скачался не целиком."
-            case .hash: return "Файл не совпал с контрольной суммой."
+            case .noFile: return "The project has no file for this game."
+            case .size: return "The file did not download completely."
+            case .hash: return "The file did not match its checksum."
             }
         }
     }
@@ -414,7 +414,7 @@ final class ModsStore: ObservableObject {
                 installed.append(InstalledMod(key: item.id, name: item.name, kind: item.kind, file: safeName))
                 installed.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
                 saveInstalled()
-                message = "Установлено: \(item.name). Включи в игре: Настройки → \(item.kind == .mod ? "Моды" : item.kind == .shader ? "Шейдеры" : "Пакеты ресурсов")."
+                message = "Installed: \(item.name). Turn it on in game: Options → \(item.kind == .mod ? "Mods" : item.kind == .shader ? "Shaders" : "Resource Packs")."
             } catch {
                 message = "\(item.name): \(error.localizedDescription)"
             }

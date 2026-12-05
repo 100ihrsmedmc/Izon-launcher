@@ -152,12 +152,12 @@ final class TouchControlsController: UIViewController {
 
     private func chat() {
         gameInput("key t tap")
-        let alert = UIAlertController(title: String(localized: "Чат"), message: nil, preferredStyle: .alert)
-        alert.addTextField { $0.placeholder = String(localized: "Сообщение или /команда") }
-        alert.addAction(UIAlertAction(title: String(localized: "Отмена"), style: .cancel) { _ in
+        let alert = UIAlertController(title: String(localized: "Chat"), message: nil, preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = String(localized: "A message or /command") }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in
             gameInput("key esc tap")
         })
-        alert.addAction(UIAlertAction(title: String(localized: "Отправить"), style: .default) { _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Send"), style: .default) { _ in
             let text = alert.textFields?.first?.text ?? ""
             if text.isEmpty {
                 gameInput("key esc tap")

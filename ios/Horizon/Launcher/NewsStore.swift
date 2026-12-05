@@ -43,7 +43,7 @@ final class NewsStore: ObservableObject {
                     url: (r["html_url"] as? String).flatMap(URL.init(string:)))
             }
         } catch {
-            self.error = "Не удалось загрузить релизы: \(error.localizedDescription)"
+            self.error = "The releases could not be loaded: \(error.localizedDescription)"
         }
     }
 }
