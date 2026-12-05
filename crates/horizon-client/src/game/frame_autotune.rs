@@ -84,15 +84,21 @@ pub(super) fn observe(
 /// pack's eleven colour buffers each time, which the log showed as a gigabyte and a stalled frame.
 fn auto_tune(g: &mut Graphics, gpu_ms: Option<f32>) -> Option<Upscaling> {
     static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static SUM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     use std::sync::atomic::Ordering;
     if !g.auto_tune || DONE.load(Ordering::Relaxed) {
         return None;
     }
     let gpu = gpu_ms?;
-    if FRAMES.fetch_add(1, Ordering::Relaxed) < 300 {
+    // The average of the window, not one frame: the first build took the last frame's time, and a
+    // single slow frame - a chunk load, a pack's first pass - moved the ratio a whole step.
+    SUM.fetch_add((gpu.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
+    let frames = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+    if frames < 300 {
         return None;
     }
+    let gpu = SUM.load(Ordering::Relaxed) as f32 / 1000.0 / frames as f32;
     DONE.store(true, Ordering::Relaxed);
     let budget = 1000.0 / g.target_fps.max(1) as f32;
     let need = g.upscaling.ratio() * (gpu / budget.max(1.0)).sqrt();
