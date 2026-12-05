@@ -150,17 +150,6 @@ fn translucent_batchable(info: &wgpu::AdapterInfo, multi_draw: bool) -> bool {
     multi_draw && info.backend != wgpu::Backend::Gl
 }
 
-/// Calculates distance from camera to section center in blocks.
-/// Used to determine whether a section receives shader processing.
-fn section_distance_to_camera(section_key: (i32, i32, i32), camera: glam::Vec3, min_y: i32) -> f32 {
-    let section_center = glam::Vec3::new(
-        section_key.0 as f32 * 16.0 + 8.0,
-        (min_y + section_key.1 * 16) as f32 + 8.0,
-        section_key.2 as f32 * 16.0 + 8.0,
-    );
-    (section_center - camera).length()
-}
-
 /// Whether `b` continues `a`'s vertices: same page (the caller's run), same instance,
 /// index start 0, and its base right after `a`'s quads.
 fn joins(a: [u32; 5], b: [u32; 5]) -> bool {
@@ -240,35 +229,6 @@ fn draw_calls(
 /// Whether a far terrain tile lies outside the shader distance, and so draws plain.
 fn plain_lod(v: &lod::Visible, shader_blocks: f32) -> bool {
     shader_blocks > 0.0 && f64::from_bits(v.distance).sqrt() > f64::from(shader_blocks)
-}
-
-/// Splits visible sections into two lists based on shader render distance.
-/// Returns (shader_sections, vanilla_sections).
-/// If shader_distance_chunks == 0 (Auto), all sections go to shader path.
-fn split_by_shader_distance(
-    visible: Vec<resident::Visible>,
-    camera: glam::Vec3,
-    min_y: i32,
-    shader_distance_chunks: u32,
-) -> (Vec<resident::Visible>, Vec<resident::Visible>) {
-    if shader_distance_chunks == 0 {
-        return (visible, vec![]);
-    }
-
-    let distance_blocks = shader_distance_chunks as f32 * 16.0;
-    let mut shader_visible = Vec::with_capacity(visible.len() / 2);
-    let mut vanilla_visible = Vec::with_capacity(visible.len() / 2);
-
-    for v in visible {
-        let dist = section_distance_to_camera(v.key, camera, min_y);
-        if dist <= distance_blocks {
-            shader_visible.push(v);
-        } else {
-            vanilla_visible.push(v);
-        }
-    }
-
-    (shader_visible, vanilla_visible)
 }
 
 /// The vertices flat draws bind for a call's page key: a page of the section arena, or of
@@ -4935,6 +4895,17 @@ impl Renderer {
         // the shader as on Metal (A/B checks).
         let cull_env = std::env::var("HORIZON_GPU_CULL");
         let adapter_info = adapter.get_info();
+        let capabilities = crate::apple::Capabilities::detect(
+            &adapter_info,
+            adapter.features(),
+            &device.limits(),
+            horizon_threads::memory_budget::headroom(),
+        );
+        crate::apple::record(capabilities);
+        log::info!(
+            "apple: {}",
+            crate::apple::describe(&capabilities, &crate::apple::current_profile())
+        );
         let cull = cull::Cull::supported(&adapter, &device)
             .filter(|_| occlusion_culling_requested(&adapter_info, cull_env.as_deref().ok()))
             .map(|depth_test| match cull_env.as_deref() {
@@ -8716,40 +8687,27 @@ impl Renderer {
             "the walk reads the graph GPU culling was given"
         );
 
-        // Store original visible count BEFORE split for instance buffer sizing
+        // The section count the instance buffer is sized for.
         let original_visible_len = visible.len();
-        // The shader distance in blocks, for the far tiles below (0: every section is the
+        // The shader distance in blocks, for the far tiles below (0: every tile is the
         // shader's, as with Auto).
-        let shader_blocks = if pack_terrain && frame.shader_render_distance > 0 {
-            frame.shader_render_distance as f32 * 16.0
+        let shader_blocks = if pack_terrain {
+            crate::graphics::shader_shadow_blocks(frame.shader_render_distance).unwrap_or(0.0)
         } else {
             0.0
         };
 
-        // Split visible sections by shader render distance if pack draws terrain
-        let (shader_visible, mut vanilla_visible) = if pack_terrain
-            && frame.shader_render_distance > 0
-        {
-            let camera_vec = glam::Vec3::new(camera[0] as f32, camera[1] as f32, camera[2] as f32);
-            split_by_shader_distance(
-                visible,
-                camera_vec,
-                self.sections.min_y(),
-                frame.shader_render_distance,
-            )
-        } else {
-            (visible, vec![])
-        };
-
-        // Use shader_visible for existing draw list construction
-        let mut visible = shader_visible;
+        // Every section draws with the pack's terrain program: within the shader distance it
+        // takes the pack's shadows, past it the pack's lighting without shadow sampling (the
+        // pack's `shadowDistance` is capped to the same distance when it loads). No section
+        // drops to the plain pipelines, and the render distance is never shortened.
+        let vanilla_visible: Vec<resident::Visible> = Vec::new();
 
         let now = std::time::Instant::now();
         let mut visible_lods = std::mem::take(&mut self.visible_lods);
         visible_lods.clear();
         if frame.title {
             visible.clear();
-            vanilla_visible.clear();
         } else {
             visible_lods.extend(
                 self.lods
@@ -8763,13 +8721,15 @@ impl Renderer {
         if let Some(v) = &shadow_view {
             let radius = (frame.detail_distance / 16.0) as i32;
 
-            // Apply shader render distance to shadow pass if active
-            let shadow_reach = if pack_terrain && frame.shader_render_distance > 0 {
-                let shader_distance_blocks = frame.shader_render_distance as f32 * 16.0;
-                v.distance.map(|d| d.min(shader_distance_blocks))
-            } else {
-                v.distance
-            };
+            // The shadow pass reaches only the near tier: past the shader distance nothing
+            // samples a shadow, so nothing there needs casting into the map.
+            let shadow_reach =
+                match crate::graphics::shader_shadow_blocks(frame.shader_render_distance) {
+                    Some(blocks) if pack_terrain => {
+                        Some(v.distance.map_or(blocks, |d| d.min(blocks)))
+                    }
+                    _ => v.distance,
+                };
 
             let light = ShadowCull {
                 light: shadow_box(v),
@@ -13173,26 +13133,13 @@ mod tests {
         );
     }
 
-    /// Sections beyond the shader distance keep the plain pipelines: the split measures the
-    /// distance from the camera to each section's centre, in blocks (16 to a chunk).
+    /// The shader distance never shortens the shader's reach: it is a shadow distance, in
+    /// blocks (16 to a chunk), and Auto (0) leaves the pack's own.
     #[test]
-    fn the_shader_distance_split_keeps_far_sections_plain() {
-        use super::*;
-
-        let section = |x: i32| resident::Visible {
-            distance: 0,
-            key: (x, 0, 0),
-            slot: 0,
-            origin: [0.0; 3],
-        };
-        let camera = glam::Vec3::new(8.0, 8.0, 8.0);
-        let (shader, plain) =
-            split_by_shader_distance(vec![section(0), section(1), section(2)], camera, 0, 1);
-        assert_eq!(shader.iter().map(|v| v.key.0).collect::<Vec<_>>(), [0, 1]);
-        assert_eq!(plain.iter().map(|v| v.key.0).collect::<Vec<_>>(), [2]);
-        // Auto (0) leaves every section to the shaders.
-        let (shader, plain) = split_by_shader_distance(vec![section(0), section(9)], camera, 0, 0);
-        assert_eq!((shader.len(), plain.len()), (2, 0));
+    fn the_shader_distance_caps_shadows_only() {
+        assert_eq!(crate::graphics::shader_shadow_blocks(0), None);
+        assert_eq!(crate::graphics::shader_shadow_blocks(8), Some(128.0));
+        assert_eq!(crate::graphics::shader_shadow_blocks(16), Some(256.0));
     }
 
     #[test]

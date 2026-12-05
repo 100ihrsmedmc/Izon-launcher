@@ -2,7 +2,26 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
-## Unreleased
+## 4.0.0 (2026-12-03)
+
+### Added
+- Video Settings > Shaders > **Shader Shadow Distance** (the old "Shader Render Distance"): full
+  pack effects and shadows within this many chunks; farther chunks keep the pack's lighting
+  without the shadow work. The pack's `shadowDistance` const is capped to the same distance as
+  it loads (`Pack::with_shadow_distance`), and the shadow pass reaches only that near tier, so a
+  far chunk never samples a map that does not cover it. Chunks past it are no longer drawn by
+  the plain pipelines: the render distance is never shortened.
+- A shadow map larger than the memory iOS leaves the app is capped (2048 px under 4 GiB of
+  headroom, 1024 under 2), with a line in the log.
+- `crates/horizon-client-render/src/apple.rs`: the capabilities the renderer reads from the
+  adapter (Metal, unified memory, indirect multi-draw, timestamps, texture limit, cores) and
+  from `os_proc_available_memory`, logged once at startup (`apple: ...`), with a fallback for
+  every optional path. Nothing is chosen from a model name.
+
+### Fixed
+- (see below) the far tile's black square/wedge, the sky cube inside the far plane, and a flat
+  terrain face's own normal, from the 2.0.0 work carried into this release.
+
 
 ### Fixed
 - A shader pack's terrain no longer paints a black one-block square (or, from another angle, a

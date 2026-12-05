@@ -1043,6 +1043,12 @@ impl Default for Graphics {
         }
     }
 }
+/// The shader shadow distance in blocks: `chunks` chunks, or `None` on Auto (the pack's own).
+/// Within it the pack's shadows reach; past it chunks keep the pack's lighting without them.
+pub fn shader_shadow_blocks(chunks: u32) -> Option<f32> {
+    (chunks > 0).then_some(chunks as f32 * 16.0)
+}
+
 fn bool_text(v: bool) -> &'static str {
     if v { "true" } else { "false" }
 }
@@ -1437,6 +1443,22 @@ mod tests {
         // Turned back on by hand, it is stale again.
         g.dynamic_resolution = true;
         assert!(g.ios_shader_mode_stale());
+    }
+
+    /// The shader shadow distance is the near tier's size: saved with the settings, read
+    /// back, and clamped to 128 chunks so a hand-edited file cannot ask for a shadow map the
+    /// renderer never builds.
+    #[test]
+    fn the_shader_shadow_distance_round_trips_and_clamps() {
+        let mut g = Graphics::default();
+        g.parse_into("shaderRenderDistance:8\n");
+        assert_eq!(g.shader_render_distance, 8);
+        assert!(g.serialize().contains("shaderRenderDistance:8\n"));
+        g.parse_into("shaderRenderDistance:900\n");
+        assert_eq!(g.shader_render_distance, 128);
+        g.parse_into("shaderRenderDistance:0\n");
+        assert_eq!(g.shader_render_distance, 0);
+        assert!(g.serialize().contains("shaderRenderDistance:0\n"));
     }
 
     /// UI Brightness is saved in nits, 0 for Auto. An older file's share of Paper White reads

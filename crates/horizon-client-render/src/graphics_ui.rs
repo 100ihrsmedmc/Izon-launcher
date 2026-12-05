@@ -119,7 +119,8 @@ pub enum H {
     ShadowCache,
     /// Opens the shader pack list (`options_ui::Page::ShaderPacks`).
     ShaderPacks,
-    /// Independent render distance for shader packs (0 = use normal render distance).
+    /// The near tier a shader pack's shadows reach, in chunks (0 = the pack's own): past it
+    /// chunks keep the pack's lighting without the shadow work.
     ShaderRenderDistance,
     GraphicsApi,
     TranslucentBatching,
@@ -547,7 +548,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                     h(
                         H::ShaderRenderDistance,
                         None,
-                        "Shader terrain this many chunks out; farther terrain draws plain.",
+                        "Shadows this far; farther chunks keep the pack's light without shadow work.",
                     ),
                     h(
                         H::ShadowCache,
@@ -983,8 +984,8 @@ impl H {
             // A press across the row, as Calibrate...: the list it opens shows the pick.
             H::ShaderPacks => Text::literal(lang::get("Shader Packs...")),
             H::ShaderRenderDistance => match g.shader_render_distance {
-                0 => labelled("Shader Render Distance", "Auto"),
-                n => labelled("Shader Render Distance", lang::tr("%s chunks", &[&n])),
+                0 => labelled("Shader Shadow Distance", "Auto"),
+                n => labelled("Shader Shadow Distance", lang::tr("%s chunks", &[&n])),
             },
             H::GraphicsApi => labelled("Graphics API", g.api.label()),
             // These two are greyed out where the device can't (`Item::blocked`): Off, as

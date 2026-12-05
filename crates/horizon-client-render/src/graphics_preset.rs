@@ -193,8 +193,14 @@ mod tests {
         let mut s = Settings::default();
         apply_preset(Preset::Performance, &mut s);
         assert_eq!(s.horizon.upscaling, Upscaling::Quality);
-        assert!(s.horizon.taa, "the upscaler needs TAA's history to put the picture back");
-        assert_eq!(s.horizon.resolution_scale, 100, "the ratio does the scaling, not the percent");
+        assert!(
+            s.horizon.taa,
+            "the upscaler needs TAA's history to put the picture back"
+        );
+        assert_eq!(
+            s.horizon.resolution_scale, 100,
+            "the ratio does the scaling, not the percent"
+        );
 
         apply_preset(Preset::FullPerformance, &mut s);
         assert_eq!(s.horizon.upscaling, Upscaling::Performance);

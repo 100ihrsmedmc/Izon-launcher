@@ -4,13 +4,13 @@
 #![forbid(unsafe_code)]
 extern crate self as horizon_client;
 pub use horizon_client_lib::*;
-pub mod perf_log;
 pub mod entry;
 pub mod game;
 mod horizon_look;
 #[cfg(target_os = "ios")]
 pub mod ios;
 pub mod mod_api;
+pub mod perf_log;
 
 #[cfg(test)]
 mod brewing_speed_load_tests;

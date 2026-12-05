@@ -3,8 +3,8 @@
 //! phase it is in; the platform's watcher reads both and writes them, with the loop thread's
 //! stack, so the log says which part froze rather than only that something did.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::Instant;
 
 /// What the frame loop is doing. `mark` before a step that may take long.
@@ -114,7 +114,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(30));
         set_active(true);
         let (stalled, _) = stalled();
-        assert!(stalled < 25, "the background time is not a stall: {stalled} ms");
+        assert!(
+            stalled < 25,
+            "the background time is not a stall: {stalled} ms"
+        );
     }
 
     #[test]
