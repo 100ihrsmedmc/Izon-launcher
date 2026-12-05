@@ -237,7 +237,7 @@ struct MinecraftFilesTests {
         } catch {
             check(false, "needed bytes: \(error)")
         }
-        check(MinecraftFiles.gigabytes(1_500_000_000) == "1.5 ГБ", "bytes are shown in gigabytes")
+        check(MinecraftFiles.gigabytes(1_500_000_000) == "1.5 GB", "bytes are shown in gigabytes")
 
         if failures == 0 {
             print("Minecraft file tests passed")
