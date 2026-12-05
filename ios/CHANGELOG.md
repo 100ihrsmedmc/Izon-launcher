@@ -2,6 +2,25 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## Unreleased
+
+### Fixed
+- Mods > Horizon: the registry's GitHub Pages address has answered 404 (a "Site not found" web
+  page) since the registry repository became private, and the page parsed that page as JSON, so
+  it said "The data couldn't be read because it isn't in the correct format". It now reads the
+  registry's public CDN index (`dl.playhorizon.dev/mods/pages/index.json`), checks the HTTP
+  status, content type and schema before parsing, and names a 404, a web page, empty or
+  malformed JSON, a newer schema and an empty registry for what they are. It keeps the last
+  good index and falls back to it, then to a copy a licensed build carries. 79 projects load:
+  59 content mods, 6 resource packs and 14 shader packs.
+- Mods > Horizon: files and icons are read from the registry's public CDN; a file URL from
+  anywhere else is refused. A content mod must be a `.hmod` with no capability besides
+  `registries`, made for 26.3, and not revoked.
+- Mods > Modrinth: a resource pack must list 26.3 and a shader must have an Iris or OptiFine
+  version (as the desktop launcher asks), and a non-2xx answer or a web page is an error instead
+  of an empty list.
+
+
 ## 4.0.0 (2026-12-03)
 
 ### Added

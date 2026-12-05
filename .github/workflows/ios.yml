@@ -82,6 +82,13 @@ jobs:
             -o "$test_dir/minecraft-files-tests"
           "$test_dir/minecraft-files-tests"
 
+      - name: Registry tests
+        run: |
+          test_dir=$(mktemp -d)
+          swiftc ios/Horizon/Launcher/RegistryIndex.swift ios/Tests/RegistryTests.swift \
+            -o "$test_dir/registry-tests"
+          "$test_dir/registry-tests"
+
       - name: Rust for iOS
         run: |
           rustup toolchain install stable --profile minimal

@@ -345,13 +345,54 @@ struct ModsPage: View {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if let error = mods.registryError, mods.registry.isEmpty {
                 Note(text: error, color: HZ.danger)
-                Button("Retry") { Task { await mods.loadRegistry() } }.buttonStyle(HZButton(kind: .pill)).padding(.top, 8)
-            } else if items.isEmpty {
-                Note(text: "Horizon's registry has no \(kind == .mod ? "mods" : kind == .shader ? "shaders" : "resource packs") for this game yet.")
+                Button("Retry") { Task { await mods.loadRegistry() } }
+                    .buttonStyle(HZButton(kind: .pill)).padding(.top, 8)
             } else {
-                Hairline()
-                ForEach(Array(items.enumerated()), id: \.element.id) { i, item in itemRow(i + 1, item) }
+                if let notice = mods.registryNotice {
+                    Note(text: notice, color: HZ.danger)
+                    Button("Retry") { Task { await mods.loadRegistry() } }
+                        .buttonStyle(HZButton(kind: .pill)).padding(.bottom, 8)
+                }
+                if items.isEmpty {
+                    Note(text: "Horizon's registry has no \(kind == .mod ? "mods" : kind == .shader ? "shaders" : "resource packs") for this game yet.")
+                } else {
+                    Hairline()
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, item in itemRow(i + 1, item) }
+                }
+                registryFootnote
             }
+        }
+    }
+
+    /// What the registry holds and what this build leaves out, so a short list is not a mystery.
+    private var registryFootnote: some View {
+        let counts = ModKind.allCases.map { kind in
+            "\(mods.registry.filter { $0.kind == kind }.count) \(kind.title.lowercased())"
+        }
+        let skipped = mods.registrySkipped
+            .filter { $0.value > 0 }
+            .sorted { $0.key < $1.key }
+            .map { "\($0.value) \(skippedLabel($0.key))" }
+            .joined(separator: ", ")
+        var text = "Horizon's registry: " + counts.joined(separator: ", ") + "."
+        if !skipped.isEmpty { text += " Not offered on an iPhone: \(skipped)." }
+        if let source = mods.registrySource { text += " \(source.label)." }
+        return Text(text).font(HZ.sans(11)).foregroundStyle(HZ.faint)
+            .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+    }
+
+    private func skippedLabel(_ key: String) -> String {
+        switch key {
+        case "native-mod": return "native mods (compiled into the game, not installable here)"
+        case "modpack": return "modpacks"
+        case "datapack": return "data packs"
+        case "invalid": return "entries with an invalid field"
+        case "revoked": return "entries taken down"
+        default:
+            if key.hasSuffix("-no-version") {
+                return "\(key.dropLast("-no-version".count)) entries this build can't use"
+            }
+            return key
         }
     }
 
