@@ -375,7 +375,7 @@ struct ModsPage: View {
             .map { "\($0.value) \(skippedLabel($0.key))" }
             .joined(separator: ", ")
         var text = "Horizon's registry: " + counts.joined(separator: ", ") + "."
-        if !skipped.isEmpty { text += " Not offered on an iPhone: \(skipped)." }
+        if !skipped.isEmpty { text += " Left out: \(skipped)." }
         if let source = mods.registrySource { text += " \(source.label)." }
         return Text(text).font(HZ.sans(11)).foregroundStyle(HZ.faint)
             .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
@@ -387,7 +387,7 @@ struct ModsPage: View {
         case "modpack": return "modpacks"
         case "datapack": return "data packs"
         case "invalid": return "entries with an invalid field"
-        case "revoked": return "entries taken down"
+        case "revoked": return "taken down"
         default:
             if key.hasSuffix("-no-version") {
                 return "\(key.dropLast("-no-version".count)) entries this build can't use"
