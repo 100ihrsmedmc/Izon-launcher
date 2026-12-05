@@ -180,6 +180,30 @@ fn merge_draws(draws: &[[u32; 5]]) -> Vec<[u32; 5]> {
     out
 }
 
+/// The calls `draw_list` makes for `first..first + count`: one per entry, or, where
+/// multi-draw is emulated, one per page run after joining the entries that continue
+/// each other's vertices.
+fn draw_calls(
+    draws: &[[u32; 5]],
+    pages: &[(u32, Option<u32>)],
+    first: u32,
+    count: u32,
+    emulated: bool,
+) -> usize {
+    let (first, end) = (first as usize, (first + count) as usize);
+    if !emulated || count == 0 {
+        return count as usize;
+    }
+    let mut calls = 0;
+    let mut i = first;
+    while i < end {
+        let run = pages[i..end].iter().take_while(|&&p| p == pages[i]).count();
+        calls += merge_draws(&draws[i..i + run]).len();
+        i += run;
+    }
+    calls
+}
+
 /// Whether a far terrain tile lies outside the shader distance, and so draws plain.
 fn plain_lod(v: &lod::Visible, shader_blocks: f32) -> bool {
     shader_blocks > 0.0 && f64::from_bits(v.distance).sqrt() > f64::from(shader_blocks)
@@ -1636,10 +1660,6 @@ pub struct Renderer {
 
     /// Translucent draws for vanilla sections
     vanilla_translucent_draws: Vec<(u64, u32, [u32; 5], (u32, Option<u32>))>,
-
-    /// Visible sections split into shader/vanilla lists (cached for frame)
-    shader_visible_cache: Vec<resident::Visible>,
-    vanilla_visible_cache: Vec<resident::Visible>,
 }
 /// Every layer's mip levels, layer major (`first` is the first layer's
 /// index into `settings`), made by `MipmapGenerator`.
@@ -5234,8 +5254,6 @@ impl Renderer {
             vanilla_translucent: 0,
             vanilla_solid_runs: page_runs::PageRuns::default(),
             vanilla_translucent_draws: Vec::new(),
-            shader_visible_cache: Vec::new(),
-            vanilla_visible_cache: Vec::new(),
         })
     }
     /// The first-person hand's quads, which follow `first` quads of the entity buffer.
@@ -8663,7 +8681,8 @@ impl Renderer {
         };
 
         // Split visible sections by shader render distance if pack draws terrain
-        let (shader_visible, vanilla_visible) = if pack_terrain && frame.shader_render_distance > 0
+        let (shader_visible, mut vanilla_visible) = if pack_terrain
+            && frame.shader_render_distance > 0
         {
             let camera_vec = glam::Vec3::new(camera[0] as f32, camera[1] as f32, camera[2] as f32);
             split_by_shader_distance(
@@ -8676,10 +8695,6 @@ impl Renderer {
             (visible, vec![])
         };
 
-        // Cache for later use in draw list construction
-        self.shader_visible_cache = shader_visible.clone();
-        self.vanilla_visible_cache = vanilla_visible.clone();
-
         // Use shader_visible for existing draw list construction
         let mut visible = shader_visible;
 
@@ -8688,7 +8703,7 @@ impl Renderer {
         visible_lods.clear();
         if frame.title {
             visible.clear();
-            self.vanilla_visible_cache.clear();
+            vanilla_visible.clear();
         } else {
             visible_lods.extend(
                 self.lods
@@ -8809,7 +8824,7 @@ impl Renderer {
         // Use original_visible_len for listed to account for all visible sections before split
         let listed = original_visible_len + visible_lods.len();
         // Instance buffer must hold: shader sections + LODs + shadow sections + vanilla sections
-        let instances = listed + shadow_visible.len() + self.vanilla_visible_cache.len();
+        let instances = listed + shadow_visible.len() + vanilla_visible.len();
         if instances as u64 > self.instance_capacity {
             self.instance_capacity = (instances as u64).next_power_of_two();
             self.instances = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -8859,12 +8874,11 @@ impl Renderer {
         );
 
         // Add vanilla section origins after shader+LODs+shadow sections
-        if !self.vanilla_visible_cache.is_empty() {
-            self.origins
-                .extend(self.vanilla_visible_cache.iter().map(|v| {
-                    let code = fade_code(sections.get(v.slot), &v.key);
-                    section_instance(v.origin, code, visibility(v.key))
-                }));
+        if !vanilla_visible.is_empty() {
+            self.origins.extend(vanilla_visible.iter().map(|v| {
+                let code = fade_code(sections.get(v.slot), &v.key);
+                section_instance(v.origin, code, visibility(v.key))
+            }));
         }
 
         if !self.origins.is_empty() {
@@ -9323,8 +9337,7 @@ impl Renderer {
         self.vanilla_solid_runs.clear();
         self.vanilla_translucent_draws.clear();
         let plain_tiles = visible_lods.iter().any(|v| plain_lod(v, shader_blocks));
-        if (!self.vanilla_visible_cache.is_empty() || plain_tiles) && pack_terrain {
-            let vanilla_visible = &self.vanilla_visible_cache;
+        if (!vanilla_visible.is_empty() || plain_tiles) && pack_terrain {
             // The instance list holds the shader's sections, then the far tiles, then the
             // shadow camera's, then these (`origins`, above).
             let first_instance =
@@ -9352,7 +9365,9 @@ impl Renderer {
                         self.layout.min_y() + v.key.1 * 16,
                         v.key.2 * 16,
                     ];
-                    if !s.sort.is_sorted()
+                    let scheduled = count > 0
+                        && (instance as usize + count - self.translucency_cursor) % count < budget;
+                    if (!s.sort.is_sorted() || scheduled)
                         && let Some(indices) =
                             s.sort
                                 .update(camera.to_array(), origin, &mut self.translucent_sorter)
@@ -9402,7 +9417,9 @@ impl Renderer {
                         .push_in(group, v.distance, s.page, before, len, [0; 3]);
                 }
                 if let Some((index_page, index_start)) = s.sorted_indices {
-                    if !s.sort.is_sorted()
+                    let scheduled = count > 0
+                        && (instance as usize + count - self.translucency_cursor) % count < budget;
+                    if (!s.sort.is_sorted() || scheduled)
                         && let Some(indices) = s.sort.update_lod(
                             camera.to_array(),
                             v.key.origin(),
@@ -9466,8 +9483,8 @@ impl Renderer {
         }
 
         // Metal replays a multi-draw as one draw call per entry.
-        let mut section_draw_calls = if self.multi_draw && self.info.backend != wgpu::Backend::Metal
-        {
+        let indirect_multi = self.multi_draw && self.info.backend != wgpu::Backend::Metal;
+        let mut section_draw_calls = if indirect_multi {
             (0..section_draws)
                 .filter(|&i| {
                     i == 0
@@ -9477,7 +9494,29 @@ impl Renderer {
                 })
                 .count()
         } else {
-            section_draws
+            draw_calls(
+                &self.draws,
+                &self.draw_pages,
+                0,
+                section_draws as u32,
+                self.profile.emulated_multi_draw,
+            )
+        };
+        // The far sections' own list, drawn by the plain pipelines.
+        section_draw_calls += if indirect_multi {
+            (self.vanilla_first as usize..(self.vanilla_first + self.vanilla_solid) as usize)
+                .filter(|&i| {
+                    i == self.vanilla_first as usize || self.draw_pages[i] != self.draw_pages[i - 1]
+                })
+                .count()
+        } else {
+            draw_calls(
+                &self.draws,
+                &self.draw_pages,
+                self.vanilla_first,
+                self.vanilla_solid,
+                self.profile.emulated_multi_draw,
+            )
         };
         // GPU culling's draw calls, one per page; its draws come back with its statistics
         // (`GpuCulling::copy_stats`).
@@ -13048,6 +13087,21 @@ mod tests {
         assert!(!joins(a, [6, 1, 0, 6, 8]));
         assert!(!joins(a, [6, 1, 0, 9, 7]));
         assert!(!joins(a, [6, 1, 4, 6, 7]));
+    }
+
+    /// The statistic counts what `draw_list` issues: page runs joined on an emulating
+    /// backend, one call per entry elsewhere.
+    #[test]
+    fn the_draw_call_count_follows_the_backend() {
+        use super::*;
+
+        let draws = [[6, 1, 0, 0, 7], [12, 1, 0, 6, 7], [6, 1, 0, 40, 7]];
+        let pages = [(1, None), (1, None), (2, None)];
+        // Same page: the first two join; the third opens another page.
+        assert_eq!(draw_calls(&draws, &pages, 0, 3, true), 2);
+        assert_eq!(draw_calls(&draws, &pages, 0, 3, false), 3);
+        assert_eq!(draw_calls(&draws, &pages, 0, 0, true), 0);
+        assert_eq!(draw_calls(&draws, &pages, 1, 2, true), 2);
     }
 
     /// Far tiles past the shader distance draw plain; inside it, and with Auto (0), the
