@@ -963,9 +963,10 @@ pub struct Graphics {
     /// not `shaderPack`, which versions before the clean-room rewrite saved and which stays
     /// ignored.
     pub shader_pack: String,
-    /// Shader-specific render distance override, in chunks (2..128); 0 uses normal render_distance.
-    /// When non-zero and a shader pack is active, this value is passed to shaders instead of the
-    /// standard render distance, allowing independent control for performance.
+    /// Shader shadow distance, in chunks (0: Auto, the pack's own `shadowDistance`). With a
+    /// pack, sections within it take the pack's shadows and the shadow pass reaches no further;
+    /// farther sections keep the pack's lighting without shadow sampling. The render distance
+    /// is not changed.
     pub shader_render_distance: u32,
     /// A preset another program asked for (`presetRequest:performance`, the iOS launcher's
     /// switch), applied once by `Settings::load` and cleared there. Never saved: the file holds
