@@ -128,6 +128,26 @@ mod tests {
         (grouped, draws, pages)
     }
 
+    /// A group draws before the next one: the far sections' opaque quads (group 0) come
+    /// first, so one pass draws them with the opaque pipeline and the rest cutout.
+    #[test]
+    fn a_group_draws_before_the_next_one() {
+        let (mut grouped, mut draws, mut pages) = (PageRuns::default(), Vec::new(), Vec::new());
+        for (n, (group, count)) in [(1u8, 2u32), (0, 3), (1, 1)].into_iter().enumerate() {
+            let start = draws.len();
+            for k in 0..count {
+                draws.push([n as u32, k, 0, 0, 0]);
+                pages.push((0, None));
+            }
+            grouped.push_in(group, bits(16.0), 0, start, count as usize, [0; 3]);
+        }
+        let runs: Vec<_> = grouped.regroup(&mut draws, &mut pages, 0).to_vec();
+        let groups: Vec<u64> = runs.iter().map(|r| r.key >> GROUP_SHIFT).collect();
+        assert_eq!(groups, [0, 1, 1]);
+        assert_eq!((runs[0].start, runs[0].len), (0, 3));
+        assert!(draws[..3].iter().all(|d| d[0] == 1));
+    }
+
     #[test]
     fn a_band_draws_each_page_once_keeping_the_order_inside_it() {
         let (mut grouped, mut draws, mut pages) = list(&[

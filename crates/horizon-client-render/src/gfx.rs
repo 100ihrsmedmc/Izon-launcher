@@ -161,6 +161,30 @@ fn section_distance_to_camera(section_key: (i32, i32, i32), camera: glam::Vec3, 
     (section_center - camera).length()
 }
 
+/// Whether `b` continues `a`'s vertices: same page (the caller's run), same instance,
+/// index start 0, and its base right after `a`'s quads.
+fn joins(a: [u32; 5], b: [u32; 5]) -> bool {
+    a[2] == 0 && b[2] == 0 && a[4] == b[4] && b[3] == a[3] + a[0]
+}
+
+/// The entries of one page that continue each other's vertices, as one call each: where
+/// the backend has no indirect multi-draw (Metal, GL) every entry is a call of its own.
+fn merge_draws(draws: &[[u32; 5]]) -> Vec<[u32; 5]> {
+    let mut out: Vec<[u32; 5]> = Vec::with_capacity(draws.len());
+    for &d in draws {
+        match out.last_mut() {
+            Some(last) if joins(*last, d) => last[0] += d[0],
+            _ => out.push(d),
+        }
+    }
+    out
+}
+
+/// Whether a far terrain tile lies outside the shader distance, and so draws plain.
+fn plain_lod(v: &lod::Visible, shader_blocks: f32) -> bool {
+    shader_blocks > 0.0 && f64::from_bits(v.distance).sqrt() > f64::from(shader_blocks)
+}
+
 /// Splits visible sections into two lists based on shader render distance.
 /// Returns (shader_sections, vanilla_sections).
 /// If shader_distance_chunks == 0 (Auto), all sections go to shader path.
@@ -238,6 +262,7 @@ pub(crate) mod core_lines;
 pub(crate) mod core_sky;
 pub(crate) mod core_text;
 mod cull;
+mod device_profile;
 mod dx12_compiler;
 mod end_sky;
 pub mod entity_skin;
@@ -1389,6 +1414,8 @@ pub struct Renderer {
     /// `DrawIndexedIndirectArgs` for this frame's solid then translucent draws.
     indirect: wgpu::Buffer,
     indirect_capacity: u64,
+    /// The far sections' opaque solid draws, which come first (`split_solid`).
+    vanilla_opaque: u32,
     /// The far sections' draws, outside the shader distance.
     vanilla_indirect: wgpu::Buffer,
     vanilla_indirect_capacity: u64,
@@ -1540,6 +1567,8 @@ pub struct Renderer {
     /// Where a screenshot's frame is drawn when the swapchain cannot be read back.
     readback: readback::Readback,
     pub info: wgpu::AdapterInfo,
+    /// What the adapter and its backend offer, read once (`device_profile`).
+    profile: device_profile::Profile,
     pub suspended: bool,
     /// Consecutive frames whose surface acquisition failed validation. The
     /// first gets the swapchain a fresh configuration; later ones reattach
@@ -4658,6 +4687,19 @@ impl Renderer {
             .flags
             .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION);
         let flat_wanted = flat::wanted(&adapter, &device);
+        let multi_draw = device
+            .features()
+            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
+            && indirect_execution;
+        let profile = device_profile::Profile::detect(&adapter.get_info(), multi_draw);
+        log::info!(
+            "Horizon: GPU profile {:?} for {} ({:?}): multi-draw {}, flat at any count {}",
+            profile.apple,
+            adapter.get_info().name,
+            adapter.get_info().backend,
+            !profile.emulated_multi_draw,
+            profile.flat_any_count,
+        );
         // Metal draws solid terrain in two passes (`split_solid`): meshes put all
         // their opaque quads first, so each pass draws its part in a run or two.
         crate::mesher::group_parts(adapter.get_info().backend == wgpu::Backend::Metal);
@@ -4681,7 +4723,7 @@ impl Renderer {
             // so Metal draws vanilla terrain flat at any count.
             let min_sections = if flat::is_broken_intel_vulkan(&info)
                 || flat::is_adreno_dx12(&info)
-                || info.backend == wgpu::Backend::Metal
+                || profile.flat_any_count
                 || std::env::var("HORIZON_FLAT_DRAWS").as_deref() == Ok("1")
             {
                 0
@@ -4771,10 +4813,6 @@ impl Renderer {
                     &sprite_constants,
                 )
             });
-        let multi_draw = device
-            .features()
-            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
-            && indirect_execution;
         let batchable = translucent_batchable(&adapter.get_info(), multi_draw);
         crate::graphics::offer_translucent_batching(batchable);
         let translucent_batching = batchable && translucent_batching;
@@ -5088,6 +5126,7 @@ impl Renderer {
             translucency_cursor: 0,
             indirect,
             indirect_capacity: 1024,
+            vanilla_opaque: 0,
             vanilla_indirect,
             vanilla_indirect_capacity: 1024,
             multi_draw,
@@ -5160,6 +5199,7 @@ impl Renderer {
             post_effects: None,
             readback: readback::Readback::default(),
             info,
+            profile,
             suspended: !drawable_size(size.width, size.height, max_side),
             acquire_validation_failures: 0,
             surface_unconfigured: false,
@@ -6219,6 +6259,12 @@ impl Renderer {
             if self.multi_draw {
                 let offset = (i - base as usize) as u64 * 20;
                 pass.multi_draw_indexed_indirect(indirect, offset, run as u32);
+            } else if self.profile.emulated_multi_draw
+                && draws[i..i + run].windows(2).any(|w| joins(w[0], w[1]))
+            {
+                for d in &merge_draws(&draws[i..i + run]) {
+                    pass.draw_indexed(d[2]..d[2] + d[0], d[3] as i32, d[4]..d[4] + 1);
+                }
             } else {
                 for d in &draws[i..i + run] {
                     pass.draw_indexed(d[2]..d[2] + d[0], d[3] as i32, d[4]..d[4] + 1);
@@ -8608,6 +8654,13 @@ impl Renderer {
 
         // Store original visible count BEFORE split for instance buffer sizing
         let original_visible_len = visible.len();
+        // The shader distance in blocks, for the far tiles below (0: every section is the
+        // shader's, as with Auto).
+        let shader_blocks = if pack_terrain && frame.shader_render_distance > 0 {
+            frame.shader_render_distance as f32 * 16.0
+        } else {
+            0.0
+        };
 
         // Split visible sections by shader render distance if pack draws terrain
         let (shader_visible, vanilla_visible) = if pack_terrain && frame.shader_render_distance > 0
@@ -8635,6 +8688,7 @@ impl Renderer {
         visible_lods.clear();
         if frame.title {
             visible.clear();
+            self.vanilla_visible_cache.clear();
         } else {
             visible_lods.extend(
                 self.lods
@@ -8880,7 +8934,7 @@ impl Renderer {
         // ones (`Part`), each solid pass drawing its own: `[..opaque_draws]`,
         // then the rest; phase 2 likewise. A fading list's quads all draw in the
         // cutout pass.
-        let split_solid = self.info.backend == wgpu::Backend::Metal && !warp_on;
+        let split_solid = self.profile.split_solid && !warp_on;
         let parts = |fading: bool| -> &'static [(u8, Quads)] {
             match (split_solid, fading) {
                 (false, _) => &[(0, Quads::All)],
@@ -8974,9 +9028,13 @@ impl Renderer {
         // Distant terrain tiles are occlusion tested as sections are, with their meshes'
         // bounds, but for those fading or with a stand-in (`lod::Tile::cull_bounds`).
         for (i, v) in visible_lods.iter().enumerate() {
+            // Outside the shader distance, a tile draws with the plain pipelines, below.
+            if plain_lod(v, shader_blocks) {
+                continue;
+            }
             let tile = &self.lods[&v.key];
             let s = tile.drawn();
-            let index = visible.len() + i;
+            let index = original_visible_len + i;
             let tested = cull.as_ref().and(tile.cull_bounds(v.fade));
             let slot = cull::TILE | tile.cull_slot;
             let first_phase = tested.is_none() || cull.as_ref().is_some_and(|c| c.first(slot));
@@ -9062,7 +9120,7 @@ impl Renderer {
         // LevelRenderer: nearby sections each frame, plus a rotating eighth
         // (at least 15) of the visible list. Cached views avoid needless sorts.
         self.translucent_draws.clear();
-        let count = visible.len() + visible_lods.len();
+        let count = original_visible_len + visible_lods.len();
         let budget = (count / 8).max(15).min(count);
         self.translucency_cursor %= count.max(1);
         for (i, v) in visible.iter().enumerate().rev() {
@@ -9108,7 +9166,10 @@ impl Renderer {
         // key): tiles' water only needs sorting in when there is some.
         let section_translucent = self.translucent_draws.len();
         for (i, v) in visible_lods.iter().enumerate() {
-            let instance = visible.len() + i;
+            if plain_lod(v, shader_blocks) {
+                continue;
+            }
+            let instance = original_visible_len + i;
             let tile = self.lods.get_mut(&v.key).expect("visible resident tile");
             let s = tile.drawn_mut();
             if let Some((index_page, index_start)) = s.sorted_indices {
@@ -9258,25 +9319,33 @@ impl Renderer {
         self.vanilla_first = self.draws.len() as u32;
         self.vanilla_solid = 0;
         self.vanilla_translucent = 0;
+        self.vanilla_opaque = 0;
         self.vanilla_solid_runs.clear();
         self.vanilla_translucent_draws.clear();
-        if !self.vanilla_visible_cache.is_empty() && pack_terrain {
+        let plain_tiles = visible_lods.iter().any(|v| plain_lod(v, shader_blocks));
+        if (!self.vanilla_visible_cache.is_empty() || plain_tiles) && pack_terrain {
             let vanilla_visible = &self.vanilla_visible_cache;
             // The instance list holds the shader's sections, then the far tiles, then the
             // shadow camera's, then these (`origins`, above).
-            let first_instance = (visible.len() + visible_lods.len() + shadow_visible.len()) as u32;
+            let first_instance =
+                (original_visible_len + visible_lods.len() + shadow_visible.len()) as u32;
             for (i, v) in vanilla_visible.iter().enumerate() {
                 let instance = first_instance + i as u32;
                 let s = self.sections.get_mut(v.slot);
-                let before = self.draws.len();
-                facing_runs(&s.sides, eye, v.origin, |first, quads| {
-                    let base = s.solid_base() + first * 4;
-                    self.draws.push([quads * 6, 1, 0, base, instance]);
-                    self.draw_pages.push((s.page, None));
-                });
-                let len = self.draws.len() - before;
-                self.vanilla_solid_runs
-                    .push(v.distance, s.page, before, len, [0; 3]);
+                for &(group, part) in parts(fade_code(s, &v.key) != 0) {
+                    let before = self.draws.len();
+                    facing_runs_from(&s.sides, eye, mirror_low, v.origin, part, |first, quads| {
+                        let base = s.solid_base() + first * 4;
+                        self.draws.push([quads * 6, 1, 0, base, instance]);
+                        self.draw_pages.push((s.page, None));
+                    });
+                    let len = self.draws.len() - before;
+                    if group == 0 {
+                        self.vanilla_opaque += len as u32;
+                    }
+                    self.vanilla_solid_runs
+                        .push_in(group, v.distance, s.page, before, len, [0; 3]);
+                }
                 if let Some((index_page, index_start)) = s.sorted_indices {
                     let origin = [
                         v.key.0 * 16,
@@ -9287,6 +9356,58 @@ impl Renderer {
                         && let Some(indices) =
                             s.sort
                                 .update(camera.to_array(), origin, &mut self.translucent_sorter)
+                    {
+                        self.uploads.buffer(
+                            &mut encoder,
+                            self.sorted_indices.buffer(index_page),
+                            index_start * 4,
+                            bytemuck::cast_slice(indices),
+                        );
+                    }
+                    let (page, first) = s.translucent_at;
+                    self.vanilla_translucent_draws.push((
+                        v.distance,
+                        instance,
+                        [
+                            s.translucent * 6,
+                            1,
+                            index_start as u32,
+                            first as u32,
+                            instance,
+                        ],
+                        (page, Some(index_page)),
+                    ));
+                }
+            }
+            // Far terrain tiles outside the shader distance draw as the sections do.
+            for (i, v) in visible_lods.iter().enumerate() {
+                if !plain_lod(v, shader_blocks) {
+                    continue;
+                }
+                let instance = (original_visible_len + i) as u32;
+                let tile = self.lods.get_mut(&v.key).expect("visible resident tile");
+                let s = tile.drawn_mut();
+                for &(group, part) in parts(v.fade != 0) {
+                    let before = self.draws.len();
+                    facing_runs_from(&s.sides, eye, mirror_low, v.origin, part, |first, quads| {
+                        let base = s.solid_base() + first * 4;
+                        self.draws.push([quads * 6, 1, 0, base, instance]);
+                        self.draw_pages.push((s.page, None));
+                    });
+                    let len = self.draws.len() - before;
+                    if group == 0 {
+                        self.vanilla_opaque += len as u32;
+                    }
+                    self.vanilla_solid_runs
+                        .push_in(group, v.distance, s.page, before, len, [0; 3]);
+                }
+                if let Some((index_page, index_start)) = s.sorted_indices {
+                    if !s.sort.is_sorted()
+                        && let Some(indices) = s.sort.update_lod(
+                            camera.to_array(),
+                            v.key.origin(),
+                            &mut self.translucent_sorter,
+                        )
                     {
                         self.uploads.buffer(
                             &mut encoder,
@@ -10461,6 +10582,20 @@ impl Renderer {
                     pass.set_vertex_buffer(1, self.instances.slice(..));
                     self.draw_solid_sections(&mut pass, &self.indirect, 0, 0, solid_draws);
                 }
+                // Outside the shader distance: the same faces, the plain mirrored pipeline.
+                if self.vanilla_solid > 0 {
+                    pass.set_pipeline(&self.solid_mirror);
+                    self.draw_list(
+                        &mut pass,
+                        &self.draws,
+                        &self.draw_pages,
+                        &self.vanilla_indirect,
+                        self.vanilla_first,
+                        self.vanilla_first,
+                        self.vanilla_solid,
+                        self.flat.is_some(),
+                    );
+                }
                 drop(pass);
                 reflection = Some(mirror.color.clone());
             }
@@ -10513,7 +10648,7 @@ impl Renderer {
         // Two solid passes only where a discard costs the GPU its hidden surface
         // removal: Apple's tiled GPUs, behind Metal. Elsewhere the second pass
         // would double the solid draw calls and vertex work for nothing.
-        let split_solid = self.info.backend == wgpu::Backend::Metal && !warp_on;
+        let split_solid = self.profile.split_solid && !warp_on;
         let translucent_pipeline = match warped {
             Some(w) => &w.translucent,
             None => material.map_or(&self.translucent, |(m, _)| &m.translucent),
@@ -10989,6 +11124,43 @@ impl Renderer {
                                 }
                             }
                         }
+                    }
+                }
+            }
+            // The far sections' solid quads, in the pipelines vanilla draws them with:
+            // opaque then cutout, as the sections within the shader distance on Metal.
+            if self.vanilla_solid > 0 && pack_terrain && frame.shader_render_distance > 0 {
+                pass.split(self.own_timing.as_mut(), "vanilla solid terrain");
+                pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
+                pass.set_bind_group(0, &self.group, &[]);
+                if let Some(group) = warp_group {
+                    pass.set_bind_group(2, group, &[]);
+                }
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                // These are `self.solid`'s pipelines, built for the flat layout when it exists.
+                let pulled = self.flat.is_some();
+                let (opaque, cutout) = (self.vanilla_opaque, self.vanilla_solid);
+                let ranges: &[(&wgpu::RenderPipeline, u32, u32)] = if split_solid {
+                    &[
+                        (self.solid_opaque.get(hdr), 0, opaque),
+                        (self.solid_cutout.get(hdr), opaque, cutout),
+                    ]
+                } else {
+                    &[(self.solid.get(hdr), 0, cutout)]
+                };
+                for &(pipeline, first, end) in ranges {
+                    if end > first {
+                        pass.set_pipeline(pipeline);
+                        self.draw_list(
+                            &mut pass,
+                            &self.draws,
+                            &self.draw_pages,
+                            &self.vanilla_indirect,
+                            self.vanilla_first,
+                            self.vanilla_first + first,
+                            end - first,
+                            pulled,
+                        );
                     }
                 }
             }
@@ -11535,13 +11707,13 @@ impl Renderer {
                 }
             }
 
-            // Sections outside the shader distance, with the plain pipelines: their solid
-            // quads, then their translucent ones back to front, from their own list (a flat
-            // frame draws the shader's through its tables, not an indirect buffer).
-            if self.vanilla_solid > 0 && pack_terrain && frame.shader_render_distance > 0 {
-                pass.split(self.own_timing.as_mut(), "vanilla solid terrain");
-                pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
-                pass.set_pipeline(self.solid.get(hdr));
+            // Sections outside the shader distance, after the shader's translucent ones
+            // (their water is blended over it), from their own list: a flat frame draws
+            // the shader's through its tables, not an indirect buffer.
+            if self.vanilla_translucent > 0 && pack_terrain && frame.shader_render_distance > 0 {
+                pass.split(self.own_timing.as_mut(), "vanilla translucent terrain");
+                pass.stage(self.own_timing.as_mut(), "vanilla translucent terrain");
+                pass.set_pipeline(&self.translucent);
                 pass.set_bind_group(0, &self.group, &[]);
                 if let Some(group) = warp_group {
                     pass.set_bind_group(2, group, &[]);
@@ -11553,26 +11725,11 @@ impl Renderer {
                     &self.draw_pages,
                     &self.vanilla_indirect,
                     self.vanilla_first,
-                    self.vanilla_first,
-                    self.vanilla_solid,
-                    false,
+                    self.vanilla_first + self.vanilla_solid,
+                    self.vanilla_translucent,
+                    self.flat.is_some(),
                 );
-                if self.vanilla_translucent > 0 {
-                    pass.split(self.own_timing.as_mut(), "vanilla translucent terrain");
-                    pass.stage(self.own_timing.as_mut(), "vanilla translucent terrain");
-                    pass.set_pipeline(&self.translucent);
-                    self.draw_list(
-                        &mut pass,
-                        &self.draws,
-                        &self.draw_pages,
-                        &self.vanilla_indirect,
-                        self.vanilla_first,
-                        self.vanilla_first + self.vanilla_solid,
-                        self.vanilla_translucent,
-                        false,
-                    );
-                    pass.split(self.own_timing.as_mut(), "after vanilla");
-                }
+                pass.split(self.own_timing.as_mut(), "after vanilla");
             }
 
             // LevelRenderer.executeTranslucentAfterTerrain: vanilla's
@@ -12875,6 +13032,49 @@ mod frame_policy_tests;
 
 #[cfg(test)]
 mod tests {
+    /// Entries of one page that continue each other's vertices join into one call, which
+    /// is what a backend without indirect multi-draw (Metal) draws them as.
+    #[test]
+    fn draws_that_continue_each_other_join_on_an_emulating_backend() {
+        use super::*;
+
+        let (a, b) = ([6, 1, 0, 0, 7], [12, 1, 0, 6, 7]);
+        assert!(joins(a, b));
+        assert_eq!(
+            merge_draws(&[a, b, [6, 1, 0, 20, 7]]),
+            vec![[18, 1, 0, 0, 7], [6, 1, 0, 20, 7]]
+        );
+        // Another section's instance, a gap in the vertices, sorted indices: no join.
+        assert!(!joins(a, [6, 1, 0, 6, 8]));
+        assert!(!joins(a, [6, 1, 0, 9, 7]));
+        assert!(!joins(a, [6, 1, 4, 6, 7]));
+    }
+
+    /// Far tiles past the shader distance draw plain; inside it, and with Auto (0), the
+    /// pack draws them as it always did.
+    #[test]
+    fn far_tiles_past_the_shader_distance_draw_plain() {
+        use super::*;
+
+        let tile = |blocks: f64| lod::Visible {
+            key: crate::lod::TileKey {
+                x: 0,
+                z: 0,
+                level: 0,
+            },
+            distance: (blocks * blocks).to_bits(),
+            origin: [0.0; 3],
+            fade: 0,
+            old: false,
+        };
+        assert!(plain_lod(&tile(200.0), 128.0));
+        assert!(!plain_lod(&tile(100.0), 128.0));
+        assert!(
+            !plain_lod(&tile(200.0), 0.0),
+            "Auto leaves every tile to the pack"
+        );
+    }
+
     /// Sections beyond the shader distance keep the plain pipelines: the split measures the
     /// distance from the camera to each section's centre, in blocks (16 to a chunk).
     #[test]
