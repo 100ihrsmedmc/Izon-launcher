@@ -25,8 +25,9 @@ shadow tier that no longer leaks into the pack's render distance.
   chunks.
 
 ### Device support and docs
-- New [docs/ios-devices.md](../docs/ios-devices.md): device families that meet the iOS 17 floor,
-  the memory ceiling, recommended settings and a measurement plan. No device-wide fps promise.
+- New [docs/ios-devices.md](https://github.com/100ihrsmedmc/Izon-launcher/blob/v6.0.0/docs/ios-devices.md):
+  device families that meet the iOS 17 floor, the memory ceiling, recommended settings and a
+  measurement plan. No device-wide fps promise.
 - README, iOS README, MODS, TESTING and the verification page now match 6.0.0 and the 5.0.0
   device result.
 
