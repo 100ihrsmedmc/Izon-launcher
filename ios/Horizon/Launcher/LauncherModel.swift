@@ -38,8 +38,9 @@ final class LauncherSettings: ObservableObject {
     var lastWorld: String { get { prefs.lastWorld } set { prefs.lastWorld = newValue } }
     var prepareService: String { get { prefs.prepareService } set { prefs.prepareService = newValue } }
 
-    /// The most chunks this device's memory allows (`hz_max_render_distance`, the same figure
-    /// the game caps itself with; 0 means iOS reports no limit, and 32 is the launcher's own cap).
+    /// The most chunks this device's memory allows (`hz_max_render_distance`; 0 means iOS
+    /// reports no limit, and 32 is the launcher's own slider ceiling). This is the slider's
+    /// maximum only; a saved choice is never rewritten.
     static let memoryRenderDistance: Int = {
         let limit = Int(hz_max_render_distance())
         return limit > 0 ? limit : 32
@@ -47,10 +48,7 @@ final class LauncherSettings: ObservableObject {
 
     static func load() -> LauncherSettings {
         let data = try? Data(contentsOf: Paths.settings)
-        var prefs = data.flatMap { try? JSONDecoder().decode(LauncherPrefs.self, from: $0) } ?? LauncherPrefs()
-        // A distance saved on a phone with more room is capped here: the game caps itself too,
-        // but the slider should not offer what this device cannot hold.
-        prefs.renderDistance = min(prefs.renderDistance, Double(memoryRenderDistance))
+        let prefs = data.flatMap { try? JSONDecoder().decode(LauncherPrefs.self, from: $0) } ?? LauncherPrefs()
         return LauncherSettings(prefs)
     }
 

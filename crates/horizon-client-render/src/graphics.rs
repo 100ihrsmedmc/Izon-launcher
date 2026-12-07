@@ -748,36 +748,6 @@ pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
     distance
 }
 impl Graphics {
-    /// A phone gets one answer with a shader pack and another without. With a pack, draw at
-    /// Balanced and keep that fixed ratio: Auto-Tune raised it to Native, whose 8.1 ms frame left
-    /// most frames a little over the 8.33 ms slot, so ProMotion settled on 80. Without a pack the
-    /// same GPU has the whole frame and draws every pixel at 120.
-    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-    pub fn apply_ios_shader_mode(&mut self) {
-        if self.shader_pack.trim().is_empty() {
-            self.upscaling = Upscaling::Native;
-            self.taa = false;
-            self.dynamic_resolution = false;
-            self.target_fps = 120;
-        } else {
-            self.upscaling = Upscaling::Balanced;
-            self.taa = true;
-            // Not the governor: a pack holds eleven colour buffers, and a render size that moves
-            // rebuilds every one of them - the log showed a gigabyte going in a second and a frame
-            // that took 1624 ms. A fixed ratio costs nothing to hold.
-            self.dynamic_resolution = false;
-            self.target_fps = 60;
-        }
-    }
-    /// Whether the iOS shader mode still has to be applied: with a pack it holds a fixed ratio and
-    /// a sixty-frame target. `pickedShaderPack` in the graphics file is only one of the ways a pack
-    /// is chosen (the Shader packs screen, the startup menu and the launcher's switch set it
-    /// directly), so the mode is applied where the frame is observed, not only where the file is
-    /// read. Without a pack nothing is stale: the defaults are the phone's own.
-    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-    pub fn ios_shader_mode_stale(&self) -> bool {
-        !self.shader_pack.trim().is_empty() && (self.dynamic_resolution || self.target_fps != 60)
-    }
     /// `lod_distance` as far terrain uses it on this adapter.
     pub fn lod_distance_on(&self, info: &wgpu::AdapterInfo) -> u32 {
         lod_distance_capped(self.lod_distance, info)
@@ -906,9 +876,6 @@ pub struct Graphics {
     pub taa: bool,
     /// TAA upscaling; anything but `Native` comes with `taa` on.
     pub upscaling: Upscaling,
-    /// Whether the first seconds in a world pick the upscaler for the player, from the GPU time
-    /// they were given (`frame_autotune`).
-    pub auto_tune: bool,
     /// How much the upscaled picture is sharpened, 0..=100 (percent of the most).
     pub upscaling_sharpness: u32,
     /// F2 screenshots at this many times the game's resolution: 1, 2, 4 or 8.
@@ -1010,14 +977,10 @@ impl Default for Graphics {
             workers: 0,
             overlay: Overlay::Off,
             resolution_scale: 100,
-            // A phone's display is 120 Hz and its GPU is the side that runs out first: the
-            // governor holds the target by moving the resolution, which is the one thing that
-            // buys frames without taking the world away.
-            dynamic_resolution: cfg!(target_os = "ios"),
+            dynamic_resolution: false,
             target_fps: if cfg!(target_os = "ios") { 120 } else { 60 },
             fxaa: false,
             taa: cfg!(target_os = "ios"),
-            auto_tune: cfg!(target_os = "ios"),
             upscaling: if cfg!(target_os = "ios") {
                 Upscaling::Balanced
             } else {
@@ -1211,7 +1174,6 @@ impl Graphics {
                 "fxaa" => g.fxaa = flag(g.fxaa),
                 "taa" => g.taa = flag(g.taa),
                 "upscaling" => g.upscaling = Upscaling::parse(value),
-                "autoTune" => g.auto_tune = flag(g.auto_tune),
                 "upscalingSharpness" => {
                     g.upscaling_sharpness = number(g.upscaling_sharpness).min(100)
                 }
@@ -1239,11 +1201,7 @@ impl Graphics {
                 "batchTranslucent" => g.translucent_batching = flag(g.translucent_batching),
                 "hdrSmoothGradients" => g.hdr_smooth_gradients = flag(g.hdr_smooth_gradients),
                 "graphicsApi" => g.api = GraphicsApi::from_name(value).unwrap_or_default(),
-                "pickedShaderPack" => {
-                    g.shader_pack = value.to_owned();
-                    #[cfg(target_os = "ios")]
-                    g.apply_ios_shader_mode();
-                }
+                "pickedShaderPack" => g.shader_pack = value.to_owned(),
                 "shaderRenderDistance" => {
                     g.shader_render_distance = number(g.shader_render_distance).clamp(0, 128)
                 }
@@ -1416,34 +1374,24 @@ pub use preset::apply_preset;
 mod tests {
     use super::*;
 
-    /// With a pack the iOS mode fixes the ratio and holds sixty; the mode is stale until both
-    /// hold, and stale again if either is turned back on. Without a pack it is never stale, so
-    /// the phone's own defaults stay.
+    /// A shader pack is a content choice, not a display preset: loading one leaves the upscaler,
+    /// TAA, Dynamic Resolution and target frame rate exactly as the player set them.
     #[test]
-    fn the_ios_shader_mode_follows_the_pack_however_it_was_chosen() {
+    fn a_shader_pack_leaves_the_display_settings_alone() {
+        assert!(!Graphics::default().dynamic_resolution);
         let mut g = Graphics::default();
-        g.shader_pack.clear();
-        g.dynamic_resolution = true;
-        assert!(!g.ios_shader_mode_stale(), "no pack, no mode");
-
-        // A pack chosen outside the graphics file: the phone's defaults are still in place.
         g.shader_pack = "Mellow v3.5.zip".into();
+        g.upscaling = Upscaling::Native;
+        g.taa = false;
+        g.dynamic_resolution = false;
         g.target_fps = 120;
-        assert!(g.ios_shader_mode_stale());
-        g.apply_ios_shader_mode();
-        assert!(
-            !g.dynamic_resolution,
-            "a moving render size rebuilds the pack's colour buffers"
-        );
-        assert_eq!(g.target_fps, 60);
-        assert!(g.taa, "the upscaler needs TAA's history");
-        assert_eq!(g.upscaling, Upscaling::Balanced);
-        // Applied once: the fixed ratio is not fought frame by frame.
-        assert!(!g.ios_shader_mode_stale());
 
-        // Turned back on by hand, it is stale again.
-        g.dynamic_resolution = true;
-        assert!(g.ios_shader_mode_stale());
+        let parsed = Graphics::parse(&g.serialize());
+        assert_eq!(parsed.shader_pack, "Mellow v3.5.zip");
+        assert_eq!(parsed.upscaling, Upscaling::Native);
+        assert!(!parsed.taa);
+        assert!(!parsed.dynamic_resolution);
+        assert_eq!(parsed.target_fps, 120);
     }
 
     /// The shader shadow distance is the near tier's size: saved with the settings, read
@@ -1720,9 +1668,6 @@ mod tests {
             hdr_smooth_gradients: false,
             shader_render_distance: 24,
             shader_pack: "Golden Hour".into(),
-            // Read from the file but never written by `serialize` (there is no `autoTune` key
-            // in its format), so a round trip gives the default back.
-            auto_tune: Graphics::default().auto_tune,
             preset_request: None,
         };
         assert_eq!(Graphics::parse(&g.serialize()), g);

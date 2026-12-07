@@ -35,8 +35,8 @@
 - **A native SwiftUI launcher.** Liquid Glass on iOS 26, sign-in with a nickname (local) or with Microsoft, game-file import, settings.
 - **Touch controls.** A D-pad or a stick, plus jump, attack, use, sprint and sneak buttons. The layout is editable: move, resize and fade the buttons, and add your own for any key.
 - **A virtual mouse** for menus, the inventory and chests: a trackpad-like cursor with the left and right buttons and the wheel.
-- **Tuned for Apple GPUs.** Auto-Tune, dynamic resolution, upscaling and a memory-aware render-distance ceiling adapt to the device. There is no fixed fps guarantee: frame rate depends on the iPhone or iPad model, render distance, shader pack and world.
-- **Careful with your world.** The game pauses and saves when the app goes to the background. On low memory it lowers the render distance itself, so iOS does not close the game.
+- **Tuned for Apple GPUs, without hidden overrides.** Upscaling, TAA and Dynamic Resolution are yours to choose; a shader pack does not change them. There is no fixed fps guarantee: frame rate depends on the iPhone or iPad model, render distance, shader pack and world.
+- **Careful with your world.** The game pauses and saves when the app goes to the background. On low memory it logs how much room is left and which render distance would fit, but keeps your setting.
 - **Multiplayer.** Servers and LAN worlds on the local network.
 
 <p align="center">
@@ -45,7 +45,7 @@
 
 ## Device support
 
-IZON runs on arm64 iPhone and iPad models that can install iOS/iPadOS 17 or later. The game reads the memory iOS leaves the process and lowers the render distance to fit it, so a 4 GB phone and an 8 GB iPad do not get the same ceiling. The device table, recommended settings and the benchmark plan are in [docs/ios-devices.md](docs/ios-devices.md). There is no fixed frame-rate promise.
+IZON runs on arm64 iPhone and iPad models that can install iOS/iPadOS 17 or later. The game reads the memory iOS leaves the process and logs the distance that fits; the launcher's slider stops at that ceiling, but a saved choice is never rewritten. The device table, recommended settings and the benchmark plan are in [docs/ios-devices.md](docs/ios-devices.md). There is no fixed frame-rate promise.
 
 ## Installation
 

@@ -9,16 +9,17 @@ device list changes with every OS release, so check the current iOS release's li
 | Family | Oldest examples that meet iOS/iPadOS 17 | What to expect |
 | --- | --- | --- |
 | iPhone | iPhone XS, XS Max and XR; iPhone SE (2nd generation) and later | A12 or newer. The 3–4 GB phones usually settle at a low render distance, especially with a shader pack. |
-| iPad | iPad (6th generation, 2018) and later; iPad mini (5th generation) and later; iPad Air (3rd generation) and later; iPad Pro 11-inch (1st generation, 2018) and later; iPad Pro 12.9-inch (2nd generation, 2017) and later | The 2–4 GB iPads can launch, but the memory ceiling may hold them at the 4-chunk floor. M-series iPads have the most headroom. |
+| iPad | iPad (6th generation, 2018) and later; iPad mini (5th generation) and later; iPad Air (3rd generation) and later; iPad Pro 11-inch (1st generation, 2018) and later; iPad Pro 12.9-inch (2nd generation, 2017) and later | The 2–4 GB iPads can launch; the launcher's slider stops at the 4-chunk floor on the smallest. M-series iPads have the most headroom. |
 
 The app does not choose a profile by model name. It asks iOS how much memory the process may
-still allocate (`os_proc_available_memory`) and lowers the player's render distance to fit. A
-free-signed build loses the increased-memory-limit entitlement, so its ceiling can be lower than
-a paid-signed build on the same device.
+still allocate (`os_proc_available_memory`) and reports the distance that fits. A free-signed
+build loses the increased-memory-limit entitlement, so its ceiling can be lower than a
+paid-signed build on the same device.
 
 ## The render-distance ceiling
 
-The table in `crates/horizon-threads/src/memory_budget.rs` is a ceiling, never a raise:
+The table in `crates/horizon-threads/src/memory_budget.rs` is the launcher slider's ceiling,
+never a rewrite of a saved choice:
 
 | Headroom iOS leaves the app | Ceiling |
 | --- | --- |
@@ -29,10 +30,10 @@ The table in `crates/horizon-threads/src/memory_budget.rs` is a ceiling, never a
 | 1792–2559 MiB | 16 chunks |
 | 2560 MiB or more | 24 chunks |
 
-The player's own setting can be lower; the ceiling only lowers it. A memory warning lowers it
-further, and the thermal guard can step it down again. The numbers are conservative and come
-from the game's own peak figures, not from a device-wide survey. They are not a promise that
-every device at that distance will hold 60 fps.
+The player's own setting can be lower. A memory warning logs the distance that fits; it does not
+change the setting. The numbers are conservative and come from the game's own peak figures, not
+from a device-wide survey. They are not a promise that every device at that distance will hold
+60 fps.
 
 ## Settings that matter most
 
@@ -49,10 +50,10 @@ limits shadows; the world's render distance is unchanged.
 
 Other switches worth knowing:
 
-- **Auto-Tune** and **Dynamic Resolution** move the resolution to hold the target frame rate;
-  leave them on unless you are measuring.
+- **Dynamic Resolution** is off by default. Turned on, it moves the resolution to hold the
+  target frame rate; it is the only display setting that changes itself, and only when you ask.
 - **TAA + Upscaling** are the largest frame-time saving on a phone; the Performance presets use
-  them.
+  them. A shader pack no longer changes either one for you.
 - **Chunk Preloading** removes stutter when exploring a prepared area. It does not raise the
   frame rate and it is not a substitute for a lower render distance. Start at 1,000–10,000
   chunks on a phone, not 100,000.

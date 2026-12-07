@@ -173,12 +173,9 @@ allocator as the desktop (`#[global_allocator]` in `crates/horizon-ios/src/lib.r
 iOS gives an app a share of the device's RAM and ends it (jetsam) when it passes that share, so the
 limit the game has to respect is not the phone's memory. `os_proc_available_memory` is that headroom,
 and `horizon-threads/src/memory_budget.rs` turns it into a ceiling for the render distance: 4 chunks
-under 640 MiB, then 6, 8, 12, 16 and 24 as the headroom grows. The ceiling only ever lowers what the
-player chose, never raises it. `loading_window.rs` applies it to the loaded setting (the launcher's
-`--render-distance` flag or `options.txt`), a memory warning lowers the distance further by two
-chunks and to the ceiling when the ceiling is the lower of the two (`window_handler.rs`,
-`on_memory_warning`), and `hz_max_render_distance` reports the same ceiling to the launcher so its
-slider stops where the phone does.
+under 640 MiB, then 6, 8, 12, 16 and 24 as the headroom grows. The ceiling is what the launcher's
+slider stops at; it never rewrites a saved choice. `loading_window.rs` and a memory warning log the
+distance that fits, and `hz_max_render_distance` reports the same ceiling to the launcher.
 
 The table is calibrated from the game's own figures (a world at distance 12 peaks near 1.1 GB with
 its textures and meshes) and capped at 24 because frame time, not only memory, makes more chunks

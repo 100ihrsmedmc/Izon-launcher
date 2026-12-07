@@ -59,9 +59,9 @@ The app logs the headroom iOS still allows every second, and whenever it falls b
 |---|---|---|
 | 2.1 | Read the log with the launcher idle, at the title screen, and in a world at the default distance | Three different baselines; write them down |
 | 2.2 | Walk or fly for 5 minutes with the slider at its maximum | The number falls and then settles; turning around frees the chunks behind you and it recovers somewhat |
-| 2.3 | Provoke a warning: leave IZON in the background, open a memory-hungry app (Safari with many tabs, a 3D game), come back; or load a large texture pack; or attach Xcode to a debug build and use Debug → Simulate Memory Warning | Two log lines: `the system warned that memory is low (render distance N, X MiB left)` and `render distance lowered to N to stay within the memory limit`. At most one lowering per 10 s, never below 4 chunks. The view distance visibly drops |
+| 2.3 | Provoke a warning: leave IZON in the background, open a memory-hungry app (Safari with many tabs, a 3D game), come back; or load a large texture pack; or attach Xcode to a debug build and use Debug → Simulate Memory Warning | One log line: `the system warned that memory is low (render distance N, X MiB left, about M chunks fits). Keeping your setting.` At most one line per 10 s. The view distance does not change |
 | 2.4 | Read the slider's maximum in Settings | It matches what the phone allows (`hz_max_render_distance`); on a 4 GB phone it should be lower than on an 8 GB one — record both if you have two |
-| 2.5 | With the thermal guard on, play 15 minutes in a warm room | At `.serious` the distance becomes 6, at `.critical` 4, and it returns once the phone cools. No log line: watch the view distance |
+| 2.5 | Set render distance 8, play 15 minutes in a warm room | It stays 8; the game does not step it down on its own |
 | 2.6 | If the app disappears on its own | iOS ended it for memory (jetsam): there is no crash report and the log stops mid-line. Note the last line and the last headroom figure — that is the evidence this budget needs |
 
 Record: the three baselines, the lowest figure in 2.2, whether 2.3 fired, and whether 2.6 happened.

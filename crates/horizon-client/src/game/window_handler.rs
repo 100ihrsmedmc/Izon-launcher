@@ -102,33 +102,24 @@ impl Game<'_> {
         }
     }
 
-    /// winit's `memory_warning` (iOS): the system is about to end the app for its memory. The
-    /// render distance drops by 2 chunks (not below 4, at most once in 10 s), which frees the far
-    /// chunks' meshes and data; the log says so.
+    /// winit's `memory_warning` (iOS): the system is about to end the app for its memory. Report
+    /// it, with the distance that would fit, but leave the player's setting alone.
     pub(super) fn on_memory_warning(&mut self) {
         let distance = self.settings.render_distance;
         let headroom = horizon_threads::memory_budget::headroom();
-        log::warn!(
-            "Horizon: the system warned that memory is low (render distance {distance}{})",
-            headroom.map_or(String::new(), |bytes| format!(", {} MiB left", bytes >> 20))
-        );
         let recent = self
             .memory_warned
             .is_some_and(|t| t.elapsed() < Duration::from_secs(10));
-        if !recent && distance > 4 {
+        if !recent {
             self.memory_warned = Some(Instant::now());
-            let mut lowered = (distance - 2).max(4);
-            // iOS: what the app may still take is the better answer than a step of two, when
-            // the warning comes early (a large texture pack, another app's memory).
-            if let Some(available) = headroom {
-                lowered = horizon_threads::memory_budget::fit_render_distance(lowered, available);
-            }
-            self.settings.render_distance = lowered;
+            let safe = headroom.map(|available| {
+                horizon_threads::memory_budget::fit_render_distance(distance, available)
+            });
             log::warn!(
-                "Horizon: render distance lowered to {} to stay within the memory limit",
-                self.settings.render_distance
+                "Horizon: the system warned that memory is low (render distance {distance}{}{}). Keeping your setting.",
+                headroom.map_or(String::new(), |bytes| format!(", {} MiB left", bytes >> 20)),
+                safe.map_or(String::new(), |safe| format!(", about {safe} chunks fits"))
             );
-            self.apply_settings();
         }
         horizon_client::logging::flush();
     }
