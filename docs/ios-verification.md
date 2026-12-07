@@ -2,9 +2,10 @@
 
 The iOS workflow builds the app on macOS and runs the Swift harnesses; it cannot sign in to
 Microsoft, download every game file or play a world. This page separates what was checked on a
-device from what rests on CI, a unit test or source analysis. The 6.0.0 IPA is built by the iOS
-workflow; its asset and run are linked from the GitHub release. The 5.0.0 result below is the
-first real-device check.
+device from what rests on CI, a unit test or source analysis. The 6.0.0 IPA was built by iOS run
+[47897759386](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/47897759386) (number
+102) from commit `a501fab`; the artifact is `IZON-ios-unsigned-102`. The 5.0.0 result below is
+the first real-device check.
 
 ## Verified on a device
 
@@ -17,11 +18,11 @@ first real-device check.
 
 | Change | How it was checked |
 | --- | --- |
-| The app compiles | `xcodebuild -configuration Release -sdk iphoneos` → `BUILD SUCCEEDED`; the unsigned app is packaged as `IZON-unsigned.ipa` and uploaded. |
+| The app compiles | `xcodebuild -configuration Release -sdk iphoneos` → `BUILD SUCCEEDED` in [run 47897759386](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/47897759386); the unsigned app is packaged as `IZON-unsigned.ipa` and uploaded as `IZON-ios-unsigned-102` (39,885,457 bytes, SHA-256 `cba6f195…565580`). |
 | Rust for iOS | `cargo build --profile ios -p horizon-ios --target aarch64-apple-ios` succeeds. |
 | Swift harnesses | Local account, launcher text is English, Microsoft sign-in, Prepare service address, game files and registry tests run with Apple's `swiftc` before the build. |
 | Registry behaviour | `RegistryTests.swift` covers valid JSON, schema 2, HTML with 200, 403/404, empty, malformed, oversized, revoked ids and files, code mods, other game versions, foreign file hosts, the CDN rewrite and the cache/built-in/retry paths. |
-| The icon and version | The asset catalog carries one 1024 × 1024 RGB image; `Info.plist` reports `CFBundleShortVersionString` 6.0.0 and `CFBundleVersion` 9. The release asset is checked after upload. |
+| The icon and version | The asset catalog carries one 1024 × 1024 RGB image. The built IPA embeds `AppIcon60x60@2x.png` (120 × 120) and `AppIcon76x76@2x~ipad.png` (152 × 152); both decode to the blue Z/arrow artwork. `Info.plist` reports `CFBundleShortVersionString` 6.0.0, `CFBundleVersion` 9 and `MinimumOSVersion` 17.0. The binary is Mach-O arm64 and there is no `_CodeSignature`. |
 
 ## Supported only by source analysis or benchmarks
 
@@ -40,8 +41,7 @@ first real-device check.
 ## Reproducing the binary check
 
 ```sh
-# Replace with the run that built the release.
-gh run download <run-id> -n IZON-ios-unsigned-<run-number> -D /tmp/ipa
+gh run download 47897759386 -n IZON-ios-unsigned-102 -D /tmp/ipa
 cd /tmp/ipa && unzip -q IZON-unsigned.ipa -d Payload
 plutil -p Payload/Payload/Horizon.app/Info.plist | grep -E 'CFBundleShortVersionString|CFBundleVersion'
 python3 - <<'PY'

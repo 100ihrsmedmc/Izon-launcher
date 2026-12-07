@@ -51,7 +51,7 @@ shadow tier that no longer leaks into the pack's render distance.
 - A live Microsoft sign-in, a full game-file download and gameplay have not been device-tested.
 
 ### Install
-1. Download `IZON-6.0.0.ipa`.
+1. Download `IZON-6.0.0.ipa` (built by [iOS run 47897759386](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/47897759386); artifact `IZON-ios-unsigned-102`, 39,885,457 bytes, SHA-256 `cba6f195…565580`).
 2. Sideload it with AltStore, SideStore, Sideloadly or TrollStore (iOS/iPadOS 17+).
 3. Import the prepared `26.3` resources. Game files can be downloaded in the app, but
    `horizon-prepare` still needs Java on a computer or the Prepare workflow.
