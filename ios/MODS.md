@@ -16,6 +16,14 @@ The CDN also serves the files and icons:
 | files | `https://dl.playhorizon.dev/mods/releases/<id>-<version>/<file>` |
 | icons | `https://dl.playhorizon.dev/mods/pages/icons/<file>` |
 
+**Device check:** on 2026-12-05 the 5.0.0 page was opened on an iPad Pro 11-inch M4, iPadOS 27.0:
+the red error was gone and the categories loaded. 6.0.0 does not change the endpoint or the
+compatibility filter.
+
+The live index checked for 6.0.0 lists 303 projects; 79 install here: 59 content mods, 6 resource
+packs and 14 shader packs. The other 224 are 221 native mods and 3 data packs, which iOS cannot
+install at runtime.
+
 The index still writes the files as `github.com/horizon-rust/horizon-mods/releases/download/…`
 and the icons as `horizon-rust.github.io/horizon-mods/icons/…`; the app rewrites those two
 shapes to the CDN and refuses a file from anywhere else. Sizes and SHA-256 in the index match
@@ -49,7 +57,7 @@ the URL rewrite, and the cache/built-in/retry paths.
 | Recipes | — | — | **not in the live index**: no project named Recipes; `netherstarrecipe` is "Nether Star Crafting", unrelated |
 
 So four of the six are content mods now and install from the registry. The earlier note that
-all six were native and missing is out of date. The live index offers 220 native mods; none of
+all six were native and missing is out of date. The live index offers 221 native mods; none of
 them can be installed on an iPhone at runtime (there is no compiler in the app), and
 `registry_mods.py` can only build the ones that apply when it is given a licensed clone.
 

@@ -1,44 +1,56 @@
 # What the iOS build proves, and what it does not
 
-The iOS workflow builds the app on a Mac and nothing here ran on a phone, so this page says, for
-each change, what was checked on iOS itself, what rests on a Linux measurement or a unit test, and
-what is still unverified. The run quoted is `iOS` #6 (`46258172262`, commit `32e03e0`), the first
-green one; it built `libhorizon_ios.a`, `xcodebuild`'s unsigned app and `IZON-unsigned.ipa`.
+The iOS workflow builds the app on macOS and runs the Swift harnesses; it cannot sign in to
+Microsoft, download every game file or play a world. This page separates what was checked on a
+device from what rests on CI, a unit test or source analysis. The 6.0.0 IPA is built by the iOS
+workflow; its asset and run are linked from the GitHub release. The 5.0.0 result below is the
+first real-device check.
 
-## Verified on iOS
+## Verified on a device
 
 | Change | How it was checked |
 | --- | --- |
-| mimalloc is Rust's allocator in the app | In the linked `Horizon` executable (arm64, iOS 17.0, 103 MiB), the four allocator shims tail-branch into mimalloc: `___rust_alloc` → `_mi_malloc_aligned`, `___rust_dealloc` → `_mi_free`, `___rust_realloc` → `_mi_realloc_aligned`, `___rust_alloc_zeroed` → `_mi_zalloc_aligned`. All four mimalloc symbols are defined in `__TEXT` of that binary, not imported. |
-| The app compiles with the new SwiftUI code | `xcodebuild -configuration Release -sdk iphoneos` → `BUILD SUCCEEDED`; the launcher's new strings (the memory ceiling under the render-distance slider) are in the shipped binary. |
-| The memory ceiling is wired in | `os_proc_available_memory` and the `hz_max_render_distance` export are in the binary; the loading window calls the ceiling on every start. |
-| The preset request reaches the game | `presetRequest` is in the binary, written by the launcher and parsed by `graphics.rs`. |
-| The four Swift harnesses pass with Apple's toolchain | The workflow runs `local-account`, `microsoft-auth`, `minecraft-files` and `graphics-prefs` tests with `swiftc` on macOS before the build. |
+| Mods > Horizon loads | 5.0.0 on an iPad Pro 11-inch M4, iPadOS 27.0: the red “Horizon's registry is unavailable” error was gone and the categories loaded. 6.0.0 does not change the endpoint or the compatibility filter. |
+| The app installs and launches | The 5.0.0 IPA was sideloaded and opened on the same iPad. The signing route, the exact build and the remaining launcher/game flows are for the 6.0.0 device round. |
 
-## Supported only by Linux benchmarks or source analysis
+## Verified on macOS CI
 
-| Change | What stands in for an iOS measurement |
+| Change | How it was checked |
 | --- | --- |
-| mimalloc is faster on this allocation pattern | `alloc_bench` on 4-core Linux x86-64: local −15 %/−17 %, cross-thread free −60 %/−77 %. The pattern (small blocks per thread, meshes freed where another thread uploaded them) carries over; the constants do not, and glibc's allocator is not a phone's. No frame-time or battery measurement exists on a device. |
-| The render-distance table fits a phone's memory | `memory_budget`'s four unit tests pin the shape (never above the player's choice, never below 4, rising with headroom); the table's numbers come from the game's own peak figures, not from a device. |
-| A memory warning lowers the distance | Source-level: `window_handler.rs` handles it and calls the same ceiling. Nothing exercised it on a device. |
-| The preset request applies a table | `settings.rs` tests on Linux for the game side, `GraphicsPrefsTests` for the launcher side. End to end (launcher → file → game start) not run. |
-| A stalled download resumes | The timeout is compile-verified by this build; the resume path is unit-tested with a fake transport. No interrupted download was run on a device. |
-| The two new XSTS refusals | `MicrosoftAuthTests` only; no live account in those states was tried. |
-| Sign-in and the first game download, end to end | Not run at all: needs a device and an Azure client ID in `HZ_MSA_CLIENT_ID` (the build above has an empty one). |
+| The app compiles | `xcodebuild -configuration Release -sdk iphoneos` → `BUILD SUCCEEDED`; the unsigned app is packaged as `IZON-unsigned.ipa` and uploaded. |
+| Rust for iOS | `cargo build --profile ios -p horizon-ios --target aarch64-apple-ios` succeeds. |
+| Swift harnesses | Local account, launcher text is English, Microsoft sign-in, Prepare service address, game files and registry tests run with Apple's `swiftc` before the build. |
+| Registry behaviour | `RegistryTests.swift` covers valid JSON, schema 2, HTML with 200, 403/404, empty, malformed, oversized, revoked ids and files, code mods, other game versions, foreign file hosts, the CDN rewrite and the cache/built-in/retry paths. |
+| The icon and version | The asset catalog carries one 1024 × 1024 RGB image; `Info.plist` reports `CFBundleShortVersionString` 6.0.0 and `CFBundleVersion` 9. The release asset is checked after upload. |
+
+## Supported only by source analysis or benchmarks
+
+| Change | What stands in for a 6.0.0 device measurement |
+| --- | --- |
+| The render-distance table fits a phone's memory | `memory_budget`'s unit tests pin the shape (never above the player's choice, never below 4, rising with headroom); the table's numbers come from the game's own peak figures, not a new device run. |
+| A memory warning lowers the distance | Source-level: `window_handler.rs` handles it and calls the same ceiling. The 5.0.0 device round did not provoke it. |
+| The preloader recovers from a dropped chunk | `Streaming::ensure_generated` re-queues only columns that are neither loaded nor already generating, finishing, decorating or checked out for light/save; `unstick_light` now always leaves an unlit loaded column in `dirty_light`. A unit test covers the re-queue selection. The 15-second stall path still needs the device test in [TESTING.md](../ios/TESTING.md). |
+| Shader Shadow Distance is independent | `shader_shadow_blocks` turns the setting into blocks; the shadow pass caps its reach; the pack's `shadowDistance` is capped when it loads; the pack's environment expressions now receive the world's render distance, not the shadow tier. The regular chunks past the tier keep the pack's terrain program. Optional far LOD tiles still use the plain pipelines (the known exception). No 6.0.0 frame-time measurement exists. |
+| Performance presets cap shadows | Full Performance sets 4 chunks, Performance 8 and Balanced 12; Quality and Ultra keep the pack's own `shadowDistance`. The table is unit-tested. This is a setting change, not a measured fps claim. |
+| Microsoft sign-in | `MicrosoftAuthTests` only; no live account in the tested states was tried on a device. The build still uses the borrowed public client ID unless `HZ_MSA_CLIENT_ID` is set. |
+| Game-file download | `MinecraftFilesTests` with a fake Mojang: plan, resume, wrong size/SHA-1, unsafe paths, cancellation, free-space and a stalled body. No full download was run on a device. |
+| Preparing resources | `horizon-prepare` needs Java; iOS has none. The GitHub Prepare workflow is the no-local-computer route. |
+| No frame-time or battery measurement on 6.0.0 | The 4.0.0 notes recorded an M4 iPad scene going from 60 to 116 fps with the Quality upscaler; that is not a 6.0.0 measurement and is not a promise for other devices. |
 
 ## Reproducing the binary check
 
 ```sh
-gh run download 46258172262 -n IZON-ios-unsigned-6 -D /tmp/ipa
-cd /tmp/ipa && python3 -c "import zipfile; zipfile.ZipFile('IZON-unsigned.ipa').extractall('.')"
-python3 - <<'EOF'
-import lief
-b = lief.MachO.parse("Payload/Horizon.app/Horizon").at(0)
-print([s.name for s in b.symbols if "rust_alloc" in s.name])
-print(len([s for s in b.symbols if s.name.startswith("_mi_")]), "mimalloc symbols")
-EOF
+# Replace with the run that built the release.
+gh run download <run-id> -n IZON-ios-unsigned-<run-number> -D /tmp/ipa
+cd /tmp/ipa && unzip -q IZON-unsigned.ipa -d Payload
+plutil -p Payload/Payload/Horizon.app/Info.plist | grep -E 'CFBundleShortVersionString|CFBundleVersion'
+python3 - <<'PY'
+import zipfile
+z = zipfile.ZipFile('IZON-unsigned.ipa')
+print(z.testzip())
+print([n for n in z.namelist() if 'AppIcon' in n][:4])
+PY
 ```
 
-`lief` reads the Mach-O from any OS; the shims' targets come from disassembling them with
-`capstone` at the symbol addresses.
+The IPA is unsigned: `Payload/Horizon.app/_CodeSignature` is absent. Sideload it with
+SideStore/AltStore, or sign it with your own certificate.

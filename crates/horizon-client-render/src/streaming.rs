@@ -2442,10 +2442,37 @@ impl Streaming {
         }
         self.band_ranked = Some((x0, x1, end.max(first - 1) + 1));
     }
+    /// Scan the ranges again on the next update. A band that stopped moving can
+    /// wait on a missing column the exhausted scan no longer looks for; this is
+    /// what pause/resume did by hand, without dropping the band.
+    pub fn retry_generation(&mut self) {
+        self.generation_scan.invalidate();
+    }
+    /// Queue generation for `keys` that are neither loaded nor already on their
+    /// way (generating, decorated, finishing, or checked out for light or a save).
+    /// Returns how many were queued. A worker can drop a proto chunk; without
+    /// this, a band waits on it forever.
+    pub fn ensure_generated(&mut self, world: &World, keys: &[(i32, i32)]) -> usize {
+        let missing = missing_columns(keys, |(x, z)| {
+            world.chunks.contains_key(&(x, z))
+                || self.protos.contains_key(&(x, z))
+                || self.generating.contains(&(x, z))
+                || self.finishing.contains(&(x, z))
+                || self.decorating_finals.contains(&(x, z))
+                || self.light_views.contains_key(&(x, z))
+        });
+        for &(x, z) in &missing {
+            self.generating.insert((x, z));
+            self.submit(Some((x, z)), 0, Job::Generate(x, z));
+        }
+        if !missing.is_empty() {
+            self.generation_scan.exhausted = false;
+        }
+        missing.len()
+    }
     /// What holds up the columns `keys`, for a task that stopped advancing:
     /// how many are not loaded, loaded but unlit with a light job in flight,
-    /// and unlit with none (those whose neighbours are all loaded are queued
-    /// for light again).
+    /// and unlit with none (those are asked for again).
     pub fn unstick_light(&mut self, world: &mut World, keys: &[(i32, i32)]) -> [usize; 3] {
         let mut counts = [0; 3];
         for &key in keys {
@@ -2456,13 +2483,10 @@ impl Streaming {
                 counts[1] += 1;
             } else {
                 counts[2] += 1;
-                if self.light_region(world, key.0, key.1).is_some()
-                    || (-1..=1).any(|dz| {
-                        (-1..=1).any(|dx| self.viewing.contains(&(key.0 + dx, key.1 + dz)))
-                    })
-                {
-                    world.dirty_light.insert(key);
-                }
+                // Ask again even before every neighbour is here: `dirty_light`
+                // keeps the request until `light_region` can be built, and
+                // nothing else would ask once the neighbours arrive.
+                world.dirty_light.insert(key);
             }
         }
         counts
@@ -2605,6 +2629,17 @@ impl Band {
             + (i64::from(z - self.z0 + 8).max(0) << 20)
             + i64::from(x - self.x0 + 8).max(0)
     }
+}
+
+/// The columns to queue again: those `on_the_way` does not already cover.
+fn missing_columns(
+    keys: &[(i32, i32)],
+    on_the_way: impl Fn((i32, i32)) -> bool,
+) -> Vec<(i32, i32)> {
+    keys.iter()
+        .copied()
+        .filter(|&key| !on_the_way(key))
+        .collect()
 }
 
 /// For every column near the extra areas, how far it lies outside the
@@ -4595,5 +4630,17 @@ mod reload_tests {
 
         assert_eq!(world.dirty_sections.len(), 1);
         assert!(world.dirty_sections.contains(&(4, 3, 5)));
+    }
+}
+
+#[cfg(test)]
+mod requeue_tests {
+    use super::missing_columns;
+
+    #[test]
+    fn a_band_requeues_only_columns_that_are_not_on_their_way() {
+        let keys = [(0, 0), (1, 0), (2, 0), (3, 0)];
+        let missing = missing_columns(&keys, |key| matches!(key, (1, 0) | (2, 0)));
+        assert_eq!(missing, [(0, 0), (3, 0)]);
     }
 }

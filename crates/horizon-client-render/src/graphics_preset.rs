@@ -28,6 +28,8 @@ struct Table {
     weather_radius: i32,
     /// Far terrain's range in chunks; 0 is off.
     lod_distance: u32,
+    /// The shader pack's shadow tier in chunks; 0 keeps the pack's own `shadowDistance`.
+    shader_render_distance: u32,
     opaque_ice: bool,
     resolution_scale: u32,
     fxaa: bool,
@@ -52,6 +54,7 @@ fn table(preset: Preset) -> Option<Table> {
             cutout_leaves: false,
             weather_radius: 3,
             lod_distance: 0,
+            shader_render_distance: 4,
             opaque_ice: true,
             resolution_scale: 100,
             fxaa: false,
@@ -71,6 +74,7 @@ fn table(preset: Preset) -> Option<Table> {
             cutout_leaves: false,
             weather_radius: 3,
             lod_distance: 0,
+            shader_render_distance: 8,
             opaque_ice: false,
             resolution_scale: 100,
             fxaa: false,
@@ -90,6 +94,7 @@ fn table(preset: Preset) -> Option<Table> {
             cutout_leaves: true,
             weather_radius: 5,
             lod_distance: 0,
+            shader_render_distance: 12,
             opaque_ice: false,
             resolution_scale: 100,
             fxaa: false,
@@ -109,6 +114,7 @@ fn table(preset: Preset) -> Option<Table> {
             cutout_leaves: true,
             weather_radius: 10,
             lod_distance: 64,
+            shader_render_distance: 0,
             opaque_ice: false,
             resolution_scale: 100,
             fxaa: true,
@@ -128,6 +134,7 @@ fn table(preset: Preset) -> Option<Table> {
             cutout_leaves: true,
             weather_radius: 10,
             lod_distance: 128,
+            shader_render_distance: 0,
             opaque_ice: false,
             resolution_scale: 100,
             fxaa: true,
@@ -156,6 +163,7 @@ pub fn apply_preset(preset: Preset, s: &mut Settings) {
     let g = &mut s.horizon;
     g.preset = preset;
     g.lod_distance = t.lod_distance;
+    g.shader_render_distance = t.shader_render_distance;
     g.cave_culling = true;
     g.gpu_culling = GpuCullingMode::Auto;
     g.entity_culling = EntityCullingMode::Asynchronous;
@@ -201,12 +209,21 @@ mod tests {
             s.horizon.resolution_scale, 100,
             "the ratio does the scaling, not the percent"
         );
+        assert_eq!(
+            s.horizon.shader_render_distance, 8,
+            "Performance caps the pack's shadows at 8 chunks"
+        );
 
         apply_preset(Preset::FullPerformance, &mut s);
         assert_eq!(s.horizon.upscaling, Upscaling::Performance);
         assert!(s.horizon.taa);
+        assert_eq!(s.horizon.shader_render_distance, 4);
 
         apply_preset(Preset::Quality, &mut s);
         assert_eq!(s.horizon.upscaling, Upscaling::Native);
+        assert_eq!(
+            s.horizon.shader_render_distance, 0,
+            "Quality keeps the pack's own shadowDistance"
+        );
     }
 }

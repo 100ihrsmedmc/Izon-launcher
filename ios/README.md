@@ -3,7 +3,7 @@
 IZON is a fork of Horizon's unofficial iOS port, built and named IZON: the Rust game as a static
 library (`crates/horizon-ios`), with a SwiftUI launcher in Liquid Glass (iOS 26; a material fallback
 from iOS 17) and touch controls. Upstream code, its MIT licence and attribution are unchanged; only
-the app's display name and the launcher's title say IZON.
+the app's display name and the launcher's title say IZON. The current build is IZON 6.0.0.
 
 ## How it fits together
 
@@ -93,9 +93,17 @@ URI, Mojang's App ID review) and shows how to test a registration with `curl` be
 
 ## Mods
 
-Content mods, resource packs and shader packs install from Modrinth. The built-in registry
-(`horizon-rust/horizon-mods`) is private, so the six native mods it holds are not in this build:
-[MODS.md](MODS.md) lists them and what restoring them takes.
+Mods > Horizon reads the public CDN index (`https://dl.playhorizon.dev/mods/pages/index.json`,
+schema 1). The live index lists 303 projects; 79 install here: 59 content mods, 6 resource packs
+and 14 shader packs. The other 224 are native mods and data packs. The 5.0.0 registry fix was
+confirmed on an iPad Pro 11-inch M4, iPadOS 27.0. Mods > Modrinth installs content mods, resource
+packs and shader packs that pass the version checks.
+
+The four reported content mods — FPS Counter, Keystrokes, Zoom and Coordinates HUD — install from
+Mods > Horizon. Minimap is a native Rust mod and cannot be installed at runtime. Recipes is not in
+the live index. The private `horizon-rust/horizon-mods` clone still prevents bundling native mods
+and a registry copy into the app: [MODS.md](MODS.md) lists the details and what restoring them
+takes.
 
 ## Build
 
@@ -123,14 +131,16 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 - Preparing the resources on the device: `horizon-prepare` runs Java exporters, and iOS has no Java,
   so the downloaded files are prepared on a computer (Resources above, and
   [PREPARATION.md](PREPARATION.md) for what that would take).
-- The built-in native mods (FPS counter, Keystrokes, Zoom, Minimap, Recipes, Coordinates HUD) are
-  missing: their registry is private ([MODS.md](MODS.md)).
+- Native mods and a bundled registry index: the private `horizon-rust/horizon-mods` clone is not
+  available to CI, so the app builds without `Registry/` and `native-content/`. The four content
+  mods above still install from the live CDN; Minimap and other native mods do not.
 - Microsoft sign-in runs on a borrowed public client ID until this fork registers its own
-  ([AZURE_APP.md](AZURE_APP.md)). It has not been tried against a live account: the code path, the
-  device code request and the error texts are tested, the sign-in itself is not.
-- Nothing here has been run on a device: no live Microsoft sign-in, no full asset download, no
-  gameplay check. CI builds the app and runs the Swift tests. The device checklist is
-  [TESTING.md](TESTING.md).
+  ([AZURE_APP.md](AZURE_APP.md)). The code path, the device code request and the error texts are
+  tested; a live account has not been tried on a device.
+- What has been checked on a device: Mods > Horizon loads on an iPad Pro 11-inch M4, iPadOS 27.0
+  (5.0.0). The 6.0.0 icon, preloader retry and shadow-distance changes still need a device pass;
+  live Microsoft sign-in, a full game-file download and gameplay remain unverified. CI builds the
+  app and runs the Swift tests. The device checklist is [TESTING.md](TESTING.md).
 
 ## Quitting the game
 

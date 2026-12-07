@@ -7,9 +7,11 @@ Every run builds and runs, in this order:
 | Job | What it proves |
 |---|---|
 | Local account tests | `LocalAccountTests.swift`: name rules, trimming, persistence |
+| Launcher text is English | `ios/check_text.py`: no Cyrillic in the launcher's sources |
 | Microsoft sign-in tests | `MicrosoftAuthTests.swift` against recorded Microsoft answers: device code request, poll pending → slow_down → success, decline, expiry, lost poll, refresh, lost refresh, cancellation, the two XSTS refusals |
+| Prepare service address tests | `PrepareServiceTests.swift`: the GitHub Prepare workflow's address and inputs |
 | Game files tests | `MinecraftFilesTests.swift` against a fake Mojang: plan of a version file, whole download, second run asks for nothing, resume from `.part`, wrong size and SHA-1, unsafe paths, cancellation, free-space check, a stalled body timing out |
-| Graphics switches tests | `GraphicsPrefsTests.swift`: the lines written for the switches, the one-shot preset request, keys the player edited |
+| Registry tests | `RegistryTests.swift`: valid JSON, schema 2, HTML with 200, 403/404, empty, malformed, oversized, revoked ids and files, code mods, other game versions, foreign file hosts, the CDN rewrite, and the cache/built-in/retry paths |
 | Rust for iOS | `crates/horizon-ios` and the game compile for `aarch64-apple-ios` |
 | Xcode project, App, IPA | the app builds unsigned; `IZON-ios-unsigned-<run>` is uploaded |
 
@@ -39,7 +41,7 @@ that failed.
 
 | # | Do | Expect |
 |---|---|---|
-| 1.1 | Sideload the IPA | Home screen shows **IZON**; the launcher's top bar and heading read IZON; bundle `dev.neosay.horizon`, version 0.2.1 (3) |
+| 1.1 | Sideload the IPA | Home screen shows **IZON** with the blue Z/arrow icon; the launcher's top bar and heading read IZON; bundle `dev.neosay.horizon`, version 6.0.0 (9) |
 | 1.2 | Launch cold, first time after install | The launcher appears within a few seconds, no white or black screen first; Play says “Files needed”; Settings and Play both offer «Файлы игры» |
 | 1.3 | Kill from the app switcher, relaunch | Settings and the touch layout are as you left them (`Library/Horizon/launcher.json`, `controls-v2.json`) |
 | 1.4 | Change a setting, kill, relaunch | It survived |
@@ -128,8 +130,47 @@ Record: which messages appeared, the exact text of any that differs, and 6.10's 
 |---|---|---|
 | 7.1 | On a computer: `horizon-prepare --minecraft-dir <the downloaded folder>`, then import the `26.3` folder in the launcher | The eyebrow changes from “Files needed” to “Done” |
 | 7.2 | Play | Terrain, sky and mobs render; the stick walks; drag looks; Attack/Use break and place; the virtual mouse clicks menu buttons; inventory stacks move with LMB held; sound plays; Pause (Esc) opens the game menu |
-| 7.3 | Mods | The Modrinth tab lists projects and installs a resource pack; the Horizon tab reports the registry is unavailable ([MODS.md](MODS.md)) |
+| 7.3 | Mods | Modrinth lists projects and installs a resource pack; Mods > Horizon lists 79 installable projects (of 303 in the live index) with no error, and FPS Counter, Keystrokes, Zoom and Coordinates HUD install. Minimap is not offered as installable; Recipes is absent ([MODS.md](MODS.md)) |
 | 7.4 | Local account: create, rename, delete, then Play | Works without Microsoft; the game shows that name |
+
+### 8. Chunk preloading
+
+Open a world you host, then **Options → Horizon Graphics → Performance**. The target is a square
+around the player; 1,000 chunks is 33 × 33.
+
+| # | Do | Expect |
+|---|---|---|
+| 8.1 | Turn **Chunk Preloading** on with the 1,000-chunk target | The status becomes “Preloading: N of M chunks”; N rises without pressing Pause/Resume |
+| 8.2 | Watch for two minutes | The counter keeps moving; the world stays playable; no long freeze |
+| 8.3 | Pause, wait 5 s, Resume | The counter holds while paused and continues from the same N after Resume |
+| 8.4 | If it stalls for 15 s | `logs/latest.log` gets “pregeneration waits on row … queued again”, and progress resumes without pause/resume. If it does not, save that line and the row it names |
+| 8.5 | Cancel | The task stops, the band unloads, and the chunks already generated stay saved |
+| 8.6 | Close and reopen the world | The world loads with no corruption; the pregenerated area is there |
+
+Record: target, N after two minutes, whether 8.4 fired, and any chunk that failed twice.
+
+### 9. Shader shadow distance
+
+Use a pack that casts shadows (Mellow or another), with render distance 16.
+
+| # | Do | Expect |
+|---|---|---|
+| 9.1 | Set **Shader Shadow Distance** to 8 chunks | Shadows end around 8 chunks; regular terrain past 8 chunks still uses the pack's lighting, not vanilla's flat shading; no black tiles |
+| 9.2 | Set it to 16, then Auto | The shadow map and shadows grow; Auto follows the pack's own `shadowDistance` |
+| 9.3 | Change it while in a world | The pack reloads once; no crash; the value survives a restart |
+| 9.4 | Record frame time at 8 and 16 in the same place | A repeatable difference. Do not report an fps number without the device, pack and scene |
+| 9.5 | Turn far terrain (LOD) on and look at the far tiles | Optional far LOD tiles still use the plain pipelines; regular chunks use the pack. This is the known exception |
+
+Record: pack name and version, render distance, shadow distance, the two frame-time samples and
+whether 9.5's far tiles differ.
+
+### 10. Icon and version
+
+| # | Do | Expect |
+|---|---|---|
+| 10.1 | Home screen | The blue Z/arrow icon fills the icon mask; no white border and no clipped arrow |
+| 10.2 | Launcher's title/About | Version 6.0.0 (9) |
+| 10.3 | Settings → General → iPad/iPhone Storage → IZON | The icon and version match the installed IPA |
 
 ## Reporting
 

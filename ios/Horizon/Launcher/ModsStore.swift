@@ -366,5 +366,5 @@ final class ModsStore: ObservableObject {
         }
     }
 
-    nonisolated static let agent = "neosay-dev/horizon-ios/0.2.1 (iOS launcher)"
+    nonisolated static let agent = "neosay-dev/horizon-ios/6.0.0 (iOS launcher)"
 }

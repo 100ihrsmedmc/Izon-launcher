@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 /// How often the progress is reported.
 const REPORT_EVERY: Duration = Duration::from_secs(5);
 /// How long the band may stay put before the task looks for what holds it.
-const STALL: Duration = Duration::from_secs(30);
+/// Short enough that a dropped chunk is re-queued without the player pausing
+/// and resuming the task by hand.
+const STALL: Duration = Duration::from_secs(15);
 
 pub(in crate::game) struct PregenTask {
     pregen: Pregen,
@@ -284,9 +286,18 @@ impl Game<'_> {
                 .filter(|k| chunks.get(k).is_some_and(|c| !c.postprocess.is_empty()))
                 .count();
             let [missing, lighting, unlit] = streaming.unstick_light(&mut self.world, &row);
+            let queued = if missing > 0 {
+                streaming.ensure_generated(&self.world, &row)
+            } else {
+                0
+            };
+            if missing > 0 || waiting > 0 || unlit > 0 {
+                streaming.retry_generation();
+            }
             log::warn!(
-                "Horizon: pregeneration waits on row {:?}: {missing} not loaded, {lighting} being lit, \
-                 {unlit} unlit with no light job (queued again), {waiting} not post-processed; {:?}",
+                "Horizon: pregeneration waits on row {:?}: {missing} not loaded ({queued} queued again), \
+                 {lighting} being lit, {unlit} unlit with no light job (queued again), \
+                 {waiting} not post-processed; {:?}",
                 row.first(),
                 streaming.stages()
             );

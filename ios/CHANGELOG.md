@@ -2,6 +2,45 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 6.0.0 (2026-12-05)
+
+### Added
+- The app icon is the supplied blue Z/arrow artwork, cropped to the artwork's own square and
+  resized to the 1024 px asset iOS masks; the MediaFire canvas padding is gone.
+- [docs/ios-devices.md](../docs/ios-devices.md): device families that meet the iOS 17 floor, the
+  headroom-to-render-distance ceiling, recommended settings and a measurement plan. There is no
+  device-wide fps promise.
+- Full Performance, Performance and Balanced now set Shader Shadow Distance to 4, 8 and 12
+  chunks. Quality and Ultra keep the pack's own `shadowDistance`. The world render distance is
+  unchanged.
+
+### Fixed
+- Chunk preloading no longer stays on one number until the player pauses and resumes it. A
+  missing chunk is queued again, and an unlit loaded chunk is always left in `dirty_light`; the
+  stall path runs after 15 s instead of 30 s and logs how many columns it queued. This is the
+  same fresh generation scan that pause/resume forced by hand.
+- Shader Shadow Distance is independent of the pack's environment expressions: a pack's
+  `g.renderDistance`/`c.viewDistance` now receives the world's render distance, not the shadow
+  tier. The shadow pass and the pack's `shadowDistance` still cap at the tier; regular chunks
+  past it keep the pack's terrain program and lighting. Optional far LOD tiles remain on the
+  plain pipelines (the known exception).
+- `ios/TESTING.md` now matches the CI workflow and the 6.0.0 device checklist; the stale
+  graphics-switch test row and the old 0.2.1 version are gone.
+- `docs/ios-verification.md` now records the 5.0.0 device check and separates CI evidence from
+  source analysis instead of claiming nothing ran on a phone.
+
+### Verified
+- 5.0.0 Mods > Horizon was opened on an iPad Pro 11-inch M4, iPadOS 27.0: the registry error was
+  gone and the categories loaded. 6.0.0 does not change the endpoint or the filter.
+
+### Not verified
+- The 6.0.0 icon, preloader retry and shadow-distance changes have not been run on a device yet.
+- The IPA is unsigned; GitHub does not sign it.
+- Microsoft sign-in still uses the borrowed public client ID unless `HZ_MSA_CLIENT_ID` is set.
+- The private `horizon-rust/horizon-mods` clone is unavailable to CI, so the build has no
+  bundled registry index and no native mods. Four content mods install live; Minimap and Recipes
+  remain unavailable as described in [MODS.md](MODS.md).
+
 ## 5.0.0 (2026-12-05)
 
 ### Fixed

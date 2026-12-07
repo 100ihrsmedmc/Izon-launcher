@@ -9177,13 +9177,10 @@ impl Game<'_> {
             || self.pack.polytone_post.is_some()
         {
             let light = self.world.light(block[0], block[1], block[2]);
-            // Use shader_render_distance if a shader pack is active and it's non-zero
-            let render_distance =
-                if self.pack_ids.is_some() && self.settings.horizon.shader_render_distance > 0 {
-                    self.settings.horizon.shader_render_distance as i32
-                } else {
-                    self.streaming.radius
-                };
+            // A pack's expressions ask for the world's render distance. The shadow
+            // tier is independent: `shaderRenderDistance` only caps the shadow map,
+            // it does not shorten the world or the pack's fog.
+            let render_distance = self.streaming.radius;
             let frame = horizon_client::environment::Frame {
                 rain,
                 thunder,
