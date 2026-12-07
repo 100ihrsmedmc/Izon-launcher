@@ -2,6 +2,14 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 6.0.1 (2026-12-07)
+
+### Fixed
+- Auto-Tune no longer raises a shader pack above the iOS shader mode's fixed Balanced ratio.
+  The 6.0.0 log showed Auto-Tune picking Native for a 60 fps target, then a GPU frame of about
+  8.1 ms: just over the 8.33 ms slot, so ProMotion settled on 80 fps. A pack keeps Balanced and
+  its TAA history instead; the shader mode's 60 fps target is not a frame cap.
+
 ## 6.0.0 (2026-12-05)
 
 ### Added

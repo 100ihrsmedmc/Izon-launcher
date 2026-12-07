@@ -748,10 +748,10 @@ pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
     distance
 }
 impl Graphics {
-    /// A phone gets one answer with a shader pack and another without: the pack's full-screen
-    /// passes cost more than a hundred and twenty frames a second has to give, so the world is
-    /// drawn at Balanced and the governor holds sixty; without a pack the same GPU has the whole
-    /// frame and draws every pixel at a hundred and twenty.
+    /// A phone gets one answer with a shader pack and another without. With a pack, draw at
+    /// Balanced and keep that fixed ratio: Auto-Tune raised it to Native, whose 8.1 ms frame left
+    /// most frames a little over the 8.33 ms slot, so ProMotion settled on 80. Without a pack the
+    /// same GPU has the whole frame and draws every pixel at 120.
     #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     pub fn apply_ios_shader_mode(&mut self) {
         if self.shader_pack.trim().is_empty() {
@@ -1438,7 +1438,7 @@ mod tests {
         assert_eq!(g.target_fps, 60);
         assert!(g.taa, "the upscaler needs TAA's history");
         assert_eq!(g.upscaling, Upscaling::Balanced);
-        // Applied once: an Auto-Tune pick after it is not fought frame by frame.
+        // Applied once: the fixed ratio is not fought frame by frame.
         assert!(!g.ios_shader_mode_stale());
 
         // Turned back on by hand, it is stale again.

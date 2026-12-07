@@ -67,7 +67,13 @@ pub(super) fn observe(
             apply_world_post(r, g, scale);
         }
     }
-    if let Some(pick) = auto_tune(g, gpu_ms) {
+    // A pack's fixed ratio is the iOS shader mode's answer; Auto-Tune measuring the GPU at that
+    // ratio and raising it to Native is what left 6.0.0 at 80 fps (the native frame was a little
+    // over the 8.33 ms slot). The pack's full-screen passes do not shrink with the pixel count,
+    // so the one-shot estimate cannot see the cost of the step up.
+    if r.shader_pack_kind().is_none()
+        && let Some(pick) = auto_tune(g, gpu_ms)
+    {
         log::info!(
             "Horizon: Auto-Tune set the upscaler to {} for a {} fps target",
             pick.label(),
