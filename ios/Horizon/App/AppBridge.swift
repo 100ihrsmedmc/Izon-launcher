@@ -27,7 +27,7 @@ final class AppBridge {
     }
 
     func showLauncher() {
-        RuntimeProfile.of(hub.kind).ensure()
+        hub.active.profile.ensure()
         isGameRunning = false
         hub.discord.endSession()
         controlsWindow?.isHidden = true
@@ -105,7 +105,7 @@ final class AppBridge {
         stopHeat()
         let reason = hz_last_error().map { String(cString: $0) }
         launcher.status = reason.map { String(localized: "The game did not start: \($0)") }
-            ?? String(localized: "The game did not start. Log: Files → \(hub.kind.title) → logs.")
+            ?? String(localized: "The game did not start. Log: Files → IZON → logs.")
         showLauncher()
     }
 

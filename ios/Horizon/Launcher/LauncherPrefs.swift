@@ -39,10 +39,6 @@ struct LauncherPrefs: Codable {
     var optimized: Bool = false
     var optimizationSummary: String = ""
     var optimizationDate: Date? = nil
-    /// The name nearby devices see.
-    var nearbyName: String = ""
-    /// AIR's advanced renderer switches are shown only in that launcher.
-    var advancedGraphics: Bool = false
 
     init() {}
 
@@ -73,8 +69,6 @@ struct LauncherPrefs: Codable {
         optimized = try c.decodeIfPresent(Bool.self, forKey: .optimized) ?? optimized
         optimizationSummary = try c.decodeIfPresent(String.self, forKey: .optimizationSummary) ?? optimizationSummary
         optimizationDate = try c.decodeIfPresent(Date.self, forKey: .optimizationDate) ?? optimizationDate
-        nearbyName = try c.decodeIfPresent(String.self, forKey: .nearbyName) ?? nearbyName
-        advancedGraphics = try c.decodeIfPresent(Bool.self, forKey: .advancedGraphics) ?? advancedGraphics
     }
 
     var graphicsPrefs: LauncherGraphicsPrefs {

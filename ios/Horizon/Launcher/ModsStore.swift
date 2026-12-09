@@ -242,10 +242,14 @@ final class ModsStore: ObservableObject {
         do {
             var request = URLRequest(url: Self.registryURL)
             request.setValue(Self.agent, forHTTPHeaderField: "User-Agent")
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                registryError = "The Horizon registry is offline right now. Use Modrinth for now."
+                return
+            }
             registry = try Self.parseRegistry(data)
         } catch {
-            registryError = "Horizon's registry is unavailable: \(error.localizedDescription)"
+            registryError = "The Horizon registry is unavailable right now. Use Modrinth for now."
         }
     }
 
@@ -422,5 +426,5 @@ final class ModsStore: ObservableObject {
         }
     }
 
-    nonisolated static let agent = "neosay-dev/horizon-ios/0.2.1 (iOS launcher)"
+    nonisolated static let agent = "neosay-dev/izon-ios (iOS launcher)"
 }

@@ -6,11 +6,10 @@ import UniformTypeIdentifiers
 /// landscape. The pages are the original's that work on iOS: Play, Mods, What's new, Settings.
 struct LauncherView: View {
     enum Page: String, CaseIterable {
-        case play, nearby, mods, news, settings
+        case play, mods, news, settings
         var title: String {
             switch self {
             case .play: return "Play"
-            case .nearby: return "Nearby"
             case .mods: return "Mods"
             case .news: return "What's new"
             case .settings: return "Settings"
@@ -20,7 +19,6 @@ struct LauncherView: View {
 
     @EnvironmentObject var hub: LauncherHub
     @EnvironmentObject var account: AccountStore
-    @StateObject private var nearby = NearbyCoordinator()
     @StateObject private var news = NewsStore()
 
     private var model: LauncherModel { hub.active }
@@ -44,14 +42,12 @@ struct LauncherView: View {
                     case .play: PlayPage(mods: model.mods, page: $page, showAccount: $showAccount,
                                          showControls: $showControls, showGameFiles: $showGameFiles,
                                          picking: $picking)
-                    case .nearby: NearbyPage(model: model).environmentObject(nearby)
                     case .mods: ModsPage(mods: model.mods)
                     case .news: NewsPage(news: news)
                     case .settings: SettingsPage(showAccount: $showAccount, showControls: $showControls,
                                                  showGameFiles: $showGameFiles, picking: $picking)
                     }
                 }
-                .id(hub.kind)
                 .environmentObject(model)
                 .environmentObject(model.settings)
                 .environmentObject(model.gameFiles)
@@ -87,11 +83,6 @@ struct LauncherView: View {
             model.mods.loadInstalled()
             promptFrameRateIfNeeded()
         }
-        .onChange(of: hub.kind) { _, _ in
-            page = .play
-            model.refreshWorlds()
-            promptFrameRateIfNeeded()
-        }
     }
 
     /// The 120/60 question appears once per launcher, and only on a display that can present 120 Hz.
@@ -104,7 +95,9 @@ struct LauncherView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             HorizonMark(size: 16)
-            LauncherSelector()
+            Text("IZON")
+                .font(HZ.sans(14, .medium))
+                .foregroundStyle(HZ.ink)
             Spacer(minLength: 12)
             HStack(spacing: 2) {
                 ForEach(Page.allCases, id: \.self) { p in
@@ -153,7 +146,7 @@ struct Footer: View {
         HStack {
             Text("LAUNCHER \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
             Spacer()
-            Link("GITHUB", destination: URL(string: "https://github.com/neosay-dev/horizon-ios")!)
+            Link("GITHUB", destination: URL(string: "https://github.com/100ihrsmedmc/Izon-launcher")!)
                 .foregroundStyle(HZ.muted)
         }
         .font(HZ.mono(11))
@@ -273,11 +266,7 @@ struct PlayPage: View {
             NumberedRow(number: 6, title: "Mods", detail: modsLine) {
                 Button("Open") { page = .mods }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 7, title: "Nearby multiplayer",
-                        detail: "Play with people in the same room, with or without a router.") {
-                Button("Open") { page = .nearby }.buttonStyle(HZButton(kind: .text))
-            }
-            NumberedRow(number: 8, title: "Discord", detail: discordDetail) {
+            NumberedRow(number: 7, title: "Discord", detail: discordDetail) {
                 Button(discord.isLinked ? "Account…" : "Link…") { showDiscord = true }
                     .buttonStyle(HZButton(kind: .text))
             }
@@ -353,10 +342,10 @@ struct PlayPage: View {
     }
 }
 
-/// The giant faded `horizon` under the original's Play page.
+/// The giant faded wordmark under the Play page.
 struct Wordmark: View {
     var body: some View {
-        Text("horizon")
+        Text("izon")
             .font(HZ.sans(132, .medium))
             .foregroundStyle(Color.white.opacity(0.035))
             .lineLimit(1)
@@ -642,7 +631,6 @@ struct NewsPage: View {
 // MARK: - Settings
 
 struct SettingsPage: View {
-    @EnvironmentObject var hub: LauncherHub
     @EnvironmentObject var model: LauncherModel
     @EnvironmentObject var account: AccountStore
     @EnvironmentObject var settings: LauncherSettings
@@ -691,7 +679,7 @@ struct SettingsPage: View {
                 }
             }
             NumberedRow(number: 11, title: "Game folder",
-                        detail: "Worlds, mods and logs: Files → On My iPhone → \(hub.kind.title).")
+                        detail: "Worlds, mods and logs: Files → On My iPhone → IZON.")
             NumberedRow(number: 12, title: "Frame rate",
                         detail: "\(settings.effectiveTargetFps) FPS · display \(settings.frameRateDecision.maxRefresh) Hz") {
                 FrameRateControl()
@@ -711,42 +699,9 @@ struct SettingsPage: View {
                         detail: model.noAI ? "Off: the AI Optimize FPS button is hidden." : "On: on-device analysis, only while its sheet is open.") {
                 HZToggle(isOn: Binding(get: { !model.noAI }, set: { model.setNoAI(!$0) }))
             }
-            NumberedRow(number: 15, title: "Nearby name", detail: "What other devices see: \(model.nearbyName)") {
-                TextField("", text: $settings.prefs.nearbyName, prompt: Text("Name").foregroundStyle(HZ.faint))
-                    .font(HZ.sans(13)).foregroundStyle(HZ.ink)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit { settings.save() }
-                    .padding(.horizontal, 12).frame(width: 150, height: 32)
-                    .background(HZ.pill, in: Capsule())
-            }
-            NumberedRow(number: 16, title: "Discord",
+            NumberedRow(number: 15, title: "Discord",
                         detail: discord.isLinked ? "Linked as @\(discord.user?.username ?? "")" : "Not linked") {
                 Button("Open…") { showDiscord = true }.buttonStyle(HZButton(kind: .text))
-            }
-            if hub.kind == .air {
-                Hairline().padding(.top, 20)
-                Text("AIR RENDERER")
-                    .font(HZ.mono(11)).kerning(0.6).foregroundStyle(HZ.faint)
-                    .padding(.top, 14).padding(.bottom, 4)
-                Text("AIR's own switches. IZON keeps its settings; these are written only to the AIR instance.")
-                    .font(HZ.sans(12)).foregroundStyle(HZ.muted)
-                toggleRow(17, "Shadow cache", "Cache static shadow casters; off means they redraw every frame.",
-                          isOn: $settings.prefs.shadowCache)
-                sliderRow(18, "Far terrain", "\(settings.prefs.lodDistance) chunks of far terrain (0: off).",
-                          value: Binding(get: { Double(settings.prefs.lodDistance) },
-                                         set: { settings.prefs.lodDistance = Int($0) }),
-                          range: 0...64, step: 8)
-                sliderRow(19, "Texture budget", "\(settings.prefs.textureBudgetMiB) MiB (0: the engine's default).",
-                          value: Binding(get: { Double(settings.prefs.textureBudgetMiB) },
-                                         set: { settings.prefs.textureBudgetMiB = Int($0) }),
-                          range: 0...2048, step: 128)
-                sliderRow(20, "Worker threads", "\(settings.prefs.workers) threads (0: automatic).",
-                          value: Binding(get: { Double(settings.prefs.workers) },
-                                         set: { settings.prefs.workers = Int($0) }),
-                          range: 0...16, step: 1)
-                toggleRow(21, "Advanced graphics", "Show the renderer switches in this launcher.",
-                          isOn: $settings.prefs.advancedGraphics)
             }
             Footer()
         }

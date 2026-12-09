@@ -1,47 +1,4 @@
 import SwiftUI
-import UIKit
-
-// MARK: - Launcher selector
-
-/// IZON / AIR at the top of the window. The active one is lilac and says ACTIVE; the other keeps
-/// its own worlds, settings and controls untouched.
-struct LauncherSelector: View {
-    @EnvironmentObject var hub: LauncherHub
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(LauncherKind.allCases) { kind in
-                let active = hub.kind == kind
-                Button {
-                    guard !active else { return }
-                    UISelectionFeedbackGenerator().selectionChanged()
-                    withAnimation(.easeOut(duration: 0.15)) { hub.select(kind) }
-                } label: {
-                    HStack(spacing: 7) {
-                        Text(kind.title)
-                            .font(HZ.sans(14, .semibold))
-                            .foregroundStyle(active ? HZ.ink : HZ.muted)
-                        if active {
-                            Text("ACTIVE")
-                                .font(HZ.mono(8)).kerning(0.5)
-                                .foregroundStyle(HZ.accentText)
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(HZ.accent.opacity(0.16), in: Capsule())
-                        }
-                    }
-                    .padding(.horizontal, 12).frame(minHeight: 32)
-                    .background(active ? HZ.raised : .clear, in: Capsule())
-                    .overlay(Capsule().stroke(active ? HZ.accent.opacity(0.55) : .clear, lineWidth: 1))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(kind.title) launcher\(active ? ", active" : "")")
-            }
-        }
-        .padding(3)
-        .background(HZ.pill, in: Capsule())
-    }
-}
 
 // MARK: - Frame rate
 

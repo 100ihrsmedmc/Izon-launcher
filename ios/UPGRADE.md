@@ -1,8 +1,13 @@
-# IZON 3 upgrade: audit, architecture, and verification
+# IZON upgrade: audit, architecture, and verification
 
-This document is the audit and the implementation plan for the dual-launcher, nearby
-multiplayer, device optimisation, frame-rate and performance-assistant work. It also records what
-was verified, what needs a physical device, and what the platform does not allow.
+> **6.1.0 status:** AIR and the launcher-side Nearby page are removed for now. IZON ships as the
+> single launcher; the game's own online/LAN multiplayer is untouched. The AIR and Nearby sections
+> below are the audit and design record, not the current UI. They can return when the runtime and
+> device testing are ready.
+
+This document is the audit and the implementation plan for the device optimisation, frame-rate and
+performance-assistant work. It also records what was verified, what needs a physical device, and
+what the platform does not allow.
 
 ## 1. What the repository actually is
 
@@ -167,14 +172,14 @@ benchmarks that remain.
 
 | Item | State |
 | --- | --- |
-| Profile separation (IZON/AIR paths, settings, controls, mods) | Implemented; pure path/merge tests in CI |
+| Profile separation (IZON/AIR paths, settings, controls, mods) | AIR removed for now; IZON keeps its existing paths |
 | Device detection (public APIs) | Implemented; requires device for real values |
 | One-tap optimisation + explanation + restore | Implemented; planner and snapshot tested |
 | 120/60 policy, dialog, persistence, Settings change | Implemented; policy tested |
 | In-process control bridge (Rust) | Implemented; compiles in the iOS CI job (host toolchain cannot build `cfg(ios)`) |
 | Performance monitor/analyser/apply | Implemented; analyser tested on synthetic measurements |
-| Nearby discovery/host/join/proxy | Implemented; policy and framing tested; two-device run needs hardware |
-| Discord account linking (OAuth2 + PKCE) | Implemented; OAuth/SHA-256 tests in CI |
+| Nearby discovery/host/join/proxy | Removed from the launcher for now; game online/LAN multiplayer untouched |
+| Discord account linking (OAuth2 + PKCE) | Implemented; OAuth/SHA-256 tests in CI; linking verified on device |
 | Discord application ID and redirect | Verified against Discord: the token endpoint accepts the client and `izon://discord-callback` with PKCE, returning `invalid_grant` for a fake code |
 | Discord Rich Presence | Awaiting Discord Social SDK; iOS requires the SDK and account linking, not desktop RPC |
 | Bluetooth transport | Blocked by iOS (no public IP-over-Bluetooth); documented, not claimed |
@@ -185,12 +190,9 @@ benchmarks that remain.
 
 ## 6. What the UI adds
 
-- Launcher selector at the top: **IZON** / **AIR**, with the active one marked and a one-line
-  identity for each.
-- Play page: **Auto Optimize My Device**, **AI Optimize FPS**, frame-rate row, Nearby row.
-- Nearby page: host switch, discovered worlds, connection state, method explanation.
-- Settings: frame rate (60/120), optimisation and restore, assistant, per-launcher identity and
-  advanced AIR renderer switches.
+- Top bar: the IZON mark and name; no launcher selector.
+- Play page: **Auto Optimize My Device**, **AI Optimize FPS**, frame-rate row, Discord row.
+- Settings: frame rate (60/120), optimisation and restore, assistant, game folder and Discord.
 - Settings and Play: **Discord** row with link state, avatar, username and privacy switches.
 - Sheets: first-run 120/60 choice, optimisation result/restore, assistant analysis/apply,
   Discord account linking and what-is-shared switches.
@@ -204,13 +206,11 @@ benchmarks that remain.
    the detected device facts; Restore returns the exact previous files.
 4. With the game running, the assistant shows measured p50/p95/p99, CPU/GPU split and a
    bottleneck; a GPU-bound scene recommends resolution/dynamic-resolution changes.
-5. Two devices on the same Wi-Fi, and two devices with Wi-Fi but no router (AWDL), can discover
-   each other and join; the host's world is playable; killing Wi-Fi shows a reconnect state.
-6. Switching IZON/AIR shows different worlds/settings and never mixes folders.
 
 ## 8. Remaining requirements (explicitly not claimed)
 
-- **Bluetooth as an IP transport**: impossible with public iOS APIs. Nearby uses AWDL/Wi-Fi.
+- **Bluetooth as an IP transport**: impossible with public iOS APIs. The launcher-side Nearby
+  feature is removed for now; the game's own online/LAN multiplayer is unchanged.
 - **A true JVM AIR** (the reference implementation): needs an embedded JRE, JIT entitlement and a
   separate event loop; out of scope for this app and not shippable through ordinary sideloading.
 - **Seamless mid-session reconnection** of a Minecraft TCP connection: not possible without

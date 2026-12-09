@@ -142,12 +142,6 @@ final class LauncherModel: ObservableObject {
         objectWillChange.send()
     }
 
-    /// The name nearby devices see, defaulting to the account's.
-    var nearbyName: String {
-        if !settings.prefs.nearbyName.isEmpty { return settings.prefs.nearbyName }
-        return account.displayName ?? "Player"
-    }
-
     /// Copies a prepared resources folder (`.local/horizon-client/26.3`) picked in Files.
     func importResources(from url: URL) {
         importing = true
@@ -186,7 +180,7 @@ final class LauncherModel: ObservableObject {
     }
 
     /// Play with a local name or a fresh Microsoft session. `server` starts straight into a
-    /// multiplayer world (nearby play), where the host is offline-mode and the name is enough.
+    /// multiplayer world by address.
     func play(world: String?, server: String? = nil) {
         status = nil
         settings.save()
@@ -364,36 +358,21 @@ final class LauncherModel: ObservableObject {
     }
 }
 
-/// Both launchers, their shared account, and which one is showing.
+/// IZON's launcher state and the shared account.
 @MainActor
 final class LauncherHub: ObservableObject {
-    @Published var kind: LauncherKind
     let account: AccountStore
     let discord: DiscordStore
     let izon: LauncherModel
-    let air: LauncherModel
 
     init() {
-        let kind = LauncherKind.saved()
         let account = AccountStore()
         let discord = DiscordStore()
-        self.kind = kind
         self.account = account
         self.discord = discord
         izon = LauncherModel(profile: .of(.izon), account: account, discord: discord)
-        air = LauncherModel(profile: .of(.air), account: account, discord: discord)
         discord.restore()
     }
 
-    var active: LauncherModel { kind == .izon ? izon : air }
-
-    func select(_ kind: LauncherKind) {
-        guard kind != self.kind else { return }
-        active.settings.save()
-        active.controls.save()
-        self.kind = kind
-        kind.save()
-        RuntimeProfile.of(kind).ensure()
-        active.refreshWorlds()
-    }
+    var active: LauncherModel { izon }
 }
