@@ -52,6 +52,7 @@ struct LauncherView: View {
                     }
                 }
                 .id(hub.kind)
+                .environmentObject(model)
                 .environmentObject(model.settings)
                 .environmentObject(model.gameFiles)
                 .environmentObject(model.controls)
