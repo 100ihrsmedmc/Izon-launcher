@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Microsoft sign-in for Minecraft: Java Edition, as docs/microsoft-account.md describes it:
 /// the device-code flow, then Xbox Live, XSTS, the Minecraft services, entitlements and profile.
@@ -35,6 +38,8 @@ enum MicrosoftAuth {
         case expired
         case noXbox
         case child
+        case region
+        case adultVerification
         case notApproved
         case doesNotOwn
         case noProfile
@@ -49,6 +54,8 @@ enum MicrosoftAuth {
             case .expired: return String(localized: "The code expired. Try again.")
             case .noXbox: return String(localized: "This account has no Xbox profile. Create one at xbox.com.")
             case .child: return String(localized: "A child account: it needs permission in the Microsoft family group.")
+            case .region: return String(localized: "Xbox Live is not available in this country or region.")
+            case .adultVerification: return String(localized: "Xbox Live needs adult verification for this account.")
             case .notApproved: return String(localized: "Mojang has not approved this app for sign-in yet (App ID review).")
             case .doesNotOwn: return String(localized: "This account does not own Minecraft: Java Edition.")
             case .noProfile: return String(localized: "Create a Minecraft profile at minecraft.net.")
@@ -179,18 +186,21 @@ enum MicrosoftAuth {
         var attempt = 1
         while true {
             do {
-                let (data, _) = try await post(tokenURL, form: [
+                let (data, response) = try await post(tokenURL, form: [
                     "grant_type": "refresh_token",
                     "client_id": clientID,
                     "refresh_token": tokens.refreshToken,
                     "scope": scope,
                 ], http: endpoints.http)
                 let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-                guard let access = json["access_token"] as? String else {
-                    throw AuthError.http(json["error_description"] as? String ?? "Microsoft refresh failed")
+                if let access = json["access_token"] as? String {
+                    return MicrosoftTokens(accessToken: access,
+                                           refreshToken: json["refresh_token"] as? String ?? tokens.refreshToken)
                 }
-                return MicrosoftTokens(accessToken: access,
-                                       refreshToken: json["refresh_token"] as? String ?? tokens.refreshToken)
+                if response.statusCode == 429 || (500...599).contains(response.statusCode) {
+                    throw AuthError.network("HTTP \(response.statusCode)")
+                }
+                throw AuthError.http(json["error_description"] as? String ?? "Microsoft refresh failed")
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 if let auth = error as? AuthError {
@@ -224,6 +234,8 @@ enum MicrosoftAuth {
         if xstsResponse.statusCode == 401 {
             switch xsts["XErr"] as? Int {
             case 2148916233: throw AuthError.noXbox
+            case 2148916235: throw AuthError.region
+            case 2148916236, 2148916237: throw AuthError.adultVerification
             case 2148916238: throw AuthError.child
             default: throw AuthError.http("XSTS: \(xsts["XErr"] ?? xstsResponse.statusCode)")
             }
@@ -238,13 +250,20 @@ enum MicrosoftAuth {
             URL(string: "https://api.minecraftservices.com/authentication/login_with_xbox")!,
             json: ["identityToken": "XBL3.0 x=\(uhs);\(xstsToken)"], http: http)
         if loginResponse.statusCode == 403 { throw AuthError.notApproved }
+        if loginResponse.statusCode == 401 {
+            throw AuthError.http("Minecraft rejected the Xbox sign-in (HTTP 401).")
+        }
         let login = (try? JSONSerialization.jsonObject(with: loginData)) as? [String: Any] ?? [:]
         guard let mcToken = login["access_token"] as? String else { throw AuthError.http("Minecraft sign-in failed") }
         let expiresIn = login["expires_in"] as? Double ?? 86_400
 
         // The owner gate: the game only starts for an account that owns Java Edition.
-        let entitlements: [String: Any] = try await get(
+        let (entitlementData, entitlementResponse) = try await request(
             URL(string: "https://api.minecraftservices.com/entitlements/mcstore")!, bearer: mcToken, http: http)
+        guard entitlementResponse.statusCode == 200 else {
+            throw AuthError.http("Minecraft entitlement check failed (HTTP \(entitlementResponse.statusCode)).")
+        }
+        let entitlements = (try? JSONSerialization.jsonObject(with: entitlementData)) as? [String: Any] ?? [:]
         let items = entitlements["items"] as? [[String: Any]] ?? []
         let names = Set(items.compactMap { $0["name"] as? String })
         guard names.contains("game_minecraft") || names.contains("product_minecraft") else {
@@ -254,12 +273,15 @@ enum MicrosoftAuth {
         let (profileData, profileResponse) = try await request(
             URL(string: "https://api.minecraftservices.com/minecraft/profile")!, bearer: mcToken, http: http)
         if profileResponse.statusCode == 404 { throw AuthError.noProfile }
+        guard profileResponse.statusCode == 200 else {
+            throw AuthError.http("Minecraft profile request failed (HTTP \(profileResponse.statusCode)).")
+        }
         let profile = (try? JSONSerialization.jsonObject(with: profileData)) as? [String: Any] ?? [:]
         guard let id = profile["id"] as? String, let name = profile["name"] as? String else {
             throw AuthError.noProfile
         }
         return Session(name: name, uuid: id, accessToken: mcToken, xuid: xuid,
-                       expires: Date().addingTimeInterval(expiresIn - 300))
+                       expires: Date().addingTimeInterval(max(0, expiresIn - 300)))
     }
 
     // MARK: HTTP
@@ -306,12 +328,6 @@ enum MicrosoftAuth {
         var req = URLRequest(url: url)
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         return try await send(req, http)
-    }
-
-    private static func get(_ url: URL, bearer: String, http: Transport) async throws -> [String: Any] {
-        let (data, response) = try await request(url, bearer: bearer, http: http)
-        guard response.statusCode == 200 else { throw AuthError.http("HTTP \(response.statusCode) \(url.path)") }
-        return (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
     /// One request through the transport: a network failure reads as `network`, a cancelled one

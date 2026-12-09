@@ -154,6 +154,20 @@ jobs:
             DISCORD_CLIENT_ID="${{ vars.DISCORD_CLIENT_ID || '1580251646125154438' }}" \
             build 2>&1 | tee ../xcode-ios-build.log | tail -n 200
 
+      - name: Microsoft sign-in configuration
+        run: |
+          plist=ios/build/Build/Products/Release-iphoneos/Horizon.app/Info.plist
+          client_id=$(/usr/libexec/PlistBuddy -c 'Print :HZMSAClientID' "$plist" 2>/dev/null || true)
+          if [ -n "${{ vars.HZ_MSA_CLIENT_ID }}" ]; then
+            if [ -z "$client_id" ] || [ "$client_id" = '$(HZ_MSA_CLIENT_ID)' ]; then
+              echo "::error title=Microsoft sign-in::HZ_MSA_CLIENT_ID is set, but the built Info.plist has no client ID"
+              exit 1
+            fi
+            echo "Microsoft sign-in: HZ_MSA_CLIENT_ID reached Info.plist."
+          else
+            echo "Microsoft sign-in: HZ_MSA_CLIENT_ID is not set; this build uses local accounts only."
+          fi
+
       - name: Build logs
         if: always()
         uses: actions/upload-artifact@v4

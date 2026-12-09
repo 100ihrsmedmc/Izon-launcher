@@ -80,7 +80,10 @@ final class AccountStore: ObservableObject {
                 state = .working
                 let code = try await MicrosoftAuth.deviceCode()
                 try Task.checkCancellation()
-                state = .code(userCode: code.user_code, url: URL(string: code.verification_uri)!)
+                guard let page = URL(string: code.verification_uri) else {
+                    throw MicrosoftAuth.AuthError.http("Microsoft sent an invalid sign-in page.")
+                }
+                state = .code(userCode: code.user_code, url: page)
                 UIPasteboard.general.string = code.user_code
                 let ms = try await MicrosoftAuth.poll(code)
                 try Task.checkCancellation()
@@ -162,7 +165,10 @@ final class AccountStore: ObservableObject {
         if let xuid = s.xuid { json["xuid"] = xuid }
         let data = try JSONSerialization.data(withJSONObject: json)
         try? FileManager.default.removeItem(at: url)
-        FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600])
+        guard FileManager.default.createFile(atPath: url.path, contents: data,
+                                             attributes: [.posixPermissions: 0o600]) else {
+            throw MicrosoftAuth.AuthError.http("Could not write the session file.")
+        }
         return url
     }
 }

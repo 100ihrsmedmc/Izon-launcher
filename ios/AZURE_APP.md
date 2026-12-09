@@ -46,8 +46,9 @@ beyond the endpoints above (Pomme is Rust, GPL-3.0; IZON's Swift implementation 
 7. **Mojang's approval.** Microsoft's token only buys an Xbox Live token. The Minecraft services
    (`api.minecraftservices.com/authentication/login_with_xbox`) refuse apps Mojang has not approved:
    apply with the App ID review form <https://aka.ms/mce-reviewappid>, giving the client ID. Until it
-   is approved, sign-in stops at `AuthError.notApproved` — "Это приложение ещё не одобрено Mojang".
-   `docs/microsoft-account.md` is the upstream description of the same requirement.
+   is approved, sign-in stops at `AuthError.notApproved` — "Mojang has not approved this app for
+   sign-in yet (App ID review)". `docs/microsoft-account.md` is the upstream description of the same
+   requirement.
 
 ## Put the ID in the build
 
@@ -69,6 +70,27 @@ curl -s -X POST https://login.microsoftonline.com/consumers/oauth2/v2.0/deviceco
 
 A working registration answers with `user_code` and `verification_uri`; a broken one answers an
 OAuth error naming the reason (`unauthorized_client`, `invalid_client`, …).
+
+## Reference implementations and their licences
+
+The two projects named in the upgrade request were inspected; neither's code or client ID is used.
+
+- **Pomme** (`https://github.com/PommeMC/Client`, GPL-3.0): the relevant module is
+  `pomme-auth` (`src/lib.rs`, `src/device_code.rs`, `src/browser.rs`, `src/store.rs`). It uses the
+  same `/consumers` device-code endpoints, `XboxLive.signin offline_access`, the same poll answers
+  and the same RFC 8628 five-second `slow_down` back-off. Its `CLIENT_ID` is Pomme's own Azure
+  registration and is not reusable. IZON is MIT, so Pomme's GPL code cannot be copied into it
+  without relicensing the whole app.
+- **AIR / Amethyst iOS** (`https://github.com/herbrine8403/Amethyst-iOS-MyRemastered`, GPL-3.0):
+  the relevant module is `Natives/authenticator/MicrosoftAuthenticator.m`. It uses the older
+  `login.live.com/oauth20_token.srf` authorization-code flow, its own client ID
+  (`00000000402b5328`), and then Xbox Live, XSTS and Minecraft. It does not use the device-code
+  flow, does not request `offline_access`, and does not perform the entitlement check. Its code and
+  client ID are not used for the same licence reason.
+
+The device-code, Xbox Live, XSTS, Minecraft and entitlement endpoints are public Microsoft/Mojang
+protocols. IZON implements them independently in Swift; the tests below cover the same sequence
+without either project's code or credentials.
 
 ## What is still unverified here
 

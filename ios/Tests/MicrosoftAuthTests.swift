@@ -1,4 +1,13 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if !canImport(Darwin)
+/// Linux Foundation has no `String(localized:)`; the tests only need the text.
+extension String {
+    init(localized value: String) { self = value }
+}
+#endif
 
 /// Run with MicrosoftAuth.swift; no app, simulator or network is needed: the fake answers the
 /// requests, and the clock records the waits instead of sleeping.
@@ -54,6 +63,8 @@ struct MicrosoftAuthTests {
             let endpoints = MicrosoftAuth.Endpoints(clientID: nil, http: http, sleep: { try await clock.sleep($0) })
             let error = await caught { _ = try await MicrosoftAuth.deviceCode(endpoints) }
             check(error as? MicrosoftAuth.AuthError == .notConfigured, "no client ID is reported")
+            check(MicrosoftAuth.AuthError.notConfigured.errorDescription?.contains("HZMSAClientID") == true,
+                  "the unconfigured message says what the build needs")
             check(http.requests.isEmpty, "no client ID asks Microsoft nothing")
         }
 
@@ -227,6 +238,194 @@ struct MicrosoftAuthTests {
             let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
             check(error as? MicrosoftAuth.AuthError == .doesNotOwn, "an account without the game is refused")
             check(http.requests.count == 4, "no profile is asked for an account that does not own the game")
+        }
+
+
+        // A device-code request Microsoft refuses keeps Microsoft's reason.
+        do {
+            let http = FakeHTTP([.data(json(#"{"error":"invalid_client","error_description":"bad app"}"#), 401)])
+            let error = await caught { _ = try await MicrosoftAuth.deviceCode(endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("bad app"), "a refused device code keeps Microsoft's words")
+        }
+        do {
+            let http = FakeHTTP([.data(json("not json"), 200)])
+            let error = await caught { _ = try await MicrosoftAuth.deviceCode(endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("Microsoft's device code response could not be read"),
+                  "a malformed device code is reported")
+        }
+
+        // Polling and refreshing need the app's own client ID.
+        do {
+            let endpoints = MicrosoftAuth.Endpoints(clientID: nil, http: FakeHTTP([]), sleep: { _ in })
+            let pollError = await caught { _ = try await MicrosoftAuth.poll(code, endpoints) }
+            check(pollError as? MicrosoftAuth.AuthError == .notConfigured, "poll without a client ID is refused")
+            let refreshError = await caught {
+                _ = try await MicrosoftAuth.refresh(MicrosoftAuth.MicrosoftTokens(accessToken: "a", refreshToken: "r"),
+                                                    endpoints)
+            }
+            check(refreshError as? MicrosoftAuth.AuthError == .notConfigured, "refresh without a client ID is refused")
+        }
+        do {
+            let http = FakeHTTP([.data(json(#"{"error":"invalid_grant","error_description":"bad code"}"#), 400)])
+            let error = await caught { _ = try await MicrosoftAuth.poll(code, endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("bad code"), "a refused poll keeps Microsoft's words")
+        }
+
+        // A transient 5xx refresh is retried, and a run of them ends as a network error.
+        do {
+            let http = FakeHTTP([
+                .data(json("busy"), 503),
+                .data(json(#"{"access_token":"new-access"}"#), 200),
+            ])
+            let clock = Clock()
+            let tokens = try await MicrosoftAuth.refresh(MicrosoftAuth.MicrosoftTokens(accessToken: "a", refreshToken: "r"),
+                                                         endpoints(http, clock))
+            check(tokens.accessToken == "new-access", "a 5xx refresh is tried again")
+            check(clock.intervals.count == 1, "the retry waits before asking again")
+        } catch {
+            check(false, "5xx refresh retry: \(error)")
+        }
+        do {
+            let http = FakeHTTP(Array(repeating: .data(json("busy"), 503), count: MicrosoftAuth.refreshAttempts))
+            let clock = Clock()
+            let error = await caught {
+                _ = try await MicrosoftAuth.refresh(MicrosoftAuth.MicrosoftTokens(accessToken: "a", refreshToken: "r"),
+                                                    endpoints(http, clock))
+            }
+            check(isNetwork(error), "a refresh that keeps answering 5xx ends as a network error")
+            check(http.requests.count == MicrosoftAuth.refreshAttempts, "refresh attempts are bounded")
+        }
+
+        // Xbox Live and XSTS rejections map to the message the player needs.
+        do {
+            let http = FakeHTTP([.data(json(#"{"error":"unauthorized"}"#), 401)])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("HTTP 401 user.auth.xboxlive.com"),
+                  "an Xbox Live rejection names the step and status")
+            check(http.requests.count == 1, "a rejected Xbox Live token stops the exchange")
+        }
+        for (xerr, expected, label) in [
+            (2148916233, MicrosoftAuth.AuthError.noXbox, "no Xbox profile"),
+            (2148916235, MicrosoftAuth.AuthError.region, "unsupported region"),
+            (2148916236, MicrosoftAuth.AuthError.adultVerification, "adult verification"),
+            (2148916237, MicrosoftAuth.AuthError.adultVerification, "adult verification (variant)"),
+            (2148916238, MicrosoftAuth.AuthError.child, "child account"),
+        ] {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"XErr":\#(xerr)}"#), 401),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == expected, "XSTS reports \(label)")
+            check(http.requests.count == 2, "an XSTS rejection stops before Minecraft")
+        }
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"XErr":2148916234}"#), 401),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("XSTS: 2148916234"), "an unknown XSTS code is kept")
+        }
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token"}"#), 200),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("XSTS sign-in failed"),
+                  "an XSTS answer without a user hash is refused")
+        }
+
+        // Minecraft's answers: app review, a bad token, entitlements, and the profile.
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"#), 200),
+                .data(json(#"{"error":"invalid_app_registration"}"#), 403),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .notApproved, "an unapproved app is reported")
+        }
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"#), 200),
+                .data(json("unauthorized"), 401),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("Minecraft rejected the Xbox sign-in (HTTP 401)."),
+                  "a rejected Xbox identity token names the step")
+        }
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"#), 200),
+                .data(json(#"{"access_token":"mc-token"}"#), 200),
+                .data(json("unauthorized"), 401),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("Minecraft entitlement check failed (HTTP 401)."),
+                  "an entitlement failure names the step")
+        }
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"#), 200),
+                .data(json(#"{"access_token":"mc-token"}"#), 200),
+                .data(json(#"{"items":[{"name":"product_minecraft"}]}"#), 200),
+                .data(json(#"{"error":"not found"}"#), 404),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .noProfile, "a 404 profile asks for a profile")
+        }
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"#), 200),
+                .data(json(#"{"access_token":"mc-token"}"#), 200),
+                .data(json(#"{"items":[{"name":"product_minecraft"}]}"#), 200),
+                .data(json("unavailable"), 500),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .http("Minecraft profile request failed (HTTP 500)."),
+                  "a profile server error is not reported as a missing profile")
+        }
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"#), 200),
+                .data(json(#"{"access_token":"mc-token"}"#), 200),
+                .data(json(#"{"items":[{"name":"product_minecraft"}]}"#), 200),
+                .data(json(#"{"id":"uuid"}"#), 200),
+            ])
+            let error = await caught { _ = try await MicrosoftAuth.minecraft("ms-access", endpoints(http, Clock())) }
+            check(error as? MicrosoftAuth.AuthError == .noProfile, "a profile without a name asks for a profile")
+        }
+
+        // The whole sequence: device code, poll, Xbox, XSTS, Minecraft, entitlements, profile.
+        do {
+            let http = FakeHTTP([
+                .data(json(#"{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"https://microsoft.com/link","expires_in":900,"interval":1}"#), 200),
+                .data(json(#"{"access_token":"ms-access","refresh_token":"ms-refresh"}"#), 200),
+                .data(json(#"{"Token":"xbl-token"}"#), 200),
+                .data(json(#"{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash","xid":"12345"}]}}"#), 200),
+                .data(json(#"{"access_token":"mc-token","expires_in":86400}"#), 200),
+                .data(json(#"{"items":[{"name":"game_minecraft"}]}"#), 200),
+                .data(json(#"{"id":"uuid","name":"Steve"}"#), 200),
+            ])
+            let clock = Clock()
+            let endpoints = endpoints(http, clock)
+            let device = try await MicrosoftAuth.deviceCode(endpoints)
+            let ms = try await MicrosoftAuth.poll(device, endpoints)
+            let session = try await MicrosoftAuth.minecraft(ms.accessToken, endpoints)
+            check(device.user_code == "ABCD-EFGH", "the end-to-end sign-in shows a code")
+            check(ms.refreshToken == "ms-refresh", "the end-to-end sign-in keeps the refresh token")
+            check(session.name == "Steve" && session.uuid == "uuid", "the end-to-end sign-in returns a session")
+            check(http.requests.count == 7, "the end-to-end sign-in makes every exchange")
+            check(clock.intervals == [1_000_000_000], "the end-to-end sign-in waits one poll interval")
+        } catch {
+            check(false, "end-to-end sign-in: \(error)")
         }
 
         if failures == 0 {
