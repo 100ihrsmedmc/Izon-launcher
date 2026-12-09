@@ -44,7 +44,7 @@ enum MicrosoftAuth {
         var errorDescription: String? {
             switch self {
             case .notConfigured:
-                return String(localized: "This build has no Microsoft client ID. Add your own HZMSAClientID in ios/project.yml (README).")
+                return String(localized: "Microsoft sign-in is not set up in this build. Use a local account, or rebuild with HZMSAClientID.")
             case .declined: return String(localized: "Sign-in cancelled.")
             case .expired: return String(localized: "The code expired. Try again.")
             case .noXbox: return String(localized: "This account has no Xbox profile. Create one at xbox.com.")
