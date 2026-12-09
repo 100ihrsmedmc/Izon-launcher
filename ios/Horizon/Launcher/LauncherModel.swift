@@ -1,61 +1,16 @@
 import Foundation
 import SwiftUI
-
-/// The launcher's settings, kept in Library/Horizon/launcher.json.
-struct LauncherPrefs: Codable {
-    var renderDistance: Double = 8
-    var sensitivity: Double = 0.25
-    var controlScale: Double = 1
-    var controlOpacity: Double = 1
-    var lastWorld: String = ""
-    /// Performance mode: the world renders at 75 % and rises to 100 % while the frame rate holds.
-    var performanceMode: Bool = true
-    /// FSR 3.1 frame interpolation: every second frame is made from its neighbours.
-    var frameGeneration: Bool = false
-    /// A hot phone gets a shorter render distance until it cools.
-    var thermalGuard: Bool = true
-    /// What `performanceMode` and `frameGeneration` were when horizon-graphics.txt was last written.
-    var appliedGraphics: String = ""
-
-    init() {}
-
-    /// Keys a file from an older launcher lacks keep their defaults.
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        renderDistance = try c.decodeIfPresent(Double.self, forKey: .renderDistance) ?? renderDistance
-        sensitivity = try c.decodeIfPresent(Double.self, forKey: .sensitivity) ?? sensitivity
-        controlScale = try c.decodeIfPresent(Double.self, forKey: .controlScale) ?? controlScale
-        controlOpacity = try c.decodeIfPresent(Double.self, forKey: .controlOpacity) ?? controlOpacity
-        lastWorld = try c.decodeIfPresent(String.self, forKey: .lastWorld) ?? lastWorld
-        performanceMode = try c.decodeIfPresent(Bool.self, forKey: .performanceMode) ?? performanceMode
-        frameGeneration = try c.decodeIfPresent(Bool.self, forKey: .frameGeneration) ?? frameGeneration
-        thermalGuard = try c.decodeIfPresent(Bool.self, forKey: .thermalGuard) ?? thermalGuard
-        appliedGraphics = try c.decodeIfPresent(String.self, forKey: .appliedGraphics) ?? appliedGraphics
-    }
-}
-
-/// The game's graphics file, horizon-graphics.txt beside options.txt (`key:value` lines, graphics.rs).
-enum GraphicsFile {
-    static var url: URL { Paths.gameDir.appendingPathComponent("horizon-graphics.txt") }
-
-    /// Sets `values`, keeping every other line as the game wrote it.
-    static func set(_ values: [(String, String)]) {
-        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        var lines = text.split(whereSeparator: \.isNewline).map(String.init)
-        for (key, value) in values {
-            lines.removeAll { $0.hasPrefix("\(key):") }
-            lines.append("\(key):\(value)")
-        }
-        try? FileManager.default.createDirectory(at: Paths.gameDir, withIntermediateDirectories: true)
-        try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
-    }
-}
+import UIKit
 
 @MainActor
 final class LauncherSettings: ObservableObject {
     @Published var prefs: LauncherPrefs
+    let profile: RuntimeProfile
 
-    init(_ prefs: LauncherPrefs = LauncherPrefs()) { self.prefs = prefs }
+    init(profile: RuntimeProfile, prefs: LauncherPrefs = LauncherPrefs()) {
+        self.profile = profile
+        self.prefs = prefs
+    }
 
     var renderDistance: Double { get { prefs.renderDistance } set { prefs.renderDistance = newValue } }
     var sensitivity: Double { get { prefs.sensitivity } set { prefs.sensitivity = newValue } }
@@ -66,65 +21,138 @@ final class LauncherSettings: ObservableObject {
     var frameGeneration: Bool { get { prefs.frameGeneration } set { prefs.frameGeneration = newValue } }
     var thermalGuard: Bool { get { prefs.thermalGuard } set { prefs.thermalGuard = newValue } }
 
-    /// Writes the launcher's graphics switches into horizon-graphics.txt, once per change: what the player
-    /// sets in the game's own Graphics screen afterwards stays until a switch here is flipped again.
-    func applyGraphics() {
-        let wanted = "performance:\(prefs.performanceMode) frames:\(prefs.frameGeneration)"
-        guard wanted != prefs.appliedGraphics else { return }
-        let fps = max(60, UIScreen.main.maximumFramesPerSecond)
-        GraphicsFile.set([
-            ("resolutionScale", prefs.performanceMode ? "75" : "100"),
-            ("dynamicResolution", prefs.performanceMode ? "true" : "false"),
+    /// What the display and the OS allow right now.
+    var frameRateDecision: FrameRateDecision {
+        FrameRatePolicy.decide(
+            maxRefresh: UIScreen.main.maximumFramesPerSecond,
+            choice: FrameRatePolicy.normalizedChoice(prefs.frameRateChoice),
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermal: DeviceProbe.thermal(ProcessInfo.processInfo.thermalState))
+    }
+
+    var effectiveTargetFps: Int {
+        let decision = frameRateDecision
+        return prefs.targetFps > 0 ? min(prefs.targetFps, decision.effective) : decision.effective
+    }
+
+    var effectiveResolutionScale: Int {
+        prefs.resolutionScale > 0 ? prefs.resolutionScale : (prefs.performanceMode ? 75 : 100)
+    }
+
+    var effectiveDynamicResolution: Bool {
+        prefs.resolutionScale > 0 ? prefs.dynamicResolution : prefs.performanceMode
+    }
+
+    /// Remembers a 120/60 answer and writes it now. The next Play uses it.
+    func setFrameRate(_ rate: Int) {
+        prefs.frameRateChoice = rate == FrameRatePolicy.oneTwenty ? FrameRatePolicy.oneTwenty : FrameRatePolicy.sixty
+        prefs.targetFps = 0
+        applyGraphics(force: true)
+        save()
+    }
+
+    /// Writes the launcher's switches into horizon-graphics.txt and maxFps into options.txt, once
+    /// per change: what the player sets in the game's own Graphics screen afterwards stays until a
+    /// switch here is flipped again.
+    func applyGraphics(force: Bool = false) {
+        let fps = effectiveTargetFps
+        let scale = effectiveResolutionScale
+        let dynamic = effectiveDynamicResolution
+        let values: [(String, String)] = [
+            ("resolutionScale", String(scale)),
+            ("dynamicResolution", dynamic ? "true" : "false"),
             ("targetFps", String(fps)),
             ("frameGeneration", prefs.frameGeneration ? "fsr3.1" : "off"),
-        ])
+            ("lodDistance", String(prefs.lodDistance)),
+            ("textureBudgetMiB", String(prefs.textureBudgetMiB)),
+            ("workers", String(prefs.workers)),
+            ("pacing", prefs.pacing),
+            ("gpuCulling", prefs.gpuCulling),
+            ("batteryMode", prefs.batteryMode ? "true" : "false"),
+            ("shaderRenderDistance", String(prefs.shaderRenderDistance)),
+            ("shadowCache", prefs.shadowCache ? "true" : "false"),
+        ]
+        let wanted = values.map { "\($0.0)=\($0.1)" }.joined(separator: "|") + "|maxFps=\(fps)"
+        guard force || wanted != prefs.appliedGraphics else { return }
+        GraphicsFile.set(values, at: profile.graphicsFile)
+        OptionsFile.set("maxFps", value: String(fps), at: profile.optionsFile)
         prefs.appliedGraphics = wanted
         save()
     }
 
-    static func load() -> LauncherSettings {
-        let data = try? Data(contentsOf: Paths.settings)
+    static func load(profile: RuntimeProfile) -> LauncherSettings {
+        let data = try? Data(contentsOf: profile.settingsFile)
         let prefs = data.flatMap { try? JSONDecoder().decode(LauncherPrefs.self, from: $0) }
-        return LauncherSettings(prefs ?? LauncherPrefs())
+        return LauncherSettings(profile: profile, prefs: prefs ?? LauncherPrefs())
     }
 
     func save() {
-        try? FileManager.default.createDirectory(at: Paths.settings.deletingLastPathComponent(),
+        try? FileManager.default.createDirectory(at: profile.settingsFile.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(prefs) { try? data.write(to: Paths.settings, options: .atomic) }
+        if let data = try? JSONEncoder().encode(prefs) {
+            try? data.write(to: profile.settingsFile, options: .atomic)
+        }
     }
 }
 
-/// The launcher's state and its Play.
+/// The launcher's state and its Play, for one launcher experience.
 @MainActor
 final class LauncherModel: ObservableObject {
-    let account = AccountStore()
-    let gameFiles = GameFilesStore()
-    let controls = ControlLayout()
-    let settings = LauncherSettings.load()
+    let profile: RuntimeProfile
+    let account: AccountStore
+    let gameFiles: GameFilesStore
+    let controls: ControlLayout
+    let settings: LauncherSettings
+    let mods: ModsStore
+    let discord: DiscordStore
 
-    @Published var resourcesReady = Paths.resourcesReady
+    @Published var resourcesReady: Bool
     @Published var status: String?
     @Published var importing = false
     @Published var worlds: [String] = []
+    @Published var optimizationPlan: OptimizationPlan?
+    @Published var optimizationMessage: String?
+    @Published var performanceReport: PerformanceReport?
+    @Published var analyzing = false
 
-    init() { refreshWorlds() }
-
-    func refreshWorlds() {
-        let saves = Paths.gameDir.appendingPathComponent("saves")
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: saves.path)) ?? []
-        worlds = names.filter { !$0.hasPrefix(".") }.sorted()
-        resourcesReady = Paths.resourcesReady
+    init(profile: RuntimeProfile, account: AccountStore, discord: DiscordStore) {
+        self.profile = profile
+        self.account = account
+        self.discord = discord
+        gameFiles = GameFilesStore(directory: profile.minecraft)
+        controls = ControlLayout(profile: profile)
+        settings = LauncherSettings.load(profile: profile)
+        mods = ModsStore(profile: profile)
+        resourcesReady = profile.resourcesReady
+        refreshWorlds()
     }
 
-    var canPlay: Bool {
-        account.hasAccount && resourcesReady
+    func refreshWorlds() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: profile.savesDir.path)) ?? []
+        worlds = names.filter { !$0.hasPrefix(".") }.sorted()
+        resourcesReady = profile.resourcesReady
+    }
+
+    var canPlay: Bool { account.hasAccount && resourcesReady }
+
+    var noAI: Bool { NoAISettings.isOn(profile) }
+
+    func setNoAI(_ on: Bool) {
+        NoAISettings.set(profile, on: on)
+        objectWillChange.send()
+    }
+
+    /// The name nearby devices see, defaulting to the account's.
+    var nearbyName: String {
+        if !settings.prefs.nearbyName.isEmpty { return settings.prefs.nearbyName }
+        return account.displayName ?? "Player"
     }
 
     /// Copies a prepared resources folder (`.local/horizon-client/26.3`) picked in Files.
     func importResources(from url: URL) {
         importing = true
         status = nil
+        let destination = profile.resources
         Task.detached(priority: .userInitiated) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -140,10 +168,10 @@ final class LauncherModel: ObservableObject {
                 message = String(localized: "This folder has no horizon-resources.json. Choose the .local/horizon-client/26.3 folder horizon-prepare made.")
             } else {
                 do {
-                    try? FileManager.default.removeItem(at: Paths.resources)
-                    try FileManager.default.createDirectory(at: Paths.resources.deletingLastPathComponent(),
+                    try? FileManager.default.removeItem(at: destination)
+                    try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                             withIntermediateDirectories: true)
-                    try FileManager.default.copyItem(at: source, to: Paths.resources)
+                    try FileManager.default.copyItem(at: source, to: destination)
                     message = nil
                 } catch {
                     message = error.localizedDescription
@@ -157,34 +185,215 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    /// Play with a local name or a fresh Microsoft session.
-    func play(world: String?) {
+    /// Play with a local name or a fresh Microsoft session. `server` starts straight into a
+    /// multiplayer world (nearby play), where the host is offline-mode and the name is enough.
+    func play(world: String?, server: String? = nil) {
         status = nil
         settings.save()
         settings.applyGraphics()
         controls.save()
         Task {
             do {
-                let accountArgs = try await account.launchArguments()
                 var args = [
-                    "--game-dir", Paths.gameDir.path,
-                    "--home", Paths.home.path,
-                    "--resources", Paths.resources.path,
+                    "--game-dir", profile.gameDir.path,
+                    "--home", profile.home.path,
+                    "--resources", profile.resources.path,
                     "--render-distance", String(Int(settings.renderDistance)),
                     "--fullscreen",
-                ] + accountArgs
-                if let world, !world.isEmpty {
-                    args += ["--quickPlaySingleplayer", world]
-                    settings.lastWorld = world
-                    settings.save()
+                ]
+                if let server {
+                    args += ["--server", server, "--name", account.displayName ?? "Player"]
+                } else {
+                    args += try await account.launchArguments()
+                    if let world, !world.isEmpty {
+                        args += ["--quickPlaySingleplayer", world]
+                        settings.lastWorld = world
+                        settings.save()
+                    }
                 }
                 let json = String(data: try JSONSerialization.data(withJSONObject: args), encoding: .utf8)!
-                if !json.withCString({ hz_play($0) }) {
+                if json.withCString({ hz_play($0) }) {
+                    discord.beginSession(world: world, server: server)
+                } else {
                     status = String(localized: "The arguments could not be passed to the game.")
                 }
             } catch {
                 status = error.localizedDescription
             }
         }
+    }
+
+    // MARK: Optimisation
+
+    /// One tap: detect, plan, snapshot and apply. Returns the plan for the explanation sheet.
+    @discardableResult
+    func autoOptimize() -> OptimizationPlan {
+        let facts = DeviceProbe.current()
+        let graphics = GraphicsFile.values(at: profile.graphicsFile)
+        let shader = graphics["shaderPack"].flatMap { $0.isEmpty ? nil : $0 } ?? ""
+        let plan = OptimizationPlanner.plan(OptimizationInput(
+            facts: facts, prefs: settings.prefs.graphicsPrefs, graphics: graphics, shaderPack: shader))
+
+        let snapshot = OptimizationSnapshot(
+            date: Date(),
+            graphicsText: GraphicsFile.text(at: profile.graphicsFile),
+            optionsText: OptionsFile.text(at: profile.optionsFile),
+            prefs: settings.prefs)
+        if let data = try? JSONEncoder().encode(snapshot) {
+            try? FileManager.default.createDirectory(at: profile.optimizationSnapshot.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try? data.write(to: profile.optimizationSnapshot, options: .atomic)
+        }
+
+        var prefs = settings.prefs
+        prefs.apply(graphics: plan.applying(to: settings.prefs.graphicsPrefs))
+        prefs.targetFps = plan.targetFps
+        prefs.optimized = true
+        prefs.optimizationSummary = plan.summary
+        prefs.optimizationDate = Date()
+        settings.prefs = prefs
+        settings.applyGraphics(force: true)
+        settings.save()
+        optimizationPlan = plan
+        optimizationMessage = plan.summary
+        return plan
+    }
+
+    var canRestoreOptimization: Bool {
+        FileManager.default.fileExists(atPath: profile.optimizationSnapshot.path)
+    }
+
+    /// Puts back the exact graphics and options files Auto Optimize replaced.
+    @discardableResult
+    func restoreOptimization() -> Bool {
+        guard let data = try? Data(contentsOf: profile.optimizationSnapshot),
+              let snapshot = try? JSONDecoder().decode(OptimizationSnapshot.self, from: data) else {
+            return false
+        }
+        GraphicsFile.write(snapshot.graphicsText, at: profile.graphicsFile)
+        GraphicsFile.write(snapshot.optionsText, at: profile.optionsFile)
+        var prefs = snapshot.prefs
+        prefs.appliedGraphics = ""
+        prefs.optimized = false
+        prefs.optimizationSummary = ""
+        prefs.optimizationDate = nil
+        settings.prefs = prefs
+        settings.save()
+        optimizationPlan = nil
+        optimizationMessage = String(localized: "Previous configuration restored.")
+        return true
+    }
+
+    // MARK: Assistant
+
+    /// Analyses the running game. Sampling happens only when this is called (the sheet is open);
+    /// nothing polls in the background. With the game closed, device facts are still checked.
+    @discardableResult
+    func analyzePerformance() async -> PerformanceReport {
+        analyzing = true
+        defer { analyzing = false }
+        let facts = DeviceProbe.current()
+        let graphics = GraphicsFile.values(at: profile.graphicsFile)
+        let context = AnalysisContext(
+            facts: facts,
+            targetFps: settings.effectiveTargetFps,
+            renderDistance: Int(settings.renderDistance),
+            resolutionScale: settings.effectiveResolutionScale,
+            dynamicResolution: settings.effectiveDynamicResolution,
+            frameGeneration: settings.frameGeneration,
+            shaderPack: graphics["shaderPack"].flatMap { $0.isEmpty ? nil : $0 } ?? "",
+            shadowCache: graphics["shadowCache"] == "true",
+            lodDistance: Int(graphics["lodDistance"] ?? "") ?? 0,
+            textureBudgetMiB: Int(graphics["textureBudgetMiB"] ?? "") ?? 0,
+            shaderRenderDistance: Int(graphics["shaderRenderDistance"] ?? "") ?? 0)
+
+        var stats: [String: Any] = [:]
+        var state: [String: Any]?
+        var memory: [String: Any]?
+        if AppBridge.shared.isGameRunning {
+            stats = (try? await GameControl.shared.stats()) ?? [:]
+            state = try? await GameControl.shared.state()
+            memory = try? await GameControl.shared.memory()
+        }
+        let sample = PerformanceSample.from(stats: stats, state: state, memory: memory, context: context)
+        let report = PerformanceAnalyzer.analyze(sample)
+        performanceReport = report
+        return report
+    }
+
+    /// Applies accepted changes. Live ones go to the running game now; the rest are written for
+    /// the next launch, which the sheet says.
+    @discardableResult
+    func apply(changes: [SettingChange]) async -> [String] {
+        var prefs = settings.prefs
+        for change in changes {
+            switch change.key {
+            case "renderDistance": if let n = Int(change.to) { prefs.renderDistance = Double(n) }
+            case "resolutionScale": if let n = Int(change.to) { prefs.resolutionScale = n }
+            case "dynamicResolution": prefs.dynamicResolution = change.to == "true"
+            case "targetFps", "maxFps": if let n = Int(change.to) { prefs.targetFps = n }
+            case "frameGeneration": prefs.frameGeneration = change.to != "off"
+            case "lodDistance": if let n = Int(change.to) { prefs.lodDistance = n }
+            case "textureBudgetMiB": if let n = Int(change.to) { prefs.textureBudgetMiB = n }
+            case "batteryMode": prefs.batteryMode = change.to == "true"
+            case "gpuCulling": prefs.gpuCulling = change.to
+            case "shadowCache": prefs.shadowCache = change.to == "true"
+            case "shaderRenderDistance": if let n = Int(change.to) { prefs.shaderRenderDistance = n }
+            default: break
+            }
+        }
+        settings.prefs = prefs
+        settings.applyGraphics(force: true)
+        settings.save()
+
+        var errors: [String] = []
+        guard AppBridge.shared.isGameRunning else { return errors }
+        for change in changes where change.appliesLive {
+            do {
+                switch change.key {
+                case "renderDistance": try await GameControl.shared.send("render-distance \(change.to)")
+                case "lodDistance": try await GameControl.shared.send("lod-distance \(change.to)")
+                case "gpuCulling": try await GameControl.shared.send("gpu-culling \(change.to)")
+                default: break
+                }
+            } catch {
+                errors.append("\(change.label): \(error.localizedDescription)")
+            }
+        }
+        return errors
+    }
+}
+
+/// Both launchers, their shared account, and which one is showing.
+@MainActor
+final class LauncherHub: ObservableObject {
+    @Published var kind: LauncherKind
+    let account: AccountStore
+    let discord: DiscordStore
+    let izon: LauncherModel
+    let air: LauncherModel
+
+    init() {
+        let kind = LauncherKind.saved()
+        let account = AccountStore()
+        let discord = DiscordStore()
+        self.kind = kind
+        self.account = account
+        self.discord = discord
+        izon = LauncherModel(profile: .of(.izon), account: account, discord: discord)
+        air = LauncherModel(profile: .of(.air), account: account, discord: discord)
+        discord.restore()
+    }
+
+    var active: LauncherModel { kind == .izon ? izon : air }
+
+    func select(_ kind: LauncherKind) {
+        guard kind != self.kind else { return }
+        active.settings.save()
+        active.controls.save()
+        self.kind = kind
+        kind.save()
+        RuntimeProfile.of(kind).ensure()
+        active.refreshWorlds()
     }
 }

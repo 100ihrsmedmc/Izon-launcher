@@ -11,6 +11,9 @@ settings:
     RUST_LIB_DIR: $(SRCROOT)/../target/aarch64-apple-ios/ios
     # Your own Azure app's client ID, approved by Mojang (README). Empty: local accounts only.
     HZ_MSA_CLIENT_ID: ""
+    # Discord application ID (OAuth2 public client + PKCE). Empty: the Discord row explains that
+    # this build has no application ID. CI passes it from the DISCORD_CLIENT_ID repository variable.
+    DISCORD_CLIENT_ID: "1580251646125154438"
 targets:
   Horizon:
     type: application
@@ -79,10 +82,20 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Servers and LAN worlds on the local network: without this text iOS blocks those
         # connections without asking (iOS 14+).
-        NSLocalNetworkUsageDescription: Horizon connects to servers and worlds on the local network (LAN).
+        NSLocalNetworkUsageDescription: IZON connects to servers and worlds on the local network (LAN) and finds nearby worlds for multiplayer.
+        # Nearby multiplayer: Bonjour discovery of _izon-nearby._tcp over Wi-Fi or Wi-Fi
+        # peer-to-peer (AWDL). Bluetooth is not an IP transport on iOS (ios/UPGRADE.md).
+        NSBonjourServices:
+          - _izon-nearby._tcp
         LSApplicationCategoryType: public.app-category.games
         # Built-in mods (Simple Voice Chat): iOS ends an app that opens the microphone without this text.
         NSMicrophoneUsageDescription: Voice chat in game (the Simple Voice Chat mod).
+        # Discord account linking: OAuth2 public client with PKCE, no client secret in the app.
+        DiscordClientID: $(DISCORD_CLIENT_ID)
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.neosay.horizon.discord
+            CFBundleURLSchemes:
+              - izon
     # The game's memory: the larger limit where the device allows it.
     entitlements:
       path: Horizon/Horizon.entitlements
@@ -102,3 +115,5 @@ targets:
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework
       - sdk: GameController.framework
+      - sdk: Network.framework
+      - sdk: AuthenticationServices.framework

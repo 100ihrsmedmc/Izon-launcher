@@ -84,6 +84,22 @@ A port may not use Horizon's client ID (docs/forking.md). Register your own:
 [AZURE_APP.md](AZURE_APP.md) has the full registration (public client flows, no secret, no redirect
 URI, Mojang's App ID review) and shows how to test a registration with `curl` before building.
 
+## Discord
+
+Account linking uses Discord OAuth2 as a public client with PKCE; the app never holds a client
+secret and the password is entered on Discord's page. Register your own application:
+
+1. Discord Developer Portal → New Application, then OAuth2 → enable **Public Client**.
+2. Add the redirect URI `izon://discord-callback`.
+3. The repository default is the IZON application ID `1580251646125154438`; override it with the
+   repository variable `DISCORD_CLIENT_ID` (Settings → Variables → Actions) if you use your own
+   application. The workflow passes it into `Info.plist`.
+
+Linking shows the Discord name, avatar and privacy switches. Rich Presence on iOS additionally
+needs the **Discord Social SDK** (iOS 15.1+) enabled for the application and linked into the
+target; without it the launcher says so and does not claim the status was published. See
+[UPGRADE.md](UPGRADE.md#9-discord-what-works-now-and-what-the-build-needs).
+
 ## Mods
 
 Content mods, resource packs and shader packs install from Modrinth. The built-in registry

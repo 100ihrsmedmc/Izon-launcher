@@ -149,6 +149,35 @@ pub unsafe extern "C" fn hz_input(line: *const c_char) {
     }
 }
 
+/// Runs one control-socket line in the game (`stats`, `state`, `memory`, `lan open`, `connect`,
+/// `render-distance`, ...) and returns its JSON reply. Blocks up to five seconds, so call it off
+/// the main thread. The reply stays valid until the next call.
+///
+/// # Safety
+/// `line` is null or a NUL-terminated string valid for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hz_command(line: *const c_char) -> *const c_char {
+    static LAST_REPLY: Mutex<Option<CString>> = Mutex::new(None);
+    let mut kept = LAST_REPLY.lock().unwrap_or_else(|e| e.into_inner());
+    *kept = None;
+    // Safety: the caller's contract.
+    let Some(line) = (unsafe { text(line) }) else {
+        return std::ptr::null();
+    };
+    let reply = horizon_client::ios::command(line)
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap_or_else(|_| r#"{"error":"the game did not answer"}"#.to_owned());
+    *kept = CString::new(reply.replace('\0', " ")).ok();
+    kept.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
+}
+
+/// The memory this process may still allocate before iOS ends it (jetsam headroom), in bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn hz_available_memory() -> u64 {
+    // Safety: no arguments; reads the process's own memory limit.
+    unsafe { os_proc_available_memory() as u64 }
+}
+
 /// Whether the player is in the world with no screen open: the touch controls show only then,
 /// and elsewhere a finger is the pointer.
 #[unsafe(no_mangle)]

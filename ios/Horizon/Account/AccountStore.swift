@@ -50,6 +50,14 @@ final class AccountStore: ObservableObject {
 
     var configured: Bool { MicrosoftAuth.clientID != nil }
 
+    /// The player's name, for nearby hosting and the game's `--name`.
+    var displayName: String? {
+        switch state {
+        case .signedIn(let name), .local(let name): return name
+        default: return nil
+        }
+    }
+
     @discardableResult
     func signInLocally(name: String) -> Bool {
         guard let name = LocalAccount.normalizedName(name) else {

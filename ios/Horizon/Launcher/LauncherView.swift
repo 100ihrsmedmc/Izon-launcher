@@ -6,10 +6,11 @@ import UniformTypeIdentifiers
 /// landscape. The pages are the original's that work on iOS: Play, Mods, What's new, Settings.
 struct LauncherView: View {
     enum Page: String, CaseIterable {
-        case play, mods, news, settings
+        case play, nearby, mods, news, settings
         var title: String {
             switch self {
             case .play: return "Play"
+            case .nearby: return "Nearby"
             case .mods: return "Mods"
             case .news: return "What's new"
             case .settings: return "Settings"
@@ -17,17 +18,20 @@ struct LauncherView: View {
         }
     }
 
-    @EnvironmentObject var model: LauncherModel
+    @EnvironmentObject var hub: LauncherHub
     @EnvironmentObject var account: AccountStore
-    @EnvironmentObject var controls: ControlLayout
-    @StateObject private var mods = ModsStore()
+    @StateObject private var nearby = NearbyCoordinator()
     @StateObject private var news = NewsStore()
+
+    private var model: LauncherModel { hub.active }
+    private var controls: ControlLayout { model.controls }
 
     @State private var page: Page = .play
     @State private var showAccount = false
     @State private var showSignIn = false
     @State private var showControls = false
     @State private var showGameFiles = false
+    @State private var showFrameRate = false
     @State private var picking = false
 
     var body: some View {
@@ -37,28 +41,36 @@ struct LauncherView: View {
                 topBar
                 Group {
                     switch page {
-                    case .play: PlayPage(mods: mods, page: $page, showAccount: $showAccount,
+                    case .play: PlayPage(mods: model.mods, page: $page, showAccount: $showAccount,
                                          showControls: $showControls, showGameFiles: $showGameFiles,
                                          picking: $picking)
-                    case .mods: ModsPage(mods: mods)
+                    case .nearby: NearbyPage(model: model).environmentObject(nearby)
+                    case .mods: ModsPage(mods: model.mods)
                     case .news: NewsPage(news: news)
                     case .settings: SettingsPage(showAccount: $showAccount, showControls: $showControls,
                                                  showGameFiles: $showGameFiles, picking: $picking)
                     }
                 }
+                .id(hub.kind)
+                .environmentObject(model.settings)
+                .environmentObject(model.gameFiles)
+                .environmentObject(model.controls)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .preferredColorScheme(.dark)
         .tint(HZ.accent)
-        .environmentObject(model.settings)
-        .environmentObject(model.gameFiles)
         .sheet(isPresented: $showAccount) {
             AccountSheet(showSignIn: $showSignIn)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $showSignIn) { SignInView().presentationDetents([.large]) }
-        .sheet(isPresented: $showGameFiles) { GameFilesView().presentationDetents([.large]) }
+        .sheet(isPresented: $showGameFiles) {
+            GameFilesView().environmentObject(model.gameFiles).presentationDetents([.large])
+        }
+        .sheet(isPresented: $showFrameRate) {
+            FrameRatePrompt().environmentObject(model.settings).presentationDetents([.medium])
+        }
         .fullScreenCover(isPresented: $showControls) {
             ZStack {
                 LauncherBackdrop()
@@ -69,13 +81,29 @@ struct LauncherView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.importResources(from: url) }
         }
-        .onAppear { model.refreshWorlds(); mods.loadInstalled() }
+        .onAppear {
+            model.refreshWorlds()
+            model.mods.loadInstalled()
+            promptFrameRateIfNeeded()
+        }
+        .onChange(of: hub.kind) { _, _ in
+            page = .play
+            model.refreshWorlds()
+            promptFrameRateIfNeeded()
+        }
+    }
+
+    /// The 120/60 question appears once per launcher, and only on a display that can present 120 Hz.
+    private func promptFrameRateIfNeeded() {
+        if model.settings.frameRateDecision.shouldAsk {
+            showFrameRate = true
+        }
     }
 
     private var topBar: some View {
         HStack(spacing: 10) {
             HorizonMark(size: 16)
-            Text("IZON").font(HZ.sans(14, .medium)).foregroundStyle(HZ.ink)
+            LauncherSelector()
             Spacer(minLength: 12)
             HStack(spacing: 2) {
                 ForEach(Page.allCases, id: \.self) { p in
@@ -139,7 +167,7 @@ struct Footer: View {
 struct PlayPage: View {
     @EnvironmentObject var model: LauncherModel
     @EnvironmentObject var account: AccountStore
-    @EnvironmentObject var controls: ControlLayout
+    @EnvironmentObject var discord: DiscordStore
     @ObservedObject var mods: ModsStore
     @Binding var page: LauncherView.Page
     @Binding var showAccount: Bool
@@ -147,18 +175,21 @@ struct PlayPage: View {
     @Binding var showGameFiles: Bool
     @Binding var picking: Bool
     @State private var world: String?
+    @State private var showOptimization = false
+    @State private var showAssistant = false
+    @State private var showDiscord = false
 
     var body: some View {
         PageScroll {
-            Eyebrow(text: "Minecraft 26.3",
+            Eyebrow(text: "\(model.profile.kind.title) · Minecraft 26.3",
                     status: model.resourcesReady ? "Done" : "Files needed",
                     statusColor: model.resourcesReady ? HZ.ready : HZ.warn)
-            Text("IZON")
+            Text(model.profile.kind.title)
                 .font(HZ.sans(44, .medium)).foregroundStyle(HZ.ink)
                 .padding(.top, 10)
-            Text("Minecraft: Java Edition 26.3, rewritten in Rust. IZON is built on Horizon iOS (MIT): the same world, the same rules, no Java.")
+            Text(model.profile.kind.introduction)
                 .font(HZ.sans(14)).foregroundStyle(HZ.muted).lineSpacing(3)
-                .frame(maxWidth: 520, alignment: .leading)
+                .frame(maxWidth: 560, alignment: .leading)
                 .padding(.top, 8)
 
             HStack(spacing: 8) {
@@ -171,13 +202,35 @@ struct PlayPage: View {
                 .disabled(!model.canPlay)
             }
             .padding(.top, 20)
-            .padding(.bottom, 16)
+            .padding(.bottom, 12)
+
+            HStack(spacing: 10) {
+                Button {
+                    _ = model.autoOptimize()
+                    showOptimization = true
+                } label: {
+                    Text("Auto Optimize My Device")
+                }
+                .buttonStyle(HZButton(kind: .pill))
+                if !model.noAI {
+                    Button { showAssistant = true } label: {
+                        Text("AI Optimize FPS")
+                    }
+                    .buttonStyle(HZButton(kind: .pill))
+                }
+                Spacer()
+            }
+            .padding(.bottom, 10)
 
             if let status = model.status {
                 Text(status).font(HZ.sans(12)).foregroundStyle(HZ.danger).padding(.bottom, 10)
             } else if !model.canPlay {
                 Text(account.hasAccount ? "Import the game files to play." : "Sign in to play.")
                     .font(HZ.sans(12)).foregroundStyle(HZ.muted).padding(.bottom, 10)
+            }
+            if let summary = model.optimizationMessage {
+                Text(summary).font(HZ.sans(11)).foregroundStyle(HZ.ready)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
             }
 
             Hairline()
@@ -196,17 +249,69 @@ struct PlayPage: View {
             NumberedRow(number: 2, title: "Playing as", detail: playingAs) {
                 Button("Account…") { showAccount = true }.buttonStyle(HZButton(kind: account.hasAccount ? .text : .pill))
             }
-            NumberedRow(number: 3, title: "Controls", detail: "Buttons, a stick and a virtual mouse for the menus") {
+            NumberedRow(number: 3, title: "Frame rate", detail: frameRateLine) {
+                FrameRateControl()
+            }
+            NumberedRow(number: 4, title: "Device optimization",
+                        detail: model.settings.prefs.optimized
+                            ? model.settings.prefs.optimizationSummary
+                            : "Detect this device's GPU, memory and display, then apply settings for it.") {
+                HStack(spacing: 4) {
+                    Button("Details") { showOptimization = true }
+                        .buttonStyle(HZButton(kind: .text))
+                        .disabled(model.optimizationPlan == nil && !model.settings.prefs.optimized)
+                    if model.canRestoreOptimization {
+                        Button("Restore") { _ = model.restoreOptimization() }
+                            .buttonStyle(HZButton(kind: .text))
+                    }
+                }
+            }
+            NumberedRow(number: 5, title: "Controls", detail: "Buttons, a stick and a virtual mouse for the menus") {
                 Button("Editor…") { showControls = true }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 4, title: "Mods", detail: modsLine) {
+            NumberedRow(number: 6, title: "Mods", detail: modsLine) {
                 Button("Open") { page = .mods }.buttonStyle(HZButton(kind: .text))
+            }
+            NumberedRow(number: 7, title: "Nearby multiplayer",
+                        detail: "Play with people in the same room, with or without a router.") {
+                Button("Open") { page = .nearby }.buttonStyle(HZButton(kind: .text))
+            }
+            NumberedRow(number: 8, title: "Discord", detail: discordDetail) {
+                Button(discord.isLinked ? "Account…" : "Link…") { showDiscord = true }
+                    .buttonStyle(HZButton(kind: .text))
             }
 
             Wordmark()
             Footer()
         }
         .onAppear { world = model.settings.lastWorld.isEmpty ? nil : model.settings.lastWorld }
+        .sheet(isPresented: $showOptimization) {
+            if let plan = model.optimizationPlan {
+                OptimizationSheet(plan: plan).environmentObject(model)
+            } else {
+                OptimizationSheet(plan: OptimizationPlanner.plan(OptimizationInput(
+                    facts: DeviceProbe.current(), prefs: model.settings.prefs.graphicsPrefs,
+                    graphics: GraphicsFile.values(at: model.profile.graphicsFile), shaderPack: "")))
+                .environmentObject(model)
+            }
+        }
+        .sheet(isPresented: $showAssistant) {
+            AssistantSheet().environmentObject(model)
+        }
+        .sheet(isPresented: $showDiscord) {
+            DiscordSheet().environmentObject(discord).presentationDetents([.large])
+        }
+    }
+
+    private var discordDetail: String {
+        if let user = discord.user { return "@\(user.username) · linked" }
+        return discord.configured ? "Link your Discord account." : "Discord is not configured in this build."
+    }
+
+    private var frameRateLine: String {
+        let decision = model.settings.frameRateDecision
+        if let limitation = decision.limitation { return limitation }
+        return "\(model.settings.effectiveTargetFps) FPS · display \(decision.maxRefresh) Hz"
     }
 
     /// The original's version pill, here the world Play opens.
@@ -536,13 +641,16 @@ struct NewsPage: View {
 // MARK: - Settings
 
 struct SettingsPage: View {
+    @EnvironmentObject var hub: LauncherHub
     @EnvironmentObject var model: LauncherModel
     @EnvironmentObject var account: AccountStore
     @EnvironmentObject var settings: LauncherSettings
+    @EnvironmentObject var discord: DiscordStore
     @Binding var showAccount: Bool
     @Binding var showControls: Bool
     @Binding var showGameFiles: Bool
     @Binding var picking: Bool
+    @State private var showDiscord = false
 
     var body: some View {
         PageScroll {
@@ -582,11 +690,70 @@ struct SettingsPage: View {
                 }
             }
             NumberedRow(number: 11, title: "Game folder",
-                        detail: "Worlds, mods and logs: Files → On My iPhone → Horizon.")
+                        detail: "Worlds, mods and logs: Files → On My iPhone → \(hub.kind.title).")
+            NumberedRow(number: 12, title: "Frame rate",
+                        detail: "\(settings.effectiveTargetFps) FPS · display \(settings.frameRateDecision.maxRefresh) Hz") {
+                FrameRateControl()
+            }
+            NumberedRow(number: 13, title: "Auto Optimize My Device",
+                        detail: settings.prefs.optimized
+                            ? settings.prefs.optimizationSummary
+                            : "Detect the GPU, memory and display, then apply settings for this device.") {
+                HStack(spacing: 4) {
+                    Button("Optimize") { _ = model.autoOptimize() }.buttonStyle(HZButton(kind: .text))
+                    if model.canRestoreOptimization {
+                        Button("Restore") { _ = model.restoreOptimization() }.buttonStyle(HZButton(kind: .text))
+                    }
+                }
+            }
+            NumberedRow(number: 14, title: "AI assistant",
+                        detail: model.noAI ? "Off: the AI Optimize FPS button is hidden." : "On: on-device analysis, only while its sheet is open.") {
+                HZToggle(isOn: Binding(get: { !model.noAI }, set: { model.setNoAI(!$0) }))
+            }
+            NumberedRow(number: 15, title: "Nearby name", detail: "What other devices see: \(model.nearbyName)") {
+                TextField("", text: $settings.prefs.nearbyName, prompt: Text("Name").foregroundStyle(HZ.faint))
+                    .font(HZ.sans(13)).foregroundStyle(HZ.ink)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit { settings.save() }
+                    .padding(.horizontal, 12).frame(width: 150, height: 32)
+                    .background(HZ.pill, in: Capsule())
+            }
+            NumberedRow(number: 16, title: "Discord",
+                        detail: discord.isLinked ? "Linked as @\(discord.user?.username ?? "")" : "Not linked") {
+                Button("Open…") { showDiscord = true }.buttonStyle(HZButton(kind: .text))
+            }
+            if hub.kind == .air {
+                Hairline().padding(.top, 20)
+                Text("AIR RENDERER")
+                    .font(HZ.mono(11)).kerning(0.6).foregroundStyle(HZ.faint)
+                    .padding(.top, 14).padding(.bottom, 4)
+                Text("AIR's own switches. IZON keeps its settings; these are written only to the AIR instance.")
+                    .font(HZ.sans(12)).foregroundStyle(HZ.muted)
+                toggleRow(17, "Shadow cache", "Cache static shadow casters; off means they redraw every frame.",
+                          isOn: $settings.prefs.shadowCache)
+                sliderRow(18, "Far terrain", "\(settings.prefs.lodDistance) chunks of far terrain (0: off).",
+                          value: Binding(get: { Double(settings.prefs.lodDistance) },
+                                         set: { settings.prefs.lodDistance = Int($0) }),
+                          range: 0...64, step: 8)
+                sliderRow(19, "Texture budget", "\(settings.prefs.textureBudgetMiB) MiB (0: the engine's default).",
+                          value: Binding(get: { Double(settings.prefs.textureBudgetMiB) },
+                                         set: { settings.prefs.textureBudgetMiB = Int($0) }),
+                          range: 0...2048, step: 128)
+                sliderRow(20, "Worker threads", "\(settings.prefs.workers) threads (0: automatic).",
+                          value: Binding(get: { Double(settings.prefs.workers) },
+                                         set: { settings.prefs.workers = Int($0) }),
+                          range: 0...16, step: 1)
+                toggleRow(21, "Advanced graphics", "Show the renderer switches in this launcher.",
+                          isOn: $settings.prefs.advancedGraphics)
+            }
             Footer()
         }
         .onDisappear { settings.save() }
         .onChange(of: settings.prefs.renderDistance) { _, _ in settings.save() }
+        .sheet(isPresented: $showDiscord) {
+            DiscordSheet().environmentObject(discord).presentationDetents([.large])
+        }
     }
 
     private var accountLine: String {
@@ -600,7 +767,7 @@ struct SettingsPage: View {
     private func toggleRow(_ n: Int, _ title: String, _ detail: String, isOn: Binding<Bool>) -> some View {
         NumberedRow(number: n, title: title, detail: detail) {
             HZToggle(isOn: Binding(get: { isOn.wrappedValue },
-                                   set: { isOn.wrappedValue = $0; settings.save() }))
+                                   set: { isOn.wrappedValue = $0; settings.save(); settings.applyGraphics(force: true) }))
         }
     }
 
@@ -609,9 +776,9 @@ struct SettingsPage: View {
         NumberedRow(number: n, title: title, detail: detail) {
             Group {
                 if let step {
-                    Slider(value: value, in: range, step: step, onEditingChanged: { editing in if !editing { settings.save() } })
+                    Slider(value: value, in: range, step: step, onEditingChanged: { editing in if !editing { settings.save(); settings.applyGraphics(force: true) } })
                 } else {
-                    Slider(value: value, in: range, onEditingChanged: { editing in if !editing { settings.save() } })
+                    Slider(value: value, in: range, onEditingChanged: { editing in if !editing { settings.save(); settings.applyGraphics(force: true) } })
                 }
             }
             .frame(width: 200)

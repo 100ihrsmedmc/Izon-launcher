@@ -14,7 +14,9 @@
 //! ([`pointer_move`], [`pointer_button`], [`pointer_wheel`]).
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
@@ -35,6 +37,8 @@ pub struct Hooks {
 static ARGS: Mutex<Option<Vec<String>>> = Mutex::new(None);
 static PLAY: Mutex<Option<Vec<String>>> = Mutex::new(None);
 static INPUT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Control lines from the app (`hz_command`), each with the channel its reply goes to.
+static COMMANDS: Mutex<VecDeque<(String, Sender<String>)>> = Mutex::new(VecDeque::new());
 static PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static ERROR: Mutex<Option<String>> = Mutex::new(None);
@@ -97,6 +101,19 @@ pub fn push_input(line: impl Into<String>) {
 /// The lines the touch controls sent since the last frame.
 pub fn take_input() -> Vec<String> {
     std::mem::take(&mut *lock(&INPUT))
+}
+
+/// A control-socket line from the app (`hz_command`), run by the game at its next frame. The
+/// returned receiver gets the reply. Any thread; the app calls it off the main thread.
+pub fn command(line: impl Into<String>) -> Receiver<String> {
+    let (reply, receiver) = channel();
+    lock(&COMMANDS).push_back((line.into(), reply));
+    receiver
+}
+
+/// The app's control lines since the last frame, with their reply channels.
+pub fn take_commands() -> Vec<(String, Sender<String>)> {
+    lock(&COMMANDS).drain(..).collect()
 }
 
 /// The game's handler, where another platform would run `EventLoop::run_app` with it.

@@ -87,7 +87,7 @@ final class ModsStore: ObservableObject {
     @Published var message: String?
 
     private var searchTask: Task<Void, Never>?
-    private static let manifest = Paths.library.appendingPathComponent("Horizon/installed-mods.json")
+    private let profile: RuntimeProfile
 
     /// The Rust (native) mods compiled into this build's game: always on, nothing to install.
     @Published var builtIn: [Built.Native] = []
@@ -95,7 +95,8 @@ final class ModsStore: ObservableObject {
     /// The game's switches: `mod.<id>:true|false` lines of horizon-mods.txt, beside options.txt.
     @Published private(set) var switches: [String: Bool] = [:]
 
-    init() {
+    init(profile: RuntimeProfile) {
+        self.profile = profile
         loadSwitches()
         installBundled()
         loadInstalled()
@@ -105,10 +106,10 @@ final class ModsStore: ObservableObject {
 
     /// horizon-mods.txt, as the game's Options > Mods keeps it (mod_list.rs): a content mod is off until its line
     /// says `true`; a native (Rust) mod is built in, so on until its line says `false`, and does nothing then.
-    private static var switchesFile: URL { Paths.gameDir.appendingPathComponent("horizon-mods.txt") }
+    private var switchesFile: URL { profile.modSwitchesFile }
 
     func loadSwitches() {
-        let text = (try? String(contentsOf: Self.switchesFile, encoding: .utf8)) ?? ""
+        let text = (try? String(contentsOf: switchesFile, encoding: .utf8)) ?? ""
         var found: [String: Bool] = [:]
         for line in text.split(whereSeparator: \.isNewline) {
             guard line.hasPrefix("mod."), let colon = line.lastIndex(of: ":") else { continue }
@@ -123,12 +124,12 @@ final class ModsStore: ObservableObject {
 
     /// Sets mod `id` on or off, keeping every other line of the file (other mods, their keys).
     func setSwitch(_ id: String, on: Bool) {
-        let text = (try? String(contentsOf: Self.switchesFile, encoding: .utf8)) ?? ""
+        let text = (try? String(contentsOf: switchesFile, encoding: .utf8)) ?? ""
         var lines = text.split(whereSeparator: \.isNewline).map(String.init)
             .filter { !$0.hasPrefix("mod.\(id):") }
         lines.append("mod.\(id):\(on)")
-        try? FileManager.default.createDirectory(at: Paths.gameDir, withIntermediateDirectories: true)
-        try? (lines.joined(separator: "\n") + "\n").write(to: Self.switchesFile, atomically: true, encoding: .utf8)
+        try? FileManager.default.createDirectory(at: profile.gameDir, withIntermediateDirectories: true)
+        try? (lines.joined(separator: "\n") + "\n").write(to: switchesFile, atomically: true, encoding: .utf8)
         switches[id] = on
     }
 
@@ -161,7 +162,7 @@ final class ModsStore: ObservableObject {
               let built = try? JSONDecoder().decode(Built.self, from: data) else { return }
         builtIn = built.native
         let defaults = UserDefaults.standard
-        let copiedKey = "bundled-registry-files"
+        let copiedKey = "bundled-registry-files.\(profile.kind.rawValue)"
         var copied = Set(defaults.stringArray(forKey: copiedKey) ?? [])
         var list = readManifest()
         for c in built.content {
@@ -169,7 +170,7 @@ final class ModsStore: ObservableObject {
             let key = "\(kind.rawValue)/\(c.file)"
             if copied.contains(key) { continue }
             let from = root.appendingPathComponent("game/\(kind.folder)/\(c.file)")
-            let dir = Paths.gameDir.appendingPathComponent(kind.folder, isDirectory: true)
+            let dir = profile.gameDir.appendingPathComponent(kind.folder, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let to = dir.appendingPathComponent(c.file)
             if !FileManager.default.fileExists(atPath: to.path) {
@@ -186,14 +187,14 @@ final class ModsStore: ObservableObject {
     }
 
     private func readManifest() -> [InstalledMod] {
-        let data = try? Data(contentsOf: Self.manifest)
+        let data = try? Data(contentsOf: profile.modsManifest)
         return data.flatMap { try? JSONDecoder().decode([InstalledMod].self, from: $0) } ?? []
     }
 
     private func writeManifest(_ list: [InstalledMod]) {
-        try? FileManager.default.createDirectory(at: Self.manifest.deletingLastPathComponent(),
+        try? FileManager.default.createDirectory(at: profile.modsManifest.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(list) { try? data.write(to: Self.manifest, options: .atomic) }
+        if let data = try? JSONEncoder().encode(list) { try? data.write(to: profile.modsManifest, options: .atomic) }
     }
 
     // MARK: Installed
@@ -204,7 +205,7 @@ final class ModsStore: ObservableObject {
         list.removeAll { !FileManager.default.fileExists(atPath: path(of: $0).path) }
         // Files put into the folders by hand are listed as well.
         for kind in ModKind.allCases {
-            let dir = Paths.gameDir.appendingPathComponent(kind.folder)
+            let dir = profile.gameDir.appendingPathComponent(kind.folder)
             let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
             for name in names where !name.hasPrefix(".") && !name.hasSuffix(".txt") {
                 if !list.contains(where: { $0.kind == kind && $0.file == name }) {
@@ -218,7 +219,7 @@ final class ModsStore: ObservableObject {
     private func saveInstalled() { writeManifest(installed) }
 
     private func path(of mod: InstalledMod) -> URL {
-        Paths.gameDir.appendingPathComponent(mod.kind.folder).appendingPathComponent(mod.file)
+        profile.gameDir.appendingPathComponent(mod.kind.folder).appendingPathComponent(mod.file)
     }
 
     func isInstalled(_ item: ModItem) -> Bool { installed.contains { $0.key == item.id } }
@@ -404,7 +405,7 @@ final class ModsStore: ObservableObject {
                     let digest = Insecure.SHA1.hash(data: data).map { String(format: "%02x", $0) }.joined()
                     if digest != sha1.lowercased() { throw ModError.hash }
                 }
-                let dir = Paths.gameDir.appendingPathComponent(item.kind.folder, isDirectory: true)
+                let dir = profile.gameDir.appendingPathComponent(item.kind.folder, isDirectory: true)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let safeName = file.name.replacingOccurrences(of: "/", with: "_")
                 let target = dir.appendingPathComponent(safeName)

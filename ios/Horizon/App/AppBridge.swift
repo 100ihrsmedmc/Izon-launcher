@@ -9,7 +9,11 @@ final class AppBridge {
 
     private var launcherWindow: UIWindow?
     private var controlsWindow: UIWindow?
-    let launcher = LauncherModel()
+    let hub = LauncherHub()
+    var launcher: LauncherModel { hub.active }
+    /// True from Play until the game stops; the assistant does not poll while it is false.
+    private(set) var isGameRunning = false
+    private var gameModel: LauncherModel?
 
     private func makeWindow(level: UIWindow.Level) -> UIWindow {
         let window: UIWindow
@@ -23,12 +27,16 @@ final class AppBridge {
     }
 
     func showLauncher() {
-        Paths.ensure()
+        RuntimeProfile.of(hub.kind).ensure()
+        isGameRunning = false
+        hub.discord.endSession()
         controlsWindow?.isHidden = true
         if launcherWindow == nil {
             let window = makeWindow(level: .normal + 2)
-            let host = UIHostingController(rootView: LauncherView().environmentObject(launcher)
-                .environmentObject(launcher.account).environmentObject(launcher.controls))
+            let host = UIHostingController(rootView: LauncherView()
+                .environmentObject(hub)
+                .environmentObject(hub.account)
+                .environmentObject(hub.discord))
             window.rootViewController = host
             launcherWindow = window
         }
@@ -37,6 +45,8 @@ final class AppBridge {
     }
 
     func gameStarted() {
+        isGameRunning = true
+        gameModel = launcher
         launcherWindow?.isHidden = true
         launcherWindow = nil
         // The game's window (winit's) comes next; the controls go above it and let every
@@ -70,7 +80,7 @@ final class AppBridge {
     private var heatLimited = false
 
     private func applyHeat() {
-        let settings = launcher.settings
+        guard let settings = gameModel?.settings else { return }
         guard settings.thermalGuard else { return }
         let chosen = Int(settings.renderDistance)
         let limit: Int?
@@ -89,10 +99,22 @@ final class AppBridge {
     }
 
     func gameFailed() {
+        isGameRunning = false
+        gameModel = nil
+        hub.discord.endSession()
+        stopHeat()
         let reason = hz_last_error().map { String(cString: $0) }
         launcher.status = reason.map { String(localized: "The game did not start: \($0)") }
-            ?? String(localized: "The game did not start. Log: Files → Horizon → logs.")
+            ?? String(localized: "The game did not start. Log: Files → \(hub.kind.title) → logs.")
         showLauncher()
+    }
+
+    private func stopHeat() {
+        if let heatObserver {
+            NotificationCenter.default.removeObserver(heatObserver)
+            self.heatObserver = nil
+        }
+        heatLimited = false
     }
 }
 

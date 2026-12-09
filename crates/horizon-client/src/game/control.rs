@@ -234,6 +234,11 @@ impl Game<'_> {
             for line in crate::ios::take_input() {
                 self.replay_line(&line, event_loop);
             }
+            // The app's own control lines (`hz_command`): the same commands the socket serves,
+            // answered to the caller's channel. Not an agent: no socket, no agent state.
+            for (line, reply) in crate::ios::take_commands() {
+                self.answer(horizon_client::control::Request { line, reply }, event_loop);
+            }
             crate::ios::set_playing(self.screen == Screen::Playing && self.player.is_some());
         }
         while let Some(request) = self.control.as_ref().and_then(|c| c.try_recv()) {

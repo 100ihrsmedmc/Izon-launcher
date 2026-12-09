@@ -54,6 +54,34 @@ jobs:
       - name: Launcher text is English
         run: python3 ios/check_text.py
 
+      - name: Frame rate, optimisation, assistant and nearby tests
+        run: |
+          test_dir=$(mktemp -d)
+          perf=ios/Horizon/Performance
+          swiftc "$perf/FrameRatePolicy.swift" ios/Tests/FrameRateTests.swift \
+            -o "$test_dir/frame-rate-tests"
+          "$test_dir/frame-rate-tests"
+          swiftc "$perf/FrameRatePolicy.swift" "$perf/OptimizationPlan.swift" \
+            ios/Tests/OptimizationPlanTests.swift -o "$test_dir/optimization-tests"
+          "$test_dir/optimization-tests"
+          swiftc "$perf/FrameRatePolicy.swift" "$perf/OptimizationPlan.swift" \
+            "$perf/PerformanceAnalysis.swift" ios/Tests/PerformanceAnalysisTests.swift \
+            -o "$test_dir/performance-tests"
+          "$test_dir/performance-tests"
+          swiftc ios/Horizon/Nearby/NearbyPolicy.swift ios/Tests/NearbyPolicyTests.swift \
+            -o "$test_dir/nearby-tests"
+          "$test_dir/nearby-tests"
+
+      - name: Discord OAuth tests
+        run: |
+          test_dir=$(mktemp -d)
+          swiftc ios/Horizon/Discord/DiscordSHA256.swift ios/Horizon/Discord/DiscordOAuth.swift \
+            ios/Tests/DiscordOAuthTests.swift -o "$test_dir/discord-oauth-tests"
+          "$test_dir/discord-oauth-tests"
+          swiftc ios/Horizon/Discord/DiscordPresence.swift ios/Tests/DiscordActivityTests.swift \
+            -o "$test_dir/discord-activity-tests"
+          "$test_dir/discord-activity-tests"
+
       - name: Microsoft sign-in tests
         run: |
           test_dir=$(mktemp -d)
@@ -126,6 +154,7 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             HZ_MSA_CLIENT_ID="${{ vars.HZ_MSA_CLIENT_ID }}" \
+            DISCORD_CLIENT_ID="${{ vars.DISCORD_CLIENT_ID || '1580251646125154438' }}" \
             build 2>&1 | tee ../xcode-ios-build.log | tail -n 200
 
       - name: Build logs

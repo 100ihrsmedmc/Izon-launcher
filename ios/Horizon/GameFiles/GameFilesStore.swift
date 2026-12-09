@@ -13,6 +13,13 @@ final class GameFilesStore: ObservableObject {
 
     @Published private(set) var state: State = .idle
 
+    /// Minecraft's own files for this launcher (`--minecraft-dir` for horizon-prepare).
+    let directory: URL
+
+    init(directory: URL) {
+        self.directory = directory
+    }
+
     var isDownloading: Bool {
         if case .downloading = state { return true }
         return false
@@ -21,7 +28,11 @@ final class GameFilesStore: ObservableObject {
     private var download: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
 
-    func start(into directory: URL = Paths.minecraft) {
+    func start() {
+        start(into: directory)
+    }
+
+    func start(into directory: URL) {
         guard !isDownloading else { return }
         let box = MinecraftFiles.ProgressBox()
         state = .downloading(box.current)

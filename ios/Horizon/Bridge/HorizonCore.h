@@ -8,6 +8,11 @@ int hz_run(void);
 bool hz_play(const char *args_json);
 /// A touch control's control line: "key space down", "mouse left click", "turn 2.5 -1".
 void hz_input(const char *line);
+/// Runs one control-socket line in the game and returns its JSON reply. Blocks up to five
+/// seconds: call it off the main thread. Valid until the next call.
+const char *hz_command(const char *line);
+/// The memory iOS still allows this process to allocate, in bytes (jetsam headroom).
+unsigned long long hz_available_memory(void);
 /// Whether the player is in the world with no screen open.
 bool hz_playing(void);
 /// Why the last Play stopped before the game opened, or NULL. Valid until the next call.

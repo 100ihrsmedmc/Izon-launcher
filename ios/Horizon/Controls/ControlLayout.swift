@@ -52,8 +52,8 @@ struct ControlButton: Codable, Identifiable, Hashable {
     var aspect: Double = 1
 }
 
-/// The two touch layouts: the world's (Library/Horizon/controls-v2.json) and the screens' over the
-/// virtual mouse (controls-menu.json).
+/// The two touch layouts: the world's (Library/<launcher>/controls-v2.json) and the screens' over
+/// the virtual mouse (controls-menu.json). Each launcher keeps its own layout.
 @MainActor
 final class ControlLayout: ObservableObject {
     enum Mode: Hashable { case play, menu }
@@ -61,15 +61,16 @@ final class ControlLayout: ObservableObject {
     @Published var buttons: [ControlButton] = []
     @Published var menu: [ControlButton] = []
 
-    private static var menuFile: URL {
-        Paths.controls.deletingLastPathComponent().appendingPathComponent("controls-menu.json")
+    private let profile: RuntimeProfile
+
+    init(profile: RuntimeProfile) {
+        self.profile = profile
+        load()
     }
 
-    init() { load() }
-
     func load() {
-        buttons = Self.read(Paths.controls) ?? Self.defaults
-        menu = Self.read(Self.menuFile) ?? Self.menuDefaults
+        buttons = Self.read(profile.controlsFile) ?? Self.defaults
+        menu = Self.read(profile.menuControlsFile) ?? Self.menuDefaults
     }
 
     private static func read(_ url: URL) -> [ControlButton]? {
@@ -79,10 +80,10 @@ final class ControlLayout: ObservableObject {
     }
 
     func save() {
-        try? FileManager.default.createDirectory(at: Paths.controls.deletingLastPathComponent(),
+        try? FileManager.default.createDirectory(at: profile.controlsFile.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(buttons) { try? data.write(to: Paths.controls, options: .atomic) }
-        if let data = try? JSONEncoder().encode(menu) { try? data.write(to: Self.menuFile, options: .atomic) }
+        if let data = try? JSONEncoder().encode(buttons) { try? data.write(to: profile.controlsFile, options: .atomic) }
+        if let data = try? JSONEncoder().encode(menu) { try? data.write(to: profile.menuControlsFile, options: .atomic) }
     }
 
     func reset(_ mode: Mode) {
