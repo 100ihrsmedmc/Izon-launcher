@@ -62,10 +62,17 @@ struct NearbyPage: View {
             Footer()
         }
         .onAppear {
+            if !AppBridge.shared.isGameRunning { nearby.stop() }
             world = model.settings.lastWorld.isEmpty ? model.worlds.first : model.settings.lastWorld
             nearby.startBrowsing()
         }
-        .onDisappear { nearby.stop() }
+        .onDisappear {
+            // Play hides the launcher while the game runs; the host listener and guest proxy
+            // must outlive this page for that session.
+            if !AppBridge.shared.isGameRunning && !nearby.hosting && !nearby.connected {
+                nearby.stop()
+            }
+        }
     }
 
     private var worldMenu: some View {
