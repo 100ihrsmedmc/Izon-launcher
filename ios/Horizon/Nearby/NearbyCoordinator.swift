@@ -157,8 +157,7 @@ final class NearbyCoordinator: ObservableObject {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         params.requiredInterfaceType = .loopback
-        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let listener = try NWListener(using: params)
+        let listener = try NWListener(using: params, on: .any)
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in self?.acceptGuest(connection) }
         }
