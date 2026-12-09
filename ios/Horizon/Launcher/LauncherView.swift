@@ -3,13 +3,14 @@ import UniformTypeIdentifiers
 
 /// The launcher, as the original Horizon launcher looks (launcher/: the mark and Horizon at the
 /// top left, the pages as pills at the top right, numbered rows), sized for an iPhone in
-/// landscape. The pages are the original's that work on iOS: Play, Mods, What's new, Settings.
+/// landscape. The pages are Play, Nearby, Mods, What's new and Settings.
 struct LauncherView: View {
     enum Page: String, CaseIterable {
-        case play, mods, news, settings
+        case play, nearby, mods, news, settings
         var title: String {
             switch self {
             case .play: return "Play"
+            case .nearby: return "Nearby"
             case .mods: return "Mods"
             case .news: return "What's new"
             case .settings: return "Settings"
@@ -19,6 +20,7 @@ struct LauncherView: View {
 
     @EnvironmentObject var hub: LauncherHub
     @EnvironmentObject var account: AccountStore
+    @StateObject private var nearby = NearbyCoordinator()
     @StateObject private var news = NewsStore()
 
     private var model: LauncherModel { hub.active }
@@ -42,6 +44,7 @@ struct LauncherView: View {
                     case .play: PlayPage(mods: model.mods, page: $page, showAccount: $showAccount,
                                          showControls: $showControls, showGameFiles: $showGameFiles,
                                          picking: $picking)
+                    case .nearby: NearbyPage(model: model).environmentObject(nearby)
                     case .mods: ModsPage(mods: model.mods)
                     case .news: NewsPage(news: news)
                     case .settings: SettingsPage(showAccount: $showAccount, showControls: $showControls,
@@ -266,7 +269,11 @@ struct PlayPage: View {
             NumberedRow(number: 6, title: "Mods", detail: modsLine) {
                 Button("Open") { page = .mods }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 7, title: "Discord", detail: discordDetail) {
+            NumberedRow(number: 7, title: "Nearby multiplayer",
+                        detail: "Play with people in the same room, with or without a router.") {
+                Button("Open") { page = .nearby }.buttonStyle(HZButton(kind: .text))
+            }
+            NumberedRow(number: 8, title: "Discord", detail: discordDetail) {
                 Button(discord.isLinked ? "Account…" : "Link…") { showDiscord = true }
                     .buttonStyle(HZButton(kind: .text))
             }
@@ -699,7 +706,16 @@ struct SettingsPage: View {
                         detail: model.noAI ? "Off: the AI Optimize FPS button is hidden." : "On: on-device analysis, only while its sheet is open.") {
                 HZToggle(isOn: Binding(get: { !model.noAI }, set: { model.setNoAI(!$0) }))
             }
-            NumberedRow(number: 15, title: "Discord",
+            NumberedRow(number: 15, title: "Nearby name", detail: "What other devices see: \(model.nearbyName)") {
+                TextField("", text: $settings.prefs.nearbyName, prompt: Text("Name").foregroundStyle(HZ.faint))
+                    .font(HZ.sans(13)).foregroundStyle(HZ.ink)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit { settings.save() }
+                    .padding(.horizontal, 12).frame(width: 150, height: 32)
+                    .background(HZ.pill, in: Capsule())
+            }
+            NumberedRow(number: 16, title: "Discord",
                         detail: discord.isLinked ? "Linked as @\(discord.user?.username ?? "")" : "Not linked") {
                 Button("Open…") { showDiscord = true }.buttonStyle(HZButton(kind: .text))
             }

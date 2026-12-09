@@ -142,6 +142,12 @@ final class LauncherModel: ObservableObject {
         objectWillChange.send()
     }
 
+    /// The name nearby devices see, defaulting to the account's.
+    var nearbyName: String {
+        if !settings.prefs.nearbyName.isEmpty { return settings.prefs.nearbyName }
+        return account.displayName ?? "Player"
+    }
+
     /// Copies a prepared resources folder (`.local/horizon-client/26.3`) picked in Files.
     func importResources(from url: URL) {
         importing = true

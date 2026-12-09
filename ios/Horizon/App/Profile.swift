@@ -1,7 +1,7 @@
 import Foundation
 
-/// IZON is the single Minecraft Java experience in this app. AIR and the nearby launcher are
-/// deferred until they can be shipped without mixing runtimes or half-finished UI.
+/// IZON is the single Minecraft Java experience in this app. AIR is not shipped; the Nearby
+/// multiplayer page is part of IZON.
 enum LauncherKind: String, Codable, Hashable {
     case izon
 

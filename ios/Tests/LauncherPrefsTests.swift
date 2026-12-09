@@ -19,6 +19,7 @@ struct LauncherPrefsTests {
         check(prefs.performanceMode == false, "old performance mode kept")
         check(prefs.frameRateChoice == nil, "the 120/60 question is still unanswered")
         check(prefs.lodDistance == 0 && prefs.textureBudgetMiB == 0, "new graphics keys default to the engine's")
+        check(prefs.nearbyName.isEmpty, "the nearby name defaults empty")
 
         // A graphics file is a list of key:value lines. Setting two keys keeps the others and replaces
         // duplicates rather than appending a second copy.

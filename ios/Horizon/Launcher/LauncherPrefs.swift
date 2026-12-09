@@ -39,6 +39,8 @@ struct LauncherPrefs: Codable {
     var optimized: Bool = false
     var optimizationSummary: String = ""
     var optimizationDate: Date? = nil
+    /// The name nearby devices see.
+    var nearbyName: String = ""
 
     init() {}
 
@@ -69,6 +71,7 @@ struct LauncherPrefs: Codable {
         optimized = try c.decodeIfPresent(Bool.self, forKey: .optimized) ?? optimized
         optimizationSummary = try c.decodeIfPresent(String.self, forKey: .optimizationSummary) ?? optimizationSummary
         optimizationDate = try c.decodeIfPresent(Date.self, forKey: .optimizationDate) ?? optimizationDate
+        nearbyName = try c.decodeIfPresent(String.self, forKey: .nearbyName) ?? nearbyName
     }
 
     var graphicsPrefs: LauncherGraphicsPrefs {

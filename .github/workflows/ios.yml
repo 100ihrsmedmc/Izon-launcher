@@ -68,6 +68,9 @@ jobs:
             "$perf/PerformanceAnalysis.swift" ios/Tests/PerformanceAnalysisTests.swift \
             -o "$test_dir/performance-tests"
           "$test_dir/performance-tests"
+          swiftc ios/Horizon/Nearby/NearbyPolicy.swift ios/Tests/NearbyPolicyTests.swift \
+            -o "$test_dir/nearby-tests"
+          "$test_dir/nearby-tests"
 
       - name: Discord OAuth tests
         run: |

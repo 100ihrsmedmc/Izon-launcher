@@ -5,6 +5,13 @@ library (`crates/horizon-ios`), with a SwiftUI launcher in Liquid Glass (iOS 26;
 from iOS 17) and touch controls. Upstream code, its MIT licence and attribution are unchanged; only
 the app's display name and the launcher's title say IZON.
 
+## Nearby play
+
+**Nearby** hosts an open world over Network.framework: Bonjour discovery with
+`includePeerToPeer` (Wi-Fi or Wi-Fi peer-to-peer/AWDL), with a loopback TCP proxy on the guest so
+Minecraft's own networking is unchanged. It works without a router. iOS has no public
+IP-over-Bluetooth API, so Bluetooth is not the transport and the UI does not claim it.
+
 ## How it fits together
 
 - `main.swift` calls `hz_run()` (Rust). winit starts `UIApplicationMain` and calls back

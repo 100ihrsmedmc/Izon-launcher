@@ -1,9 +1,8 @@
 # IZON upgrade: audit, architecture, and verification
 
-> **6.1.0 status:** AIR and the launcher-side Nearby page are removed for now. IZON ships as the
-> single launcher; the game's own online/LAN multiplayer is untouched. The AIR and Nearby sections
-> below are the audit and design record, not the current UI. They can return when the runtime and
-> device testing are ready.
+> **6.1.0 status:** IZON is the single launcher. AIR is not shipped. The Nearby page is back on
+> Network.framework over Wi-Fi and Wi-Fi peer-to-peer (AWDL); Bluetooth is still not an IP
+> transport on iOS. Physical-device checks remain listed in §7.
 
 This document is the audit and the implementation plan for the device optimisation, frame-rate and
 performance-assistant work. It also records what was verified, what needs a physical device, and
@@ -27,10 +26,8 @@ opposite is true: IZON is already the Rust engine, and the AIR reference is the 
 The implementation follows the repository, not the inverted premise:
 
 - **IZON** keeps the current experience and the current Rust runtime.
-- **AIR** is a second, separately managed launcher experience for the same Rust runtime: its own
-  instance folder, resources, worlds, mods, settings, controls and optimisation profile. It is
-  not a rename and not a visual mode.
-- Shipping the reference AIR's JVM stack inside this app would require bundling a JRE and a JIT
+- **AIR** is not shipped. A second Rust instance was implemented and removed again; the reference
+  AIR's JVM stack would require bundling a JRE and a JIT
   (`MAP_JIT`, TrollStore/JIT entitlement). The app has neither, iOS does not grant JIT to ordinary
   sideloaded apps, and mixing a second runtime would break the single-window winit loop. That is
   recorded as a blocked remaining requirement in §8 rather than faked.
@@ -54,23 +51,20 @@ this in the UI and docs; it does not claim Bluetooth transport.
 
 ## 3. Architecture
 
-### 3.1 Launcher profiles
+### 3.1 Launcher profile
 
-`LauncherKind` (`izon`, `air`) selects a `RuntimeProfile` with completely separate paths:
+IZON has one `RuntimeProfile`:
 
-| | IZON | AIR |
-| --- | --- | --- |
-| game folder | `Documents/game` (unchanged) | `Documents/air/game` |
-| resources | `Documents/resources/26.3` (unchanged) | `Documents/air/resources/26.3` |
-| Mojang files | `Documents/minecraft` | `Documents/air/minecraft` |
-| logs/home | `Documents/logs` | `Documents/air/logs` |
-| settings | `Library/Horizon/launcher.json` | `Library/AIR/launcher.json` |
-| controls | `Library/Horizon/controls-v2.json` | `Library/AIR/controls-v2.json` |
-| mods manifest | `Library/Horizon/installed-mods.json` | `Library/AIR/installed-mods.json` |
-| optimisation snapshot | `Library/Horizon/optimize-snapshot.json` | `Library/AIR/optimize-snapshot.json` |
-
-The Microsoft/local account and the news feed are shared, because they are account/network
-infrastructure, not runtime state. Nothing else is shared.
+| | IZON |
+| --- | --- |
+| game folder | `Documents/game` (unchanged) |
+| resources | `Documents/resources/26.3` (unchanged) |
+| Mojang files | `Documents/minecraft` |
+| logs/home | `Documents/logs` |
+| settings | `Library/Horizon/launcher.json` |
+| controls | `Library/Horizon/controls-v2.json` |
+| mods manifest | `Library/Horizon/installed-mods.json` |
+| optimisation snapshot | `Library/Horizon/optimize-snapshot.json` |
 
 ### 3.2 In-process game control
 
@@ -172,27 +166,27 @@ benchmarks that remain.
 
 | Item | State |
 | --- | --- |
-| Profile separation (IZON/AIR paths, settings, controls, mods) | AIR removed for now; IZON keeps its existing paths |
+| Launcher profile | Single IZON profile; AIR not shipped |
 | Device detection (public APIs) | Implemented; requires device for real values |
 | One-tap optimisation + explanation + restore | Implemented; planner and snapshot tested |
 | 120/60 policy, dialog, persistence, Settings change | Implemented; policy tested |
 | In-process control bridge (Rust) | Implemented; compiles in the iOS CI job (host toolchain cannot build `cfg(ios)`) |
 | Performance monitor/analyser/apply | Implemented; analyser tested on synthetic measurements |
-| Nearby discovery/host/join/proxy | Removed from the launcher for now; game online/LAN multiplayer untouched |
+| Nearby discovery/host/join/proxy | Implemented on Network.framework (Wi-Fi + AWDL); policy tested, device join pending |
 | Discord account linking (OAuth2 + PKCE) | Implemented; OAuth/SHA-256 tests in CI; linking verified on device |
 | Discord application ID and redirect | Verified against Discord: the token endpoint accepts the client and `izon://discord-callback` with PKCE, returning `invalid_grant` for a fake code |
 | Discord Rich Presence | Awaiting Discord Social SDK; iOS requires the SDK and account linking, not desktop RPC |
 | Bluetooth transport | Blocked by iOS (no public IP-over-Bluetooth); documented, not claimed |
-| AIR as a JVM launcher | Blocked (needs bundled JRE + JIT); AIR is the separate Rust instance |
-| Rust `cargo check`/tests | Not runnable in this container (no Rust toolchain/Apple SDK); CI job covers it |
+| AIR | Not shipped; the reference JVM launcher is blocked (needs bundled JRE + JIT) |
+| Rust `cargo check`/tests | Host Rust checks run locally; the iOS target and Xcode build run in CI |
 | iOS build / IPA | Not runnable here (no macOS/Xcode); CI job covers it |
 | Physical-device FPS, pacing, memory, thermal | Awaiting device |
 
 ## 6. What the UI adds
 
 - Top bar: the IZON mark and name; no launcher selector.
-- Play page: **Auto Optimize My Device**, **AI Optimize FPS**, frame-rate row, Discord row.
-- Settings: frame rate (60/120), optimisation and restore, assistant, game folder and Discord.
+- Play page: **Auto Optimize My Device**, **AI Optimize FPS**, frame-rate row, Nearby row, Discord row.
+- Settings: frame rate (60/120), optimisation and restore, assistant, nearby name, game folder and Discord.
 - Settings and Play: **Discord** row with link state, avatar, username and privacy switches.
 - Sheets: first-run 120/60 choice, optimisation result/restore, assistant analysis/apply,
   Discord account linking and what-is-shared switches.
@@ -209,8 +203,8 @@ benchmarks that remain.
 
 ## 8. Remaining requirements (explicitly not claimed)
 
-- **Bluetooth as an IP transport**: impossible with public iOS APIs. The launcher-side Nearby
-  feature is removed for now; the game's own online/LAN multiplayer is unchanged.
+- **Bluetooth as an IP transport**: impossible with public iOS APIs. Nearby uses Wi-Fi and
+  Wi-Fi peer-to-peer (AWDL) instead; the game's own online/LAN multiplayer is unchanged.
 - **A true JVM AIR** (the reference implementation): needs an embedded JRE, JIT entitlement and a
   separate event loop; out of scope for this app and not shippable through ordinary sideloading.
 - **Seamless mid-session reconnection** of a Minecraft TCP connection: not possible without

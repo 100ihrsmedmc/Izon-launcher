@@ -1,7 +1,7 @@
 import Foundation
 
-/// The two folders every launcher writes into. What lives inside them is decided by
-/// `RuntimeProfile`, so IZON and AIR never share a game folder, a settings file or a control layout.
+/// The two folders IZON writes into. What lives inside them is decided by `RuntimeProfile`, so a
+/// game folder, a settings file and a control layout have one owner.
 /// Documents is visible in the Files app and in Finder (UIFileSharingEnabled), so the prepared
 /// resources can be copied there by hand too.
 enum Paths {

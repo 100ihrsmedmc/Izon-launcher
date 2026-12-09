@@ -82,7 +82,11 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Servers and LAN worlds on the local network: without this text iOS blocks those
         # connections without asking (iOS 14+).
-        NSLocalNetworkUsageDescription: IZON connects to servers and worlds on the local network (LAN).
+        NSLocalNetworkUsageDescription: IZON connects to servers and worlds on the local network (LAN) and finds nearby worlds for multiplayer.
+        # Nearby multiplayer: Bonjour discovery of _izon-nearby._tcp over Wi-Fi or Wi-Fi
+        # peer-to-peer (AWDL). Bluetooth is not an IP transport on iOS (ios/UPGRADE.md).
+        NSBonjourServices:
+          - _izon-nearby._tcp
         LSApplicationCategoryType: public.app-category.games
         # Built-in mods (Simple Voice Chat): iOS ends an app that opens the microphone without this text.
         NSMicrophoneUsageDescription: Voice chat in game (the Simple Voice Chat mod).
