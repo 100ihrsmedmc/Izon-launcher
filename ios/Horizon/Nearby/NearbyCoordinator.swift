@@ -322,26 +322,18 @@ final class NearbyCoordinator: ObservableObject {
 
     private func ready(_ connection: NWConnection, timeout: TimeInterval) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let lock = NSLock()
-            var finished = false
-            func finish(_ result: Result<Void, Error>) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !finished else { return }
-                finished = true
-                continuation.resume(with: result)
-            }
+            let gate = ContinuationGate()
             connection.stateUpdateHandler = { state in
                 switch state {
-                case .ready: finish(.success(()))
-                case .failed(let error): finish(.failure(error))
-                case .cancelled: finish(.failure(NearbyError.cannotConnect))
+                case .ready: gate.finish(continuation, .success(()))
+                case .failed(let error): gate.finish(continuation, .failure(error))
+                case .cancelled: gate.finish(continuation, .failure(NearbyError.cannotConnect))
                 default: break
                 }
             }
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
-                finish(.failure(NearbyError.cannotConnect))
+                gate.finish(continuation, .failure(NearbyError.cannotConnect))
             }
         }
     }
@@ -400,6 +392,20 @@ enum NearbyError: LocalizedError {
         case .cannotConnect: return "Could not reach the host. Check that both devices are close and Wi-Fi is on."
         case .loopbackFailed: return "Could not open the local proxy for the game."
         }
+    }
+}
+
+/// Resumes a checked continuation once, even when a state change and the timeout race.
+private final class ContinuationGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+
+    func finish(_ continuation: CheckedContinuation<Void, Error>, _ result: Result<Void, Error>) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !done else { return }
+        done = true
+        continuation.resume(with: result)
     }
 }
 
