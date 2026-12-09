@@ -9629,7 +9629,7 @@ impl Game<'_> {
             shadow_scene_revision: (self.world.revision, self.world.chunks.membership_revision()),
             shadow_cache: self.settings.horizon.shadow_cache,
             distance,
-            detail_distance: (self.streaming.radius * 16) as f32,
+            detail_distance: (self.full_detail_chunks() * 16) as f32,
             shader_render_distance: self.settings.horizon.shader_render_distance,
             depth_far,
             underwater,

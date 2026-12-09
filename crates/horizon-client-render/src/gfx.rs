@@ -8747,7 +8747,9 @@ impl Renderer {
         let mut shadow_visible = std::mem::take(&mut self.shadow_visible);
         shadow_visible.clear();
         if let Some(v) = &shadow_view {
-            let radius = (frame.detail_distance / 16.0) as i32;
+            // Shadow casters follow the render distance, not Chunk Detail
+            // Distance: lowering mesh detail must not shorten shadows.
+            let radius = (frame.distance / 16.0) as i32;
 
             // Apply shader render distance to shadow pass if active
             let shadow_reach = if pack_terrain && frame.shader_render_distance > 0 {

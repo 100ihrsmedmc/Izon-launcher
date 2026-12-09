@@ -302,6 +302,12 @@ impl Game<'_> {
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])
             .and_then(|camera| self.lod_aim(camera));
+        // Far terrain's finest tiles stand where full-detail terrain ends: the
+        // player's Chunk Detail Distance, or on a server where it stops sending
+        // chunks, often well inside the render distance.
+        let lod_detail = self
+            .full_detail_chunks()
+            .min(self.remote.as_ref().map_or(i32::MAX, |r| r.sent_radius()));
         // A mod's hold on the terrain's picture, before this frame's uploads (`native_world_hold`).
         let world_hold = self
             .renderer
@@ -434,16 +440,11 @@ impl Game<'_> {
                             .collect()
                     })
                 });
-                // Far terrain's finest tiles stand where full-detail terrain
-                // ends: on a server, where it stops sending chunks, often well
-                // inside the render distance. Thousands of chunk-sized tiles
-                // between the two filled in long after the coarser ones.
-                let detail = self.remote.as_ref().map_or(self.streaming.radius, |r| {
-                    self.streaming.radius.min(r.sent_radius())
-                });
+                // Thousands of chunk-sized tiles between the two filled in
+                // long after the coarser ones.
                 let camera = [player.position.x, player.position.y, player.position.z];
                 let meshes = horizon_client::spans::time("lod_update", || {
-                    lod.update(camera, detail, lod_distance, covered, lod_aim)
+                    lod.update(camera, lod_detail, lod_distance, covered, lod_aim)
                 });
                 renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());
                 // A finished job can hold hundreds of tiles: spread them

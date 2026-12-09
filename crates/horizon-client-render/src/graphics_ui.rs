@@ -71,6 +71,7 @@ impl Page {
 pub enum H {
     Preset,
     LodDistance,
+    DetailDistance,
     FarDetail,
     BlueMapAutoDetect,
     BlueMapRadius,
@@ -198,6 +199,11 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                             Opt::RenderDistance,
                             High,
                             "Full-detail terrain range. LOD Distance can extend local worlds farther.",
+                        ),
+                        h(
+                            H::DetailDistance,
+                            Medium,
+                            "Full-detail mesh radius. Beyond it loaded chunks draw at reduced detail.",
                         ),
                         h(
                             H::LodDistance,
@@ -694,6 +700,9 @@ const LOD_STEPS: [u32; 24] = [
     2097152,
     crate::lod::MAX_CHUNKS,
 ];
+/// Chunk Detail Distance steps, in chunks: Auto (the render distance), then
+/// radii that leave a useful reduced-detail ring without unloading the world.
+const DETAIL_STEPS: [u32; 13] = [0, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64, 128];
 
 /// `out`: the output of the renderer the settings are shown for, with what its display reports.
 fn setup(s: &Settings, out: &EffectiveOutput) -> Setup {
@@ -812,6 +821,13 @@ impl H {
                     .unwrap_or(LOD_STEPS.len() - 1);
                 Some(i as f32 / (LOD_STEPS.len() - 1) as f32)
             }
+            H::DetailDistance => {
+                let i = DETAIL_STEPS
+                    .iter()
+                    .position(|&d| d >= g.detail_distance)
+                    .unwrap_or(DETAIL_STEPS.len() - 1);
+                Some(i as f32 / (DETAIL_STEPS.len() - 1) as f32)
+            }
             H::ShaderRenderDistance => Some(g.shader_render_distance as f32 / 128.0),
             H::Workers => Some(g.workers as f32 / max_workers() as f32),
             H::ResolutionScale => Some((g.resolution_scale as f32 - 50.0) / 150.0),
@@ -832,6 +848,7 @@ impl H {
     pub fn slider_steps(self) -> Option<u32> {
         match self {
             H::ChunkUpdates => Some(64),
+            H::DetailDistance => Some((DETAIL_STEPS.len() - 1) as u32),
             H::EntityCullingPrecheck => Some(32),
             H::UploadBudget => Some((UPLOAD_STEPS.len() - 1) as u32),
             H::Workers => Some(max_workers()),
@@ -865,6 +882,10 @@ impl H {
             H::LodDistance => match g.lod_distance {
                 0 => labelled("LOD Distance", "Off"),
                 n => labelled("LOD Distance", lang::tr("%s chunks", &[&n])),
+            },
+            H::DetailDistance => match g.detail_distance {
+                0 => labelled("Chunk Detail Distance", "Auto"),
+                n => labelled("Chunk Detail Distance", lang::tr("%s chunks", &[&n])),
             },
             H::FarDetail => labelled("Far Detail", g.far_detail.label()),
             H::BlueMapAutoDetect => labelled("Find BlueMap", on_off(g.blue_map.auto_detect)),
@@ -1003,6 +1024,10 @@ impl H {
             }
             H::LodDistance => {
                 g.lod_distance = LOD_STEPS[(v * (LOD_STEPS.len() - 1) as f32).round() as usize]
+            }
+            H::DetailDistance => {
+                g.detail_distance =
+                    DETAIL_STEPS[(v * (DETAIL_STEPS.len() - 1) as f32).round() as usize]
             }
             H::ShaderRenderDistance => g.shader_render_distance = (v * 128.0).round() as u32,
             H::Workers => g.workers = (v * max_workers() as f32).round() as u32,
@@ -2137,6 +2162,21 @@ mod tests {
     }
 
     #[test]
+    fn chunk_detail_distance_slides_without_changing_render_distance() {
+        let mut s = Settings::default();
+        let item = Item::Horizon(H::DetailDistance);
+        let render = s.render_distance;
+        assert_eq!(item.label(&s, &NONE).plain(), "Chunk Detail Distance: Auto");
+        for (i, &distance) in DETAIL_STEPS.iter().enumerate() {
+            let at = i as f32 / (DETAIL_STEPS.len() - 1) as f32;
+            item.set_slider(&mut s, at, &NONE);
+            assert_eq!(s.horizon.detail_distance, distance);
+            assert_eq!(item.slider(&s), Some(at));
+            assert_eq!(s.render_distance, render);
+        }
+    }
+
+    #[test]
     fn lod_distance_slides_after_render_distance_without_changing_it() {
         let mut s = Settings::default();
         let item = Item::Horizon(H::LodDistance);
@@ -2148,7 +2188,8 @@ mod tests {
             .iter()
             .position(|i| *i == Item::Vanilla(Opt::RenderDistance))
             .unwrap();
-        assert_eq!(items[render + 1], item);
+        assert_eq!(items[render + 1], Item::Horizon(H::DetailDistance));
+        assert_eq!(items[render + 2], item);
         // Every stop is reachable and reads back as the same position.
         for (i, &distance) in LOD_STEPS.iter().enumerate() {
             let at = i as f32 / (LOD_STEPS.len() - 1) as f32;

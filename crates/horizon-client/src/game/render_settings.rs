@@ -183,14 +183,30 @@ impl Game<'_> {
         }
     }
 
+    /// The full-detail mesh radius, in chunks. The world keeps its render
+    /// distance: beyond this radius the far terrain path draws the same
+    /// columns at reduced detail.
+    pub(super) fn full_detail_chunks(&self) -> i32 {
+        let render = self.streaming.radius.max(0) as u32;
+        self.settings.horizon.full_detail_distance(render) as i32
+    }
     /// LOD Distance and Far Detail Reduced as the player chose them, the
     /// distance no farther than a server sampling far terrain for us allows.
+    /// A full-detail radius inside the render distance turns far terrain on
+    /// out to that distance, so no column becomes invisible.
     pub(super) fn far_terrain_choice(&self) -> (u32, bool) {
         let g = &self.settings.horizon;
-        let reduced = g.far_detail == horizon_client::graphics::FarDetail::Reduced;
+        let full = self.full_detail_chunks();
+        let reduced = g.far_detail == horizon_client::graphics::FarDetail::Reduced
+            || full < self.streaming.radius;
         let distance = match self.server_far_terrain() {
             Some(offer) => g.lod_distance.min(offer.distance),
             None => g.lod_distance,
+        };
+        let distance = if full < self.streaming.radius {
+            distance.max(self.streaming.radius.max(0) as u32)
+        } else {
+            distance
         };
         (distance, reduced)
     }
