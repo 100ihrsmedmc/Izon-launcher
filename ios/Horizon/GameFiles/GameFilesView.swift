@@ -43,6 +43,7 @@ struct GameFilesView: View {
                 Spacer(minLength: 0)
             }
             .padding(24)
+            .glassCard(cornerRadius: 28)
         }
         .preferredColorScheme(.dark)
     }

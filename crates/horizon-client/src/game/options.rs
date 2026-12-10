@@ -178,6 +178,7 @@ impl Game<'_> {
         }
     }
     pub(super) fn draw_options(&mut self, batch: &mut HudBatch) {
+        self.preload_frame();
         self.watch_pack_folder();
         let context = self.controller_settings_context();
         let mut ui = std::mem::take(&mut self.ui.options);

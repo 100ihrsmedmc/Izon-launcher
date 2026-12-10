@@ -210,6 +210,13 @@ impl Game<'_> {
             .extra
             .extend(waiting.into_iter().map(|chunk| (chunk, 0)));
         self.streaming.upload_backlog = self.pending_uploads.len();
+        if self.remote.is_none() {
+            let center = self.streaming.center;
+            let radius = self.streaming.radius.max(0);
+            for chunk in self.living_cache.take_near(center, radius) {
+                self.streaming.adopt(&mut self.world, chunk);
+            }
+        }
         let (uploads, unloaded) =
             horizon_client::spans::time("streaming", || self.streaming.update(&mut self.world));
         self.streaming.extra.truncate(areas);
@@ -249,8 +256,14 @@ impl Game<'_> {
             .filter(|c| self.world.modified.remove(&(c.x, c.z)))
             .cloned()
             .collect();
+        let dirty_keys: horizon_client::fast_hash::FxHashSet<(i32, i32)> =
+            dirty.iter().map(|c| (c.x, c.z)).collect();
         let modified = horizon_client::spans::time("with_entities", || self.with_entities(&dirty));
         horizon_client::spans::time("unload_entities", || self.unload_entities(&unloaded));
+        let mut block_entity_columns = horizon_client::fast_hash::FxHashSet::default();
+        for (pos, _) in self.world.block_entities.iter_mut() {
+            block_entity_columns.insert((pos.0 >> 4, pos.2 >> 4));
+        }
         if !unloaded.is_empty() {
             let _span = horizon_client::spans::guard("unload_block_entities");
             let gone: horizon_client::fast_hash::FxHashSet<(i32, i32)> =
@@ -269,6 +282,26 @@ impl Game<'_> {
             })
         {
             log::warn!("Horizon: failed to save unloaded chunks: {e}");
+        }
+        // Clean columns (no unsaved edit, entity or block entity) go back to
+        // the resident cache after they are saved, so walking back over the
+        // same ground does not generate or read them again. A remote server
+        // may change its own copy without telling this one, so only the
+        // authority's chunks are kept.
+        if self.remote.is_none() {
+            for chunk in &unloaded {
+                let key = (chunk.x, chunk.z);
+                if dirty_keys.contains(&key) || block_entity_columns.contains(&key) {
+                    continue;
+                }
+                if !chunk.entities.is_empty()
+                    || !chunk.block_entities.is_empty()
+                    || !chunk.block_names.is_empty()
+                {
+                    continue;
+                }
+                self.living_cache.insert((**chunk).clone());
+            }
         }
         // LevelChunk.registerTickContainerInLevel: a chunk that became
         // resident has its tick containers before a command can schedule into

@@ -1,0 +1,326 @@
+//! MetalFX: Apple's own spatial upscaler, run on the world's rendered picture before the
+//! hand and HUD draw over it. The scaler reads the reduced-size world colour texture and
+//! writes the output-size one in the same Metal command buffer wgpu encodes the frame
+//! into; the post pass then copies that output to the screen.
+//!
+//! Only the spatial scaler is used. It needs the colour texture alone, so it is correct
+//! with everything Horizon renders today. The temporal scaler additionally needs a
+//! per-pixel motion texture and a depth texture at the render size; Horizon's world pass
+//! produces depth but no motion texture (its TAA reprojects the camera only), so the
+//! temporal path stays unavailable instead of being approximated. Frame interpolation is
+//! reported separately by [`frame_interpolator_supported`].
+//!
+//! Nothing here guesses from a chip name: `MTLFXSpatialScalerDescriptor.supportsDevice`
+//! answers whether the GPU has the scaler, and a scaler that cannot be created leaves the
+//! renderer on its TAA/native path.
+
+/// The sizes a spatial upscale uses: the world renders at `internal`, the output is
+/// `output`, and `ratio` is output pixels per rendered pixel along each axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolutionPlan {
+    pub output: [u32; 2],
+    pub internal: [u32; 2],
+}
+
+impl ResolutionPlan {
+    /// The plan for a window, its Resolution Scale (percent) and an upscale ratio. The
+    /// output is the window at that scale; the internal size is the output divided by the
+    /// ratio, never zero.
+    pub fn new(window: [u32; 2], resolution_scale: u32, ratio: f32) -> Self {
+        let output = window.map(|side| {
+            ((side as f32 * resolution_scale as f32 / 100.0).round() as u32).clamp(1, 8192)
+        });
+        let ratio = ratio.max(1.0);
+        let internal = output.map(|side| ((side as f32 / ratio).round() as u32).max(1));
+        Self { output, internal }
+    }
+
+    /// The ratio actually in use after rounding to whole pixels.
+    pub fn ratio(&self) -> f32 {
+        self.output[0] as f32 / self.internal[0].max(1) as f32
+    }
+
+    /// "1280x720 -> 1920x1080", for the settings screen and the startup log.
+    pub fn describe(&self) -> String {
+        format!(
+            "{}x{} -> {}x{}",
+            self.internal[0], self.internal[1], self.output[0], self.output[1]
+        )
+    }
+}
+
+/// Whether the renderer made this run found MetalFX Spatial usable. The settings screen
+/// reads it so a device without the scaler shows no switch that cannot work.
+static OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records what the renderer's device offered, once it has asked.
+pub fn record_offer(offered: bool) {
+    OFFERED.store(offered, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether MetalFX Spatial was offered by the renderer's device.
+pub fn offered() -> bool {
+    OFFERED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the device can run MetalFX spatial scaling for `format` and these sizes. The
+/// answer comes from MetalFX itself; a device without the scaler, or a frame format it does
+/// not accept, keeps Horizon's own path.
+pub fn spatial_supported(_device: &wgpu::Device, _format: wgpu::TextureFormat) -> bool {
+    #[cfg(target_vendor = "apple")]
+    {
+        imp::spatial_supported(_device, _format)
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        false
+    }
+}
+
+/// Whether MetalFX frame interpolation is available on this device and OS. This is a
+/// report, not a switch: Horizon's present loop still owns pacing and latency, so the
+/// interpolator is not enabled here (see `frame_gen`'s iOS gate).
+pub fn frame_interpolator_supported(_device: &wgpu::Device) -> bool {
+    #[cfg(target_vendor = "apple")]
+    {
+        imp::frame_interpolator_supported(_device)
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        false
+    }
+}
+
+/// Why the temporal scaler is not offered, for the settings screen and the log.
+pub const TEMPORAL_MISSING: &str = "MetalFX temporal upscaling needs a per-pixel motion \
+    texture and depth at the render size. Horizon's world pass writes depth but no motion \
+    texture (its TAA reprojects the camera only), so temporal scaling stays unavailable.";
+
+/// The spatial scaler for one output size. Dropping it releases the MetalFX object.
+pub struct SpatialScaler {
+    #[cfg(target_vendor = "apple")]
+    raw: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_metal_fx::MTLFXSpatialScaler>>,
+}
+
+impl SpatialScaler {
+    /// A scaler from `color` (the rendered world) to `output` (the screen-size picture), or
+    /// `None` when MetalFX does not support this device, format or size.
+    pub fn new(
+        _device: &wgpu::Device,
+        _color: &wgpu::Texture,
+        _output: &wgpu::Texture,
+        _color_format: wgpu::TextureFormat,
+        _output_format: wgpu::TextureFormat,
+        _input: [u32; 2],
+        _output_size: [u32; 2],
+    ) -> Option<Self> {
+        #[cfg(target_vendor = "apple")]
+        {
+            imp::SpatialScaler::new(
+                _device,
+                _color,
+                _output,
+                _color_format,
+                _output_format,
+                _input,
+                _output_size,
+            )
+            .map(|raw| Self { raw })
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            None
+        }
+    }
+
+    /// Encode the upscale into the command buffer wgpu is recording. Answers whether it was
+    /// encoded; a false leaves the caller to copy the reduced picture instead.
+    pub fn encode(
+        &self,
+        _encoder: &mut wgpu::CommandEncoder,
+        _color: &wgpu::Texture,
+        _output: &wgpu::Texture,
+    ) -> bool {
+        #[cfg(target_vendor = "apple")]
+        {
+            imp::encode(&self.raw, _encoder, _color, _output)
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            false
+        }
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+mod imp {
+    use super::*;
+    use objc2::available;
+    use objc2::rc::Retained;
+    use objc2::runtime::ProtocolObject;
+    use objc2_metal::MTLDevice;
+    use objc2_metal_fx::{
+        MTLFXFrameInterpolatorDescriptor, MTLFXSpatialScaler, MTLFXSpatialScalerBase,
+        MTLFXSpatialScalerColorProcessingMode, MTLFXSpatialScalerDescriptor,
+    };
+
+    pub(super) fn metal_format(format: wgpu::TextureFormat) -> Option<objc2_metal::MTLPixelFormat> {
+        use objc2_metal::MTLPixelFormat;
+        Some(match format {
+            wgpu::TextureFormat::Bgra8Unorm => MTLPixelFormat::BGRA8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm => MTLPixelFormat::RGBA8Unorm,
+            wgpu::TextureFormat::Rgba16Float => MTLPixelFormat::RGBA16Float,
+            _ => return None,
+        })
+    }
+
+    fn raw_device(
+        device: &wgpu::Device,
+    ) -> Option<Retained<ProtocolObject<dyn MTLDevice>>> {
+        let hal = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }?;
+        Some(hal.raw_device().clone())
+    }
+
+    pub(super) fn spatial_supported(device: &wgpu::Device, format: wgpu::TextureFormat) -> bool {
+        if !available!(ios = 16.0, macos = 13.0) {
+            return false;
+        }
+        if metal_format(format).is_none() {
+            return false;
+        }
+        let Some(raw) = raw_device(device) else {
+            return false;
+        };
+        unsafe { MTLFXSpatialScalerDescriptor::supportsDevice(&raw) }
+    }
+
+    pub(super) fn frame_interpolator_supported(device: &wgpu::Device) -> bool {
+        // Frame interpolation arrived with iOS 26 / macOS 26; earlier systems have no
+        // class to ask, so the availability check comes first.
+        if !available!(ios = 26.0, macos = 26.0) {
+            return false;
+        }
+        let Some(raw) = raw_device(device) else {
+            return false;
+        };
+        unsafe { MTLFXFrameInterpolatorDescriptor::supportsDevice(&raw) }
+    }
+
+    pub(super) struct SpatialScaler {
+        raw: Retained<ProtocolObject<dyn MTLFXSpatialScaler>>,
+    }
+
+    impl SpatialScaler {
+        pub(super) fn new(
+            device: &wgpu::Device,
+            color: &wgpu::Texture,
+            output: &wgpu::Texture,
+            color_format: wgpu::TextureFormat,
+            output_format: wgpu::TextureFormat,
+            input: [u32; 2],
+            output_size: [u32; 2],
+        ) -> Option<Self> {
+            if !available!(ios = 16.0, macos = 13.0) {
+                return None;
+            }
+            let pixel_format = metal_format(color_format)?;
+            let output_pixel_format = metal_format(output_format)?;
+            let raw_device = raw_device(device)?;
+            if !unsafe { MTLFXSpatialScalerDescriptor::supportsDevice(&raw_device) } {
+                return None;
+            }
+            let descriptor = unsafe { MTLFXSpatialScalerDescriptor::new() };
+            unsafe {
+                descriptor.setColorTextureFormat(pixel_format);
+                descriptor.setOutputTextureFormat(output_pixel_format);
+                descriptor.setInputWidth(input[0] as usize);
+                descriptor.setInputHeight(input[1] as usize);
+                descriptor.setOutputWidth(output_size[0] as usize);
+                descriptor.setOutputHeight(output_size[1] as usize);
+                descriptor.setColorProcessingMode(if color_format == wgpu::TextureFormat::Rgba16Float {
+                    MTLFXSpatialScalerColorProcessingMode::Linear
+                } else {
+                    MTLFXSpatialScalerColorProcessingMode::Perceptual
+                });
+            }
+            let raw = unsafe { descriptor.newSpatialScalerWithDevice(&raw_device) }?;
+            // Fail early if the textures wgpu made cannot carry the usages MetalFX needs;
+            // the caller then keeps its own copy path instead of presenting a black frame.
+            let color_hal = unsafe { color.as_hal::<wgpu::hal::api::Metal>() }?;
+            let output_hal = unsafe { output.as_hal::<wgpu::hal::api::Metal>() }?;
+            unsafe {
+                raw.setColorTexture(Some(color_hal.raw_handle()));
+                raw.setOutputTexture(Some(output_hal.raw_handle()));
+            }
+            Some(Self { raw })
+        }
+    }
+
+    pub(super) fn encode(
+        raw: &Retained<ProtocolObject<dyn MTLFXSpatialScaler>>,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::Texture,
+        output: &wgpu::Texture,
+    ) -> bool {
+        let Some(color_hal) = (unsafe { color.as_hal::<wgpu::hal::api::Metal>() }) else {
+            return false;
+        };
+        let Some(output_hal) = (unsafe { output.as_hal::<wgpu::hal::api::Metal>() }) else {
+            return false;
+        };
+        unsafe {
+            raw.setColorTexture(Some(color_hal.raw_handle()));
+            raw.setOutputTexture(Some(output_hal.raw_handle()));
+        }
+        unsafe {
+            encoder.as_hal_mut::<wgpu::hal::api::Metal, _, _>(|hal| {
+                let Some(command_buffer) = hal.and_then(|hal| hal.raw_command_buffer()) else {
+                    return false;
+                };
+                unsafe { raw.encodeToCommandBuffer(command_buffer) };
+                true
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 720p internal -> 1080p output, the example the feature is specified with.
+    #[test]
+    fn a_1080p_output_at_quality_renders_720p() {
+        let plan = ResolutionPlan::new([1920, 1080], 100, 1.5);
+        assert_eq!(plan.output, [1920, 1080]);
+        assert_eq!(plan.internal, [1280, 720]);
+        assert_eq!(plan.ratio(), 1.5);
+        assert_eq!(plan.describe(), "1280x720 -> 1920x1080");
+    }
+
+    /// Native resolution keeps the internal size equal to the output.
+    #[test]
+    fn native_has_one_pixel_in_for_one_out() {
+        let plan = ResolutionPlan::new([1280, 720], 100, 1.0);
+        assert_eq!(plan.output, plan.internal);
+        assert_eq!(plan.ratio(), 1.0);
+    }
+
+    /// The Resolution Scale moves the output, and the upscaler still divides it.
+    #[test]
+    fn resolution_scale_moves_the_output_and_the_internal_size_follows() {
+        let plan = ResolutionPlan::new([1920, 1080], 75, 2.0);
+        assert_eq!(plan.output, [1440, 810]);
+        assert_eq!(plan.internal, [720, 405]);
+        // Tiny windows never produce a zero-sized texture.
+        let tiny = ResolutionPlan::new([1, 1], 50, 3.0);
+        assert_eq!(tiny.internal, [1, 1]);
+    }
+
+    /// A ratio below one never enlarges the internal picture: native is the floor.
+    #[test]
+    fn a_ratio_below_one_is_native() {
+        let plan = ResolutionPlan::new([800, 600], 100, 0.5);
+        assert_eq!(plan.internal, [800, 600]);
+    }
+}

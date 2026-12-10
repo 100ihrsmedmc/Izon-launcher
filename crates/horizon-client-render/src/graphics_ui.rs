@@ -104,6 +104,13 @@ pub enum H {
     DynamicResolution,
     TargetFps,
     Antialiasing,
+    MetalFx,
+    /// Read-only: the world's render size and the output size, at the window's scale.
+    RenderResolution,
+    /// One rendered pixel per output pixel.
+    NativeResolution,
+    /// Read-only: why MetalFX's temporal scaler is not offered on this build.
+    MetalFxTemporal,
     Upscaling,
     UpscalingSharpness,
     ScreenshotQuality,
@@ -116,6 +123,14 @@ pub enum H {
     HdrPaperWhite,
     HdrUiBrightness,
     HdrLighting,
+    /// Starts the world's own pregeneration from Video Settings.
+    Preload,
+    /// The target size of that pregeneration.
+    PreloadChunks,
+    /// Read-only: what the pregeneration is doing now.
+    PreloadStatus,
+    PreloadPause,
+    PreloadCancel,
     BatteryMode,
     ShadowCache,
     /// Opens the shader pack list (`options_ui::Page::ShaderPacks`).
@@ -390,6 +405,27 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                             H::Antialiasing,
                             Medium,
                             "Smooths jagged edges. FXAA: softer. TAA: smoothest, moving things may trail.",
+                        ),
+                        h(
+                            H::MetalFx,
+                            High,
+                            "Apple's spatial upscaler: renders the world smaller and rebuilds it \
+                             with MetalFX. Faster than native, sharper than TAA.",
+                        ),
+                        h(
+                            H::RenderResolution,
+                            None,
+                            "The world's render size and the screen size it is shown at.",
+                        ),
+                        h(
+                            H::NativeResolution,
+                            None,
+                            "One rendered pixel per output pixel: turns upscaling off.",
+                        ),
+                        h(
+                            H::MetalFxTemporal,
+                            None,
+                            "Temporal upscaling needs motion vectors, which this renderer does not write.",
                         ),
                         h(
                             H::Upscaling,
@@ -842,6 +878,11 @@ impl H {
                 n => (1.0 + crate::graphics::peak_step_of(n as f32)) / PEAK_POSITIONS as f32,
             }),
             H::HdrBlackLevel => Some(g.hdr_black_level as f32 / 100.0),
+            H::PreloadChunks => Some(
+                (crate::preload::clamp_chunks(g.preload_chunks) - crate::preload::MIN_CHUNKS)
+                    as f32
+                    / (crate::preload::MAX_CHUNKS - crate::preload::MIN_CHUNKS) as f32,
+            ),
             _ => None,
         }
     }
@@ -858,6 +899,9 @@ impl H {
             H::HdrPaperWhite | H::HdrUiBrightness => Some(crate::graphics::NITS_STEPS),
             H::HdrPeak => Some(PEAK_POSITIONS),
             H::HdrBlackLevel => Some(100),
+            H::PreloadChunks => Some(
+                (crate::preload::MAX_CHUNKS - crate::preload::MIN_CHUNKS) / crate::preload::STEP,
+            ),
             _ => None,
         }
     }
@@ -967,6 +1011,10 @@ impl H {
                     (false, false) => "Off",
                 },
             ),
+            H::MetalFx => labelled("MetalFX Spatial", on_off(g.metal_fx)),
+            H::RenderResolution => Text::literal(lang::get("Render Resolution")),
+            H::NativeResolution => Text::literal(lang::get("Native Resolution")),
+            H::MetalFxTemporal => labelled("MetalFX Temporal", "Unavailable"),
             H::Upscaling => labelled("Upscaling", g.upscaling.label()),
             H::UpscalingSharpness => {
                 labelled("Upscaling Sharpness", format!("{}%", g.upscaling_sharpness))
@@ -983,6 +1031,16 @@ impl H {
             })),
             H::HdrPaperWhite | H::HdrPeak | H::HdrUiBrightness => self.nits_label(s, out),
             H::HdrBlackLevel => labelled("Black Level", format!("{:.2}", g.black_level_nits())),
+            // The rows themselves are built by `preload_rows`, which knows what the world's
+            // server is doing; these are what the search and the narrator read.
+            H::Preload => labelled("Chunk Preloading", on_off(g.preload)),
+            H::PreloadChunks => labelled(
+                "Preload Chunks",
+                lang::tr("%s chunks", &[&crate::preload::clamp_chunks(g.preload_chunks)]),
+            ),
+            H::PreloadStatus => Text::literal(lang::get("Preloading")),
+            H::PreloadPause => Text::literal(lang::get("Pause Preloading")),
+            H::PreloadCancel => Text::literal(lang::get("Cancel Preloading")),
             H::HdrLighting => labelled("HDR Lighting", on_off(g.hdr_lighting)),
             H::BatteryMode => labelled("Battery Mode", on_off(g.battery)),
             H::ShadowCache => labelled("Shadow Cache", on_off(g.shadow_cache)),
@@ -1043,6 +1101,13 @@ impl H {
                 }
             }
             H::HdrBlackLevel => g.hdr_black_level = (v * 100.0).round() as u32,
+            H::PreloadChunks => {
+                let steps = (crate::preload::MAX_CHUNKS - crate::preload::MIN_CHUNKS)
+                    / crate::preload::STEP;
+                let step = (v * steps as f32).round() as u32;
+                g.preload_chunks =
+                    crate::preload::MIN_CHUNKS + step.min(steps) * crate::preload::STEP;
+            }
             _ => {}
         }
     }
@@ -1094,6 +1159,22 @@ impl H {
             H::AnimatedTextures => g.animated_textures = !g.animated_textures,
             H::DynamicResolution => g.dynamic_resolution = !g.dynamic_resolution,
             H::DitherCutoutMips => g.dither_cutout_mips = !g.dither_cutout_mips,
+            H::MetalFx => {
+                g.metal_fx = !g.metal_fx;
+                if g.metal_fx {
+                    // MetalFX does the upscale; TAA's jitter would only blur it.
+                    g.taa = false;
+                    if g.upscaling == Upscaling::Native {
+                        g.upscaling = Upscaling::Quality;
+                    }
+                }
+            }
+            H::NativeResolution => {
+                g.resolution_scale = 100;
+                g.upscaling = Upscaling::Native;
+                g.metal_fx = false;
+                g.dynamic_resolution = false;
+            }
             H::PresentMode => g.present_mode = step(&PresentMode::ALL, g.present_mode, back),
             // Off, FXAA, TAA.
             H::Antialiasing => {
@@ -1135,6 +1216,7 @@ impl H {
             H::GraphicsApi => g.api = step(GraphicsApi::choices(), g.api, back),
             H::TranslucentBatching => g.translucent_batching = !g.translucent_batching,
             H::HdrSmoothGradients => g.hdr_smooth_gradients = !g.hdr_smooth_gradients,
+            H::Preload => g.preload = !g.preload,
             H::Pacing => {
                 g.pacing = match g.pacing {
                     Pacing::Efficient => Pacing::Precise,
@@ -1212,6 +1294,9 @@ impl Item {
                 Some("Only applies to asynchronous entity culling.")
             }
             Item::Horizon(H::GpuCulling) => crate::graphics::gpu_culling_offer().reason(),
+            Item::Horizon(H::FrameGeneration) if !crate::gfx::frame_generation_offered() => {
+                Some(crate::gfx::FRAME_GENERATION_IOS_MISSING)
+            }
             // VideoSettingsScreen.tick: Max Anisotropy only works with Anisotropic filtering.
             Item::Vanilla(Opt::MaxAnisotropy) if s.file.int("textureFiltering") != 2 => {
                 Some("Only with Anisotropic texture filtering.")
@@ -1223,7 +1308,19 @@ impl Item {
     fn steps(self, s: &Settings, out: &EffectiveOutput) -> bool {
         self.switch(s, out).is_none()
             && self.slider(s).is_none()
-            && !matches!(self, Item::Horizon(H::HdrCalibrate | H::ShaderPacks))
+            && !matches!(
+                self,
+                Item::Horizon(
+                    H::HdrCalibrate
+                        | H::ShaderPacks
+                        | H::RenderResolution
+                        | H::NativeResolution
+                        | H::MetalFxTemporal
+                        | H::PreloadStatus
+                        | H::PreloadPause
+                        | H::PreloadCancel
+                )
+            )
     }
     /// On/off settings and their value.
     pub fn switch(self, s: &Settings, out: &EffectiveOutput) -> Option<bool> {
@@ -1245,6 +1342,7 @@ impl Item {
             Item::Horizon(H::AnimatedTextures) => g.animated_textures,
             Item::Horizon(H::DynamicResolution) => g.dynamic_resolution,
             Item::Horizon(H::DitherCutoutMips) => g.dither_cutout_mips,
+            Item::Horizon(H::MetalFx) => g.metal_fx && crate::gfx::metalfx_offered(),
             Item::Horizon(H::HdrLighting) => g.hdr_lighting,
             Item::Horizon(H::BatteryMode) => g.battery,
             Item::Horizon(H::ShadowCache) => g.shadow_cache,
@@ -1254,6 +1352,7 @@ impl Item {
             Item::Horizon(H::HdrSmoothGradients) => {
                 g.hdr_smooth_gradients && out.wide_frame_supported
             }
+            Item::Horizon(H::Preload) => g.preload,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Extra(e) => return e.switch(&s.extras),
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -1334,6 +1433,8 @@ impl Item {
                         | H::GraphicsApi
                         | H::TranslucentBatching
                         | H::HdrSmoothGradients
+                        | H::RenderResolution
+                        | H::MetalFxTemporal
                 )
                 | Item::Vanilla(
                     Opt::GuiScale
@@ -1379,6 +1480,9 @@ impl Item {
 fn shown(item: Item, s: &Settings) -> bool {
     match item {
         Item::Horizon(H::Upscaling) => s.horizon.taa,
+        Item::Horizon(H::MetalFx | H::RenderResolution | H::NativeResolution | H::MetalFxTemporal) => {
+            crate::gfx::metalfx_offered()
+        }
         Item::Extra(crate::extras::Item::Fullbright) => !s.fullbright_held,
         _ => true,
     }
@@ -1476,6 +1580,107 @@ pub struct GraphicsScreen {
     /// The output of the renderer the settings are drawn for (`OptionsUi::draw`), handed in
     /// each time the screen is reached.
     pub(crate) output: EffectiveOutput,
+    /// The pregeneration of the world this window hosts, handed in with the output:
+    /// who may preload, and what it is doing now.
+    pub(crate) preload: crate::preload::View,
+}
+
+impl GraphicsScreen {
+    /// The Performance page's preloading rows: the switch, its target, what it is doing now,
+    /// and its pause and cancel. Only a world this window hosts can preload: a remote server
+    /// decides its own chunk distance, so there the rows say so rather than pretending.
+    fn preload_rows(&self, s: &Settings) -> Vec<Row<Item>> {
+        use crate::preload::{MAX_CHUNKS, MIN_CHUNKS, STEP};
+        let g = &s.horizon;
+        let hosted = self.preload.hosted;
+        let running = self.preload.running || self.preload.paused;
+        // A world someone else hosts has no server to ask; at the title screen the switch is
+        // the saved choice for the world about to open, and it stays live.
+        let why = (self.preload.in_world && !hosted).then(|| {
+            lang::get("Only in a world you host: a server decides its own chunk distance.")
+        });
+        let chunks = crate::preload::clamp_chunks(g.preload_chunks);
+        let span = (MAX_CHUNKS - MIN_CHUNKS) as f32;
+        let target = Row::new(
+            Item::Horizon(H::PreloadChunks),
+            lang::get("Preload Chunks"),
+            Value::Slider {
+                position: (chunks - MIN_CHUNKS) as f32 / span,
+                steps: Some((MAX_CHUNKS - MIN_CHUNKS) / STEP),
+                text: lang::tr("%s chunks", &[&chunks]),
+            },
+        )
+        .about(crate::preload::estimate_text(chunks))
+        .chosen(crate::preload::warning(chunks));
+        let target = match &why {
+            Some(why) => target.blocked(Some(why.clone())),
+            None => target.live(g.preload),
+        };
+        vec![
+            Row::new(
+                Item::Horizon(H::Preload),
+                lang::get("Chunk Preloading"),
+                Value::Switch(g.preload),
+            )
+            .about(lang::get(
+                "Generates and saves the terrain around you before you walk into it, so new \
+                 chunks don't stutter. This world's own server does the work.",
+            ))
+            .cost(crate::graphics_style::Cost::Medium)
+            .blocked(why.clone()),
+            target,
+            Row::new(
+                Item::Horizon(H::PreloadStatus),
+                lang::get("Preloading"),
+                Value::Read(self.preload.status()),
+            )
+            .about(lang::get(
+                "Progress and time left. Pause or cancel it below.",
+            )),
+            Row::new(
+                Item::Horizon(H::PreloadPause),
+                lang::get(if self.preload.paused {
+                    "Resume Preloading"
+                } else {
+                    "Pause Preloading"
+                }),
+                Value::Press,
+            )
+            .about(lang::get(
+                "Holds the pregeneration where it is until you resume it.",
+            ))
+            .live(running),
+            Row::new(
+                Item::Horizon(H::PreloadCancel),
+                lang::get("Cancel Preloading"),
+                Value::Press,
+            )
+            .about(lang::get(
+                "Stops it. The chunks already saved stay in the world.",
+            ))
+            .live(running),
+        ]
+    }
+
+    /// The world's render size and the output size at this window's Resolution Scale, for
+    /// the read-only row. The internal size follows the upscaler actually in use.
+    fn resolution_text(&self, s: &Settings) -> String {
+        let g = &s.horizon;
+        let window = [
+            self.framebuffer[0].max(1) as u32,
+            self.framebuffer[1].max(1) as u32,
+        ];
+        let ratio = if g.metal_fx || g.taa {
+            g.upscaling.ratio()
+        } else {
+            1.0
+        };
+        let plan = crate::gfx::MetalFxPlan::new(window, g.resolution_scale, ratio);
+        lang::tr(
+            "%s at %s%% resolution scale",
+            &[&plan.describe(), &g.resolution_scale],
+        )
+    }
 }
 
 impl Screen for GraphicsScreen {
@@ -1514,7 +1719,37 @@ impl Screen for GraphicsScreen {
             listed: true,
             heading: None,
         };
-        rows().into_iter().map(sheet).collect()
+        let mut sheets: Vec<Sheet<Page, Item>> = rows().into_iter().map(sheet).collect();
+        if let Some(page) = sheets.iter_mut().find(|sheet| sheet.id == Page::Performance) {
+            page.groups.push(Group {
+                name: "Preloading",
+                rows: self.preload_rows(s),
+            });
+        }
+        if crate::gfx::metalfx_offered()
+            && let Some(page) = sheets.iter_mut().find(|sheet| sheet.id == Page::Quality)
+        {
+            page.groups.push(Group {
+                name: "MetalFX",
+                rows: vec![
+                    Row::new(
+                        Item::Horizon(H::RenderResolution),
+                        lang::get("Render Resolution"),
+                        Value::Read(self.resolution_text(s)),
+                    )
+                    .about(lang::get(
+                        "The world renders at the first size and MetalFX writes the second.",
+                    )),
+                    Row::new(
+                        Item::Horizon(H::MetalFxTemporal),
+                        lang::get("MetalFX Temporal"),
+                        Value::Read(lang::get("Unavailable")),
+                    )
+                    .about(lang::get(crate::gfx::METALFX_TEMPORAL_MISSING)),
+                ],
+            });
+        }
+        sheets
     }
     fn press(&mut self, s: &mut Settings, item: Item, back: bool) -> Vec<Output> {
         match item {
@@ -1532,6 +1767,20 @@ impl Screen for GraphicsScreen {
                     Output::Event(Event::OpenShaderOptions),
                     Output::Push(OptionsPage::ShaderPacks),
                 ]
+            }
+            Item::Horizon(H::RenderResolution | H::MetalFxTemporal) => Vec::new(),
+            Item::Horizon(H::PreloadPause) => {
+                let paused = crate::preload::current().paused;
+                crate::preload::request(if paused {
+                    crate::preload::Action::Resume
+                } else {
+                    crate::preload::Action::Pause
+                });
+                Vec::new()
+            }
+            Item::Horizon(H::PreloadCancel) => {
+                crate::preload::request(crate::preload::Action::Cancel);
+                Vec::new()
             }
             _ => {
                 item.cycle(s, back, self.framebuffer, &self.output);
@@ -2121,6 +2370,7 @@ mod tests {
         let mut screen = GraphicsScreen {
             framebuffer: FB,
             output: NONE,
+            preload: Default::default(),
         };
         let default = Settings::default();
         for (_, item) in items() {

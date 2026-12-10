@@ -131,9 +131,20 @@ impl ShadowTargets {
         doubled: u16,
         depth1: bool,
     ) -> Self {
-        let size = shadow
+        let mut size = shadow
             .resolution
             .clamp(1, device.limits().max_texture_dimension_2d);
+        // Under memory pressure the map shrinks to what the app's headroom holds; the pack's
+        // own side stands on every device that reports enough (see `apple::profile`).
+        if let Some(cap) = crate::apple::current_profile().shadow_map_cap {
+            let capped = size.min(cap);
+            if capped != size {
+                log::info!(
+                    "shader pack: shadow map {size} capped to {capped} px under memory pressure"
+                );
+                size = capped;
+            }
+        }
         let copy = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
         let depth = wgpu::TextureFormat::Depth32Float;
         let color = std::array::from_fn(|n| {

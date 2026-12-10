@@ -58,10 +58,40 @@ final class TouchControlsController: UIViewController {
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var prefersStatusBarHidden: Bool { true }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        becomeFirstResponder()
+    }
+
+    /// A hardware keyboard's keys reach the game as the same control lines a touch button
+    /// sends, so the game's own bindings decide what they do. Unmapped keys fall through.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        for press in presses {
+            guard let key = press.key, let name = HardwareKeys.name(for: key) else { continue }
+            gameInput(KeyCatalog.line("key.keyboard.\(name)", down: true))
+            handled = true
+        }
+        if !handled { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        for press in presses {
+            guard let key = press.key, let name = HardwareKeys.name(for: key) else { continue }
+            gameInput(KeyCatalog.line("key.keyboard.\(name)", down: false))
+            handled = true
+        }
+        if !handled { super.pressesEnded(presses, with: event) }
+    }
 
     @objc private func tick() {
         let now = hz_playing()
         if now != playing { setPlaying(now) }
+        mouse.speed = CGFloat(settings.cursorSpeed)
+        mouse.cursorScale = CGFloat(settings.cursorScale)
     }
 
     private func setPlaying(_ on: Bool) {
@@ -237,12 +267,20 @@ final class VirtualMouseView: UIView {
     private var started = Date()
     private var scrollFrom: CGFloat?
     var speed: CGFloat = 1.4
+    var cursorScale: CGFloat = 1.5 {
+        didSet {
+            guard cursorScale != oldValue else { return }
+            cursor.image = Self.arrow(scale: cursorScale)
+            cursor.sizeToFit()
+            clamp()
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
         isMultipleTouchEnabled = true
-        cursor.image = Self.arrow()
+        cursor.image = Self.arrow(scale: cursorScale)
         cursor.sizeToFit()
         cursor.isUserInteractionEnabled = false
         addSubview(cursor)

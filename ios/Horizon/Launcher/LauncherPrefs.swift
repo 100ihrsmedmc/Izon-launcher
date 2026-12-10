@@ -8,6 +8,9 @@ struct LauncherPrefs: Codable {
     var sensitivity: Double = 0.25
     var controlScale: Double = 1
     var controlOpacity: Double = 1
+    /// How fast a drag moves the menus' virtual cursor, and how large it is drawn.
+    var cursorSpeed: Double = 1.4
+    var cursorScale: Double = 1.5
     var lastWorld: String = ""
     /// Performance mode: the world renders at 75 % and rises to 100 % while the frame rate holds.
     var performanceMode: Bool = true
@@ -51,6 +54,8 @@ struct LauncherPrefs: Codable {
         sensitivity = try c.decodeIfPresent(Double.self, forKey: .sensitivity) ?? sensitivity
         controlScale = try c.decodeIfPresent(Double.self, forKey: .controlScale) ?? controlScale
         controlOpacity = try c.decodeIfPresent(Double.self, forKey: .controlOpacity) ?? controlOpacity
+        cursorSpeed = try c.decodeIfPresent(Double.self, forKey: .cursorSpeed) ?? cursorSpeed
+        cursorScale = try c.decodeIfPresent(Double.self, forKey: .cursorScale) ?? cursorScale
         lastWorld = try c.decodeIfPresent(String.self, forKey: .lastWorld) ?? lastWorld
         performanceMode = try c.decodeIfPresent(Bool.self, forKey: .performanceMode) ?? performanceMode
         frameGeneration = try c.decodeIfPresent(Bool.self, forKey: .frameGeneration) ?? frameGeneration

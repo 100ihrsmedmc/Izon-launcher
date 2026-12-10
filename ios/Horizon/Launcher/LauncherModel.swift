@@ -16,6 +16,8 @@ final class LauncherSettings: ObservableObject {
     var sensitivity: Double { get { prefs.sensitivity } set { prefs.sensitivity = newValue } }
     var controlScale: Double { get { prefs.controlScale } set { prefs.controlScale = newValue } }
     var controlOpacity: Double { get { prefs.controlOpacity } set { prefs.controlOpacity = newValue } }
+    var cursorSpeed: Double { get { prefs.cursorSpeed } set { prefs.cursorSpeed = newValue } }
+    var cursorScale: Double { get { prefs.cursorScale } set { prefs.cursorScale = newValue } }
     var lastWorld: String { get { prefs.lastWorld } set { prefs.lastWorld = newValue } }
     var performanceMode: Bool { get { prefs.performanceMode } set { prefs.performanceMode = newValue } }
     var frameGeneration: Bool { get { prefs.frameGeneration } set { prefs.frameGeneration = newValue } }
@@ -62,7 +64,7 @@ final class LauncherSettings: ObservableObject {
             ("resolutionScale", String(scale)),
             ("dynamicResolution", dynamic ? "true" : "false"),
             ("targetFps", String(fps)),
-            ("frameGeneration", prefs.frameGeneration ? "fsr3.1" : "off"),
+            ("frameGeneration", "off"),
             ("lodDistance", String(prefs.lodDistance)),
             ("textureBudgetMiB", String(prefs.textureBudgetMiB)),
             ("workers", String(prefs.workers)),

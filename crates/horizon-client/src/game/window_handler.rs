@@ -61,6 +61,7 @@ impl Game<'_> {
             return;
         }
         self.backgrounded = true;
+        horizon_threads::frame_watch::set_active(false);
         log::info!("Horizon: the app went to the background");
         if let Some(id) = self.window.as_ref().map(|w| w.id())
             && self.focused
@@ -86,6 +87,7 @@ impl Game<'_> {
     /// come back; the pause menu stays until the player leaves it, as vanilla's does.
     pub(super) fn app_foreground(&mut self, event_loop: &dyn EventLoopCtl) {
         self.backgrounded = false;
+        horizon_threads::frame_watch::set_active(true);
         log::info!("Horizon: the app is in front again");
         if let Some(window) = self.window.clone() {
             if !self.focused {
@@ -105,13 +107,21 @@ impl Game<'_> {
     /// chunks' meshes and data; the log says so.
     pub(super) fn on_memory_warning(&mut self) {
         let distance = self.settings.render_distance;
-        log::warn!("Horizon: the system warned that memory is low (render distance {distance})");
+        let headroom = horizon_threads::memory_budget::headroom();
+        log::warn!(
+            "Horizon: the system warned that memory is low (render distance {distance}{})",
+            headroom.map_or(String::new(), |bytes| format!(", {} MiB left", bytes >> 20))
+        );
         let recent = self
             .memory_warned
             .is_some_and(|t| t.elapsed() < Duration::from_secs(10));
         if !recent && distance > 4 {
             self.memory_warned = Some(Instant::now());
-            self.settings.render_distance = (distance - 2).max(4);
+            let mut lowered = (distance - 2).max(4);
+            if let Some(available) = headroom {
+                lowered = horizon_threads::memory_budget::fit_render_distance(lowered, available);
+            }
+            self.settings.render_distance = lowered;
             log::warn!(
                 "Horizon: render distance lowered to {} to stay within the memory limit",
                 self.settings.render_distance
@@ -142,6 +152,9 @@ impl Game<'_> {
         // In the background no frame is drawn (app_suspended).
         if self.backgrounded && matches!(event, WindowEvent::RedrawRequested) {
             return;
+        }
+        if matches!(event, WindowEvent::RedrawRequested) {
+            horizon_threads::frame_watch::beat();
         }
         if locks_out(origin, self.scripted_run(), &event) {
             return;

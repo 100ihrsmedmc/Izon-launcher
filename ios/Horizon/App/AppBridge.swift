@@ -29,6 +29,7 @@ final class AppBridge {
     func showLauncher() {
         hub.active.profile.ensure()
         isGameRunning = false
+        GameControllerInput.shared.stop()
         hub.discord.endSession()
         controlsWindow?.isHidden = true
         if launcherWindow == nil {
@@ -47,6 +48,7 @@ final class AppBridge {
     func gameStarted() {
         isGameRunning = true
         gameModel = launcher
+        GameControllerInput.shared.start()
         launcherWindow?.isHidden = true
         launcherWindow = nil
         // The game's window (winit's) comes next; the controls go above it and let every
@@ -101,6 +103,7 @@ final class AppBridge {
     func gameFailed() {
         isGameRunning = false
         gameModel = nil
+        GameControllerInput.shared.stop()
         hub.discord.endSession()
         stopHeat()
         let reason = hz_last_error().map { String(cString: $0) }

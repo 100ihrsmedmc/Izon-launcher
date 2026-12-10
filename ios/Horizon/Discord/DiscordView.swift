@@ -76,6 +76,7 @@ struct DiscordSheet: View {
                 }
                 .padding(24)
                 .frame(maxWidth: 640, alignment: .leading)
+                .glassCard(cornerRadius: 28)
             }
         }
     }

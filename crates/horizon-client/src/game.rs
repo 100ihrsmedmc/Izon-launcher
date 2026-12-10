@@ -2179,6 +2179,10 @@ struct Game<'a> {
     /// `world_biomes` as the biome files made it, before `native_biome_colors`.
     world_biomes_base: Option<Arc<Biomes>>,
     streaming: Streaming,
+    /// Clean columns the server unloaded, kept resident for a while under a
+    /// memory budget (`living_cache`). Only the authority's own chunks are
+    /// cached: a remote server may change its copy without telling this one.
+    living_cache: horizon_client::living_cache::LivingCache,
     lod: Option<horizon_client::lod::Lod>,
     lod_source_attempted: bool,
     lod_observe: horizon_client::fast_hash::FxHashSet<(i32, i32)>,
@@ -7398,6 +7402,8 @@ impl Game<'_> {
     }
 
     fn finish_open_world(&mut self, prepared: world_loading::PreparedWorld) -> Result<()> {
+        // A column cached from the last world or dimension is not this one's.
+        self.living_cache.clear();
         self.reset_tutorial();
         // Another world: its generator, not the last one's Density line.
         self.debug_density.borrow_mut().clear();
@@ -9177,13 +9183,9 @@ impl Game<'_> {
             || self.pack.polytone_post.is_some()
         {
             let light = self.world.light(block[0], block[1], block[2]);
-            // Use shader_render_distance if a shader pack is active and it's non-zero
-            let render_distance =
-                if self.pack_ids.is_some() && self.settings.horizon.shader_render_distance > 0 {
-                    self.settings.horizon.shader_render_distance as i32
-                } else {
-                    self.streaming.radius
-                };
+            // Shader Render Distance is the shadow tier's reach, not the world's: pack
+            // expressions keep reading the unchanged world render distance.
+            let render_distance = self.streaming.radius;
             let frame = horizon_client::environment::Frame {
                 rain,
                 thunder,
@@ -11422,6 +11424,7 @@ impl<'a> Game<'a> {
             panorama_rotation: Default::default(),
             world,
             streaming,
+            living_cache: Default::default(),
             lod: None,
             lod_source_attempted: false,
             far_beacons: HashMap::new(),

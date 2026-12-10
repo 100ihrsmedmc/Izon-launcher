@@ -150,17 +150,6 @@ fn translucent_batchable(info: &wgpu::AdapterInfo, multi_draw: bool) -> bool {
     multi_draw && info.backend != wgpu::Backend::Gl
 }
 
-/// Calculates distance from camera to section center in blocks.
-/// Used to determine whether a section receives shader processing.
-fn section_distance_to_camera(section_key: (i32, i32, i32), camera: glam::Vec3, min_y: i32) -> f32 {
-    let section_center = glam::Vec3::new(
-        section_key.0 as f32 * 16.0 + 8.0,
-        (min_y + section_key.1 * 16) as f32 + 8.0,
-        section_key.2 as f32 * 16.0 + 8.0,
-    );
-    (section_center - camera).length()
-}
-
 /// Whether `b` continues `a`'s vertices: same page (the caller's run), same instance,
 /// index start 0, and its base right after `a`'s quads.
 fn joins(a: [u32; 5], b: [u32; 5]) -> bool {
@@ -239,36 +228,15 @@ fn draw_calls(
 
 /// Whether a far terrain tile lies outside the shader distance, and so draws plain.
 fn plain_lod(v: &lod::Visible, shader_blocks: f32) -> bool {
-    shader_blocks > 0.0 && f64::from_bits(v.distance).sqrt() > f64::from(shader_blocks)
+    beyond_shader_distance(v.distance, shader_blocks)
 }
 
-/// Splits visible sections into two lists based on shader render distance.
-/// Returns (shader_sections, vanilla_sections).
-/// If shader_distance_chunks == 0 (Auto), all sections go to shader path.
-fn split_by_shader_distance(
-    visible: Vec<resident::Visible>,
-    camera: glam::Vec3,
-    min_y: i32,
-    shader_distance_chunks: u32,
-) -> (Vec<resident::Visible>, Vec<resident::Visible>) {
-    if shader_distance_chunks == 0 {
-        return (visible, vec![]);
-    }
-
-    let distance_blocks = shader_distance_chunks as f32 * 16.0;
-    let mut shader_visible = Vec::with_capacity(visible.len() / 2);
-    let mut vanilla_visible = Vec::with_capacity(visible.len() / 2);
-
-    for v in visible {
-        let dist = section_distance_to_camera(v.key, camera, min_y);
-        if dist <= distance_blocks {
-            shader_visible.push(v);
-        } else {
-            vanilla_visible.push(v);
-        }
-    }
-
-    (shader_visible, vanilla_visible)
+/// Whether a section's squared distance puts it past the shader distance. The world's
+/// render distance is separate: past this line a section still draws, just through the
+/// plain pipelines instead of the pack's terrain program.
+fn beyond_shader_distance(distance_sq: u64, shader_blocks: f32) -> bool {
+    shader_blocks > 0.0
+        && f64::from_bits(distance_sq).sqrt() > f64::from(shader_blocks)
 }
 
 /// The vertices flat draws bind for a call's page key: a page of the section arena, or of
@@ -327,6 +295,26 @@ pub mod external;
 mod flat;
 mod frame_gen;
 mod gpu_culling;
+mod metalfx;
+pub use metalfx::{
+    ResolutionPlan as MetalFxPlan, TEMPORAL_MISSING as METALFX_TEMPORAL_MISSING,
+    frame_interpolator_supported as metalfx_frame_interpolator_supported,
+    offered as metalfx_offered,
+};
+
+/// Why FSR 3.1 frame generation is not offered on iOS. The present thread would have to
+/// acquire and present the CAMetalLayer's drawables while winit's UIApplicationMain loop
+/// owns that layer; the earlier audit saw the surface stall and black frames there. The
+/// renderer keeps the switch off rather than risk the frame loop.
+pub const FRAME_GENERATION_IOS_MISSING: &str = "FSR 3.1 frame generation needs its own \
+    present thread, and iOS's CAMetalLayer is owned by the game's UIApplicationMain frame \
+    loop; presenting from another thread stalled the surface and produced black frames in \
+    the audit. It stays off on iOS.";
+
+/// Whether this build may turn FSR 3.1 frame generation on at all.
+pub fn frame_generation_offered() -> bool {
+    !cfg!(target_os = "ios")
+}
 mod hdr;
 mod hdr_icc;
 mod hdr_start;
@@ -4935,6 +4923,17 @@ impl Renderer {
         // the shader as on Metal (A/B checks).
         let cull_env = std::env::var("HORIZON_GPU_CULL");
         let adapter_info = adapter.get_info();
+        let capabilities = crate::apple::Capabilities::detect(
+            &adapter_info,
+            adapter.features(),
+            &device.limits(),
+            horizon_threads::memory_budget::headroom(),
+        );
+        crate::apple::record(capabilities);
+        log::info!(
+            "apple: {}",
+            crate::apple::describe(&capabilities, &crate::apple::current_profile())
+        );
         let cull = cull::Cull::supported(&adapter, &device)
             .filter(|_| occlusion_culling_requested(&adapter_info, cull_env.as_deref().ok()))
             .map(|depth_test| match cull_env.as_deref() {
@@ -4951,6 +4950,13 @@ impl Renderer {
             });
         let depth = Self::depth(&device, &config);
         let world_post = world_post::Post::new(&device, frame_format);
+        metalfx::record_offer(world_post.supports_metalfx());
+        log::info!(
+            "Horizon renderer: MetalFX spatial {}, frame interpolation {} (not enabled: no motion texture / present-loop integration); FSR 3.1 frame generation {}",
+            if world_post.supports_metalfx() { "offered" } else { "unavailable" },
+            if metalfx::frame_interpolator_supported(&device) { "offered by the device" } else { "unavailable" },
+            if frame_generation_offered() { "available" } else { "off on iOS" },
+        );
         let uploads = upload::Uploads::new(&device);
         let section_uploads = upload::Uploads::with_chunk(&device, SECTION_UPLOAD_CHUNK);
         let stars = stars::Stars::new(&device, (frame_format, linear_light));
@@ -7120,13 +7126,19 @@ impl Renderer {
     }
     /// Frame generation on or off (FSR 3.1's frame interpolation).
     pub fn set_frame_generation(&mut self, on: bool) {
+        // iOS has no safe present thread: the game's UIApplicationMain frame loop owns the
+        // CAMetalLayer drawable, and the audit saw stalls and black frames when a second
+        // thread acquired it. The switch is ignored there; MetalFX frame interpolation is
+        // checked separately by `metalfx_frame_interpolator_supported`.
+        let on = on && frame_generation_offered();
         if !on {
             self.frame_gen.stop();
         }
         self.frame_gen.on = on;
     }
-    /// `upscale`: output pixels per rendered pixel, for TAA to rebuild (1: native).
+    /// `upscale`: output pixels per rendered pixel, for TAA or MetalFX to rebuild (1: native).
     /// `sharpness`: how much TAA's upscaled picture is sharpened, 0..=1.
+    /// `metal_fx`: MetalFX Spatial instead of TAA, where the device offers it.
     pub fn set_world_post(
         &mut self,
         scale: f32,
@@ -7134,13 +7146,20 @@ impl Renderer {
         taa: bool,
         upscale: f32,
         sharpness: f32,
+        metal_fx: bool,
     ) {
         self.world_post.set_sharpness(&self.device, sharpness);
-        let taa = taa && self.world_post.supports_taa();
+        let metal_fx = metal_fx && self.world_post.supports_metalfx();
+        let taa = taa && self.world_post.supports_taa() && !metal_fx;
         self.world_post.scale = scale.clamp(0.25, 2.0);
-        self.world_post.antialias = antialias && !taa;
+        self.world_post.antialias = antialias && !taa && !metal_fx;
         self.world_post.taa = taa;
-        self.world_post.upscale = if taa { upscale.clamp(1.0, 4.0) } else { 1.0 };
+        self.world_post.metal_fx = metal_fx;
+        self.world_post.upscale = if taa || metal_fx {
+            upscale.clamp(1.0, 4.0)
+        } else {
+            1.0
+        };
     }
     /// Runs `post` over the world from now on (`None`: no pack), for the dimension `dimension`;
     /// `block_ids` gives each source state its model and fluid material ids (two values
@@ -8702,33 +8721,30 @@ impl Renderer {
             "the walk reads the graph GPU culling was given"
         );
 
-        // Store original visible count BEFORE split for instance buffer sizing
-        let original_visible_len = visible.len();
-        // The shader distance in blocks, for the far tiles below (0: every section is the
-        // shader's, as with Auto).
-        let shader_blocks = if pack_terrain && frame.shader_render_distance > 0 {
-            frame.shader_render_distance as f32 * 16.0
+        // The shader distance in blocks (0: every section is the shader's, as with Auto).
+        // This is not the world's render distance: the walk above still lists every chunk
+        // the render distance covers. Sections past it keep drawing, through the plain
+        // pipelines below, while the near ones take the pack's terrain program and its
+        // shadow pass.
+        let shader_blocks = if pack_terrain {
+            crate::graphics::shader_shadow_blocks(frame.shader_render_distance).unwrap_or(0.0)
         } else {
             0.0
         };
+        let mut vanilla_visible: Vec<resident::Visible> = Vec::new();
+        if shader_blocks > 0.0 {
+            visible.retain(|v| {
+                if beyond_shader_distance(v.distance, shader_blocks) {
+                    vanilla_visible.push(*v);
+                    false
+                } else {
+                    true
+                }
+            });
+        }
 
-        // Split visible sections by shader render distance if pack draws terrain
-        let (shader_visible, mut vanilla_visible) = if pack_terrain
-            && frame.shader_render_distance > 0
-        {
-            let camera_vec = glam::Vec3::new(camera[0] as f32, camera[1] as f32, camera[2] as f32);
-            split_by_shader_distance(
-                visible,
-                camera_vec,
-                self.sections.min_y(),
-                frame.shader_render_distance,
-            )
-        } else {
-            (visible, vec![])
-        };
-
-        // Use shader_visible for existing draw list construction
-        let mut visible = shader_visible;
+        // The section count the instance buffer is sized for.
+        let original_visible_len = visible.len();
 
         let now = std::time::Instant::now();
         let mut visible_lods = std::mem::take(&mut self.visible_lods);
@@ -8751,12 +8767,11 @@ impl Renderer {
             // Distance: lowering mesh detail must not shorten shadows.
             let radius = (frame.distance / 16.0) as i32;
 
-            // Apply shader render distance to shadow pass if active
-            let shadow_reach = if pack_terrain && frame.shader_render_distance > 0 {
-                let shader_distance_blocks = frame.shader_render_distance as f32 * 16.0;
-                v.distance.map(|d| d.min(shader_distance_blocks))
-            } else {
-                v.distance
+            // The shadow pass reaches only the near tier: past the shader distance nothing
+            // samples a shadow, so nothing there needs casting into the map.
+            let shadow_reach = match crate::graphics::shader_shadow_blocks(frame.shader_render_distance) {
+                Some(blocks) if pack_terrain => Some(v.distance.map_or(blocks, |d| d.min(blocks))),
+                _ => v.distance,
             };
 
             let light = ShadowCull {
@@ -13161,26 +13176,22 @@ mod tests {
         );
     }
 
-    /// Sections beyond the shader distance keep the plain pipelines: the split measures the
-    /// distance from the camera to each section's centre, in blocks (16 to a chunk).
+    /// Sections keep drawing past the shader distance; only their pipeline changes. The
+    /// world's render distance (256 blocks for 16 chunks) is not this line.
     #[test]
-    fn the_shader_distance_split_keeps_far_sections_plain() {
+    fn sections_past_the_shader_distance_stay_visible_but_use_the_plain_tier() {
         use super::*;
 
-        let section = |x: i32| resident::Visible {
-            distance: 0,
-            key: (x, 0, 0),
-            slot: 0,
-            origin: [0.0; 3],
-        };
-        let camera = glam::Vec3::new(8.0, 8.0, 8.0);
-        let (shader, plain) =
-            split_by_shader_distance(vec![section(0), section(1), section(2)], camera, 0, 1);
-        assert_eq!(shader.iter().map(|v| v.key.0).collect::<Vec<_>>(), [0, 1]);
-        assert_eq!(plain.iter().map(|v| v.key.0).collect::<Vec<_>>(), [2]);
-        // Auto (0) leaves every section to the shaders.
-        let (shader, plain) = split_by_shader_distance(vec![section(0), section(9)], camera, 0, 0);
-        assert_eq!((shader.len(), plain.len()), (2, 0));
+        let at = |blocks: f64| (blocks * blocks).to_bits();
+        let shader = 8.0 * 16.0;
+        assert!(!beyond_shader_distance(at(64.0), shader));
+        assert!(!beyond_shader_distance(at(128.0), shader));
+        assert!(beyond_shader_distance(at(160.0), shader));
+        assert!(beyond_shader_distance(at(240.0), shader));
+        assert!(
+            !beyond_shader_distance(at(240.0), 0.0),
+            "Auto leaves every section to the pack"
+        );
     }
 
     #[test]

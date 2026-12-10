@@ -1227,6 +1227,11 @@ impl<R> Row<R> {
         self.about = about;
         self
     }
+    /// What the chosen value does, shown in the strip instead of `about`.
+    pub(crate) fn chosen(mut self, chosen: Option<String>) -> Self {
+        self.chosen = chosen;
+        self
+    }
     pub(crate) fn live(mut self, live: bool) -> Self {
         self.live = live;
         self

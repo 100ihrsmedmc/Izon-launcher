@@ -1045,6 +1045,7 @@ pub use queue_census::QueueCensus;
 mod forced_cover;
 mod forced_ring;
 mod relight_now;
+mod requeue;
 use bounded::nearest_first;
 use forced_cover::ForcedCover;
 impl Streaming {
@@ -1649,8 +1650,30 @@ impl Streaming {
             ("meshing", self.meshing.len()),
         ]
     }
-    /// Advance streaming: collect finished work, then schedule more.
-    /// Returns meshes ready for upload and columns that were unloaded.
+    /// Puts a column from the living cache back into the world. It is lit and
+    /// meshed again as a newly arrived column would be; its data is the copy
+    /// the server unloaded, so no generation job is needed.
+    pub fn adopt(&mut self, world: &mut World, chunk: Chunk) {
+        let key = (chunk.x, chunk.z);
+        if world.chunks.contains_key(&key) {
+            return;
+        }
+        let loaded = chunk.light_loaded;
+        world.loaded_chunks.push((key.0, key.1, false));
+        world.chunks.insert(key, Arc::new(chunk));
+        if loaded {
+            self.lit.insert(key);
+        }
+        for sy in 0..world.layout().sections() as i32 {
+            world.dirty_sections.insert((key.0, sy, key.1));
+        }
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                world.dirty_light.insert((key.0 + dx, key.1 + dz));
+            }
+        }
+    }
+
     pub fn update(
         &mut self,
         world: &mut World,

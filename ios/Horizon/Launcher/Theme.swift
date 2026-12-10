@@ -61,7 +61,7 @@ struct HZButton: ButtonStyle {
                 label.font(HZ.sans(13, .medium))
                     .foregroundStyle(HZ.ink)
                     .padding(.horizontal, 14).frame(minHeight: 32)
-                    .background(HZ.pill, in: Capsule())
+                    .glassPill()
             case .text:
                 label.font(HZ.sans(13, .medium))
                     .foregroundStyle(HZ.muted)

@@ -18,9 +18,20 @@ const HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 struct WorldTarget {
     size: [u32; 2],
     color: wgpu::TextureView,
+    /// The same texture `color` views, kept for MetalFX, which reads the MTLTexture.
+    color_texture: wgpu::Texture,
     depth: wgpu::TextureView,
     group: wgpu::BindGroup,
     taa: Option<History>,
+    /// MetalFX's output-size picture and the scaler that writes it (`None`: no MetalFX).
+    metalfx: Option<MetalFxTarget>,
+}
+
+/// The spatial upscaler's output for one size, and the bindings that copy it to the screen.
+struct MetalFxTarget {
+    scaler: super::metalfx::SpatialScaler,
+    output: wgpu::Texture,
+    show: wgpu::BindGroup,
 }
 
 /// TAA's two history textures at the output size (the world's, times the upscale), written
@@ -159,9 +170,16 @@ pub struct Post {
     pub scale: f32,
     pub antialias: bool,
     pub taa: bool,
-    /// Output pixels per rendered pixel while TAA is on (1: native): the world renders
-    /// this much smaller and TAA rebuilds it at the resolution scale's size.
+    /// Output pixels per rendered pixel while TAA or MetalFX is on (1: native): the world
+    /// renders this much smaller and the upscaler rebuilds it at the resolution scale's size.
     pub upscale: f32,
+    /// MetalFX Spatial, where the player picked it and the device offers it.
+    pub metal_fx: bool,
+    /// Whether this device can run MetalFX for the frame's format, asked once at creation.
+    metal_fx_available: bool,
+    /// A scaler that could not be made: the run keeps Horizon's own path, without retrying
+    /// every resize.
+    metalfx_failed: bool,
     /// TAA runs this frame (`jitter`): not on the title screen or under a shader pack.
     taa_on: bool,
     target: Option<WorldTarget>,
@@ -345,6 +363,9 @@ impl Post {
             antialias: false,
             taa: false,
             upscale: 1.0,
+            metal_fx: false,
+            metal_fx_available: super::metalfx::spatial_supported(device, format),
+            metalfx_failed: false,
             taa_on: false,
             target: None,
             taa_resources,
@@ -381,9 +402,20 @@ impl Post {
         self.taa_resources.is_some()
     }
 
-    /// The world's rendered size and the size it is shown at (TAA's history).
+    /// Whether MetalFX is doing the upscale this frame: picked, offered by the device, and
+    /// no scaler has failed yet.
+    fn metalfx_on(&self) -> bool {
+        self.metal_fx && self.metal_fx_available && !self.metalfx_failed
+    }
+
+    /// The world's rendered size and the size it is shown at (TAA's history or MetalFX's
+    /// output).
     fn sizes(&self, window: [u32; 2]) -> ([u32; 2], [u32; 2]) {
-        let upscale = if self.taa_on { self.upscale } else { 1.0 };
+        let upscale = if self.metalfx_on() || self.taa_on {
+            self.upscale
+        } else {
+            1.0
+        };
         self.sizes_with_upscale(window, upscale)
     }
 
@@ -404,7 +436,8 @@ impl Post {
     /// world's projection (identity while `on` is false); `view_proj` is the unjittered
     /// projection, relative to `camera`. Call it before `prepare`, once per frame.
     pub fn jitter(&mut self, window: [u32; 2], on: bool, view_proj: Mat4, camera: DVec3) -> Mat4 {
-        self.taa_on = on && self.taa && self.taa_resources.is_some();
+        // MetalFX's spatial scaler reads one picture: it has no jitter to undo.
+        self.taa_on = on && self.taa && self.taa_resources.is_some() && !self.metalfx_on();
         if !self.taa_on {
             self.taa_previous = None;
             return Mat4::IDENTITY;
@@ -452,7 +485,7 @@ impl Post {
         window: [u32; 2],
         always: bool,
     ) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
-        if self.scale == 1.0 && !self.antialias && !self.taa_on && !always {
+        if self.scale == 1.0 && !self.antialias && !self.taa_on && !self.metalfx_on() && !always {
             self.target = None;
             return None;
         }
@@ -460,12 +493,12 @@ impl Post {
         // targets together, and the sum is what runs a small GPU out of memory.
         loop {
             let (size, output) = self.sizes(window);
-            let history_size = self.taa_on.then_some(output);
-            if self
-                .target
-                .as_ref()
-                .is_some_and(|t| t.size == size && t.taa.as_ref().map(|h| h.size) == history_size)
-            {
+            let upscaled = (self.taa_on || self.metalfx_on()).then_some(output);
+            if self.target.as_ref().is_some_and(|t| {
+                t.size == size
+                    && t.taa.as_ref().map(|h| h.size) == upscaled
+                    && t.metalfx.is_some() == self.metalfx_on()
+            }) {
                 break;
             }
             self.target = None;
@@ -473,7 +506,7 @@ impl Post {
             // that failed is invalid, so its view fails validation too: catch that as well.
             let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
             let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-            let target = self.build_target(device, size, history_size);
+            let target = self.build_target(device, size, upscaled);
             let error = pollster::block_on(memory.pop()).or(pollster::block_on(validation.pop()));
             if error.is_none() {
                 // New textures: no history yet.
@@ -510,7 +543,7 @@ impl Post {
     /// The world's colour and depth targets at `size`, and TAA's history when `history_size`
     /// is set.
     fn build_target(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         size: [u32; 2],
         history_size: Option<[u32; 2]>,
@@ -537,8 +570,8 @@ impl Post {
             let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC;
-            let color = make_tex("Scaled world", size, self.format, sampled)
-                .create_view(&Default::default());
+            let color_texture = make_tex("Scaled world", size, self.format, sampled);
+            let color = color_texture.create_view(&Default::default());
             // TEXTURE_BINDING: occlusion culling and TAA read it.
             let depth = make_tex(
                 "Scaled world depth",
@@ -590,14 +623,71 @@ impl Post {
                     show,
                 })
             });
+            // MetalFX writes into a texture of its own at the output size, which the copy
+            // pass then shows. The scaler is made here, with the textures it will read and
+            // write; a device that refuses one leaves `metalfx_failed` set so the run keeps
+            // Horizon's own path.
+            let metalfx = if self.metalfx_on() {
+                history_size.and_then(|output| {
+                    // MetalFX writes its output through Metal, not a wgpu pass, so the texture
+                    // needs shader-write. Rgba8Unorm has that in core WebGPU on every Metal
+                    // device; Bgra8Unorm storage needs an optional feature some iPhones lack.
+                    // The copy pass samples either the same way.
+                    let output_format = match self.format {
+                        wgpu::TextureFormat::Bgra8Unorm => wgpu::TextureFormat::Rgba8Unorm,
+                        other => other,
+                    };
+                    let texture = make_tex(
+                        "MetalFX output",
+                        output,
+                        output_format,
+                        sampled | wgpu::TextureUsages::STORAGE_BINDING,
+                    );
+                    match super::metalfx::SpatialScaler::new(
+                        device,
+                        &color_texture,
+                        &texture,
+                        self.format,
+                        output_format,
+                        size,
+                        output,
+                    ) {
+                        Some(scaler) => {
+                            let view = texture.create_view(&Default::default());
+                            let show = self.bind(device, &view);
+                            Some(MetalFxTarget {
+                                scaler,
+                                output: texture,
+                                show,
+                            })
+                        }
+                        None => {
+                            self.metalfx_failed = true;
+                            log::warn!(
+                                "Horizon renderer: MetalFX spatial scaler unavailable at {size:?} -> {output:?}; using Horizon's own path"
+                            );
+                            None
+                        }
+                    }
+                })
+            } else {
+                None
+            };
             WorldTarget {
                 size,
                 color,
+                color_texture,
                 depth,
                 group,
                 taa,
+                metalfx,
             }
         }
+    }
+
+    /// Whether this renderer's device offers MetalFX Spatial for the frame format.
+    pub fn supports_metalfx(&self) -> bool {
+        self.metal_fx_available
     }
 
     /// The Upscaling Sharpness setting, 0..=1: rebuilds the sharpen pipeline when it changed.
@@ -647,6 +737,16 @@ impl Post {
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(target) = &self.target else { return };
+        // MetalFX has already written the output-size picture; show it. An encode that could
+        // not reach the command buffer falls through to Horizon's own copy.
+        if let Some(mf) = &target.metalfx
+            && mf
+                .scaler
+                .encode(encoder, &target.color_texture, &mf.output)
+        {
+            self.draw_onto(encoder, screen, &mf.show, &self.copy, timing);
+            return;
+        }
         let Some(taa) = target.taa.as_ref().filter(|_| self.taa_previous.is_some()) else {
             self.finish_with(encoder, screen, &target.group, timing.as_deref_mut());
             return;

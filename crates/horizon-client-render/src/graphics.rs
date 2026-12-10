@@ -545,6 +545,13 @@ pub fn reduced_far_detail_suggested() -> bool {
 
 /// The Screenshot Quality choices, times the game's resolution.
 pub const SCREENSHOT_QUALITIES: [u32; 4] = [1, 2, 4, 8];
+
+/// The shader pack's shadow reach in blocks for a `shader_render_distance` in chunks: `None`
+/// for Auto (0), where the pack's own `shadowDistance` applies. The world's render distance is
+/// never this: chunks past it still draw with the pack's lighting, without shadow sampling.
+pub fn shader_shadow_blocks(chunks: u32) -> Option<f32> {
+    (chunks > 0).then_some(chunks as f32 * 16.0)
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HdrMode {
     #[default]
@@ -781,6 +788,13 @@ pub struct Graphics {
     /// beyond it stay loaded and simulated, and are drawn by the reduced-detail
     /// far terrain path.
     pub detail_distance: u32,
+    /// Preload the world ahead of the player (the game's own pregeneration,
+    /// `/pregen`) when a world this window hosts opens. Only a world we host
+    /// can preload: a server decides its own chunk distance.
+    pub preload: bool,
+    /// The chunks a preload generates, as the Video Settings slider shows it
+    /// ([`crate::preload::MIN_CHUNKS`]..=[`crate::preload::MAX_CHUNKS`]).
+    pub preload_chunks: u32,
     /// How finely far terrain is drawn; Full unless the player picks Reduced.
     pub far_detail: FarDetail,
     /// Far terrain from servers' BlueMap web maps; no server has one unless
@@ -850,6 +864,9 @@ pub struct Graphics {
     pub fxaa: bool,
     /// TAA over the world (FXAA is off while it is on).
     pub taa: bool,
+    /// MetalFX Spatial instead of TAA for the upscale, where the device offers it. Only
+    /// shown on a device whose renderer made a scaler; otherwise TAA/native.
+    pub metal_fx: bool,
     /// TAA upscaling; anything but `Native` comes with `taa` on.
     pub upscaling: Upscaling,
     /// How much the upscaled picture is sharpened, 0..=100 (percent of the most).
@@ -917,6 +934,8 @@ impl Default for Graphics {
             preset: Preset::Custom,
             lod_distance: 0,
             detail_distance: 0,
+            preload: false,
+            preload_chunks: crate::preload::DEFAULT_CHUNKS,
             far_detail: FarDetail::Full,
             blue_map: crate::bluemap::Settings::default(),
             cave_culling: true,
@@ -951,6 +970,7 @@ impl Default for Graphics {
             target_fps: 60,
             fxaa: false,
             taa: false,
+            metal_fx: false,
             upscaling: Upscaling::Native,
             upscaling_sharpness: 85,
             screenshot_quality: 1,
@@ -1055,6 +1075,8 @@ impl Graphics {
                 "detailDistance" => {
                     g.detail_distance = number(g.detail_distance).min(crate::lod::MAX_CHUNKS)
                 }
+                "preload" => g.preload = flag(g.preload),
+                "preloadChunks" => g.preload_chunks = crate::preload::clamp_chunks(number(g.preload_chunks)),
                 "farDetail" => g.far_detail = FarDetail::parse(value),
                 "blueMapRadius" => {
                     if let Some(radius) = crate::bluemap::Settings::parse_radius(value) {
@@ -1127,6 +1149,7 @@ impl Graphics {
                         .filter(|q| SCREENSHOT_QUALITIES.contains(q))
                         .unwrap_or(1)
                 }
+                "metalFx" => g.metal_fx = flag(g.metal_fx),
                 "frameGeneration" => g.frame_generation = FrameGeneration::parse(value),
                 "hdr" => g.hdr = HdrMode::parse(value, g.hdr),
                 "hdrLighting" => g.hdr_lighting = flag(g.hdr_lighting),
@@ -1173,10 +1196,12 @@ impl Graphics {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "preset:{}\nlodDistance:{}\ndetailDistance:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
+            "preset:{}\nlodDistance:{}\ndetailDistance:{}\npreload:{}\npreloadChunks:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nmetalFx:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
             self.preset.name(),
             self.lod_distance,
             self.detail_distance,
+            bool_text(self.preload),
+            crate::preload::clamp_chunks(self.preload_chunks),
             self.far_detail.name(),
             bool_text(self.cave_culling),
             self.entity_culling.name(),
@@ -1215,6 +1240,7 @@ impl Graphics {
             self.target_fps,
             bool_text(self.fxaa),
             bool_text(self.taa),
+            bool_text(self.metal_fx),
             self.upscaling.name(),
             self.upscaling_sharpness,
             self.screenshot_quality,
@@ -1556,6 +1582,7 @@ mod tests {
             target_fps: 60,
             fxaa: true,
             taa: true,
+            metal_fx: true,
             upscaling: Upscaling::Balanced,
             upscaling_sharpness: 40,
             screenshot_quality: 4,
@@ -1571,6 +1598,8 @@ mod tests {
             ),
             battery: true,
             shadow_cache: true,
+            preload: true,
+            preload_chunks: 5000,
             api: GraphicsApi::Dx12,
             translucent_batching: false,
             hdr_smooth_gradients: false,

@@ -31,6 +31,7 @@ struct FrameRatePrompt: View {
             }
             .padding(24)
             .frame(maxWidth: 520, alignment: .leading)
+            .glassCard(cornerRadius: 28)
         }
         .interactiveDismissDisabled()
     }
@@ -111,6 +112,7 @@ struct OptimizationSheet: View {
                 }
                 .padding(24)
                 .frame(maxWidth: 720, alignment: .leading)
+                .glassCard(cornerRadius: 28)
             }
         }
     }
@@ -196,6 +198,7 @@ struct AssistantSheet: View {
                 }
                 .padding(24)
                 .frame(maxWidth: 720, alignment: .leading)
+                .glassCard(cornerRadius: 28)
             }
         }
         .task { if report == nil { analyze() } }

@@ -119,6 +119,8 @@ struct LauncherView: View {
                     .buttonStyle(.plain)
                 }
             }
+            .glassPill(tint: HZ.page.opacity(0.25))
+            .padding(3)
         }
         .padding(.horizontal, 24)
         .padding(.top, 10)
@@ -327,7 +329,7 @@ struct PlayPage: View {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(HZ.muted)
             }
             .padding(.horizontal, 14).frame(minHeight: 40)
-            .background(HZ.pill, in: Capsule())
+            .glassPill(tint: HZ.page.opacity(0.2), interactive: true)
         }
     }
 
@@ -664,19 +666,22 @@ struct SettingsPage: View {
                       value: $settings.controlScale, range: 0.6...1.6)
             sliderRow(5, "Button opacity", "\(Int(settings.controlOpacity * 100)) %",
                       value: $settings.controlOpacity, range: 0.2...1)
-            toggleRow(6, "Performance mode",
+            sliderRow(6, "Cursor speed", "How fast a drag moves the menus' cursor.",
+                      value: $settings.cursorSpeed, range: 0.5...3)
+            sliderRow(7, "Cursor size", "\(Int(settings.cursorScale * 100)) %",
+                      value: $settings.cursorScale, range: 1...3)
+            toggleRow(8, "Performance mode",
                       "The world draws at 75% resolution and rises to 100% while frames hold.",
                       isOn: $settings.performanceMode)
-            toggleRow(7, "Frame generation",
-                      "FSR 3.1: frames between the real ones. It can slow older iPhones down.",
-                      isOn: $settings.frameGeneration)
-            toggleRow(8, "Heat guard",
+            NumberedRow(number: 9, title: "Frame generation",
+                        detail: "Not available on iOS: FSR 3.1 needs its own present thread, and the game's Metal layer belongs to the frame loop. The game's Graphics screen explains the same.")
+            toggleRow(10, "Heat guard",
                       "A hot phone: render distance drops to 6 or 4 chunks for a while.",
                       isOn: $settings.thermalGuard)
-            NumberedRow(number: 9, title: "Control layout", detail: "Move them, resize them, add your own buttons.") {
+            NumberedRow(number: 11, title: "Control layout", detail: "Move them, resize them, add your own buttons.") {
                 Button("Editor…") { showControls = true }.buttonStyle(HZButton(kind: .text))
             }
-            NumberedRow(number: 10, title: "Game files",
+            NumberedRow(number: 12, title: "Game files",
                         detail: model.resourcesReady ? "Ready for Minecraft 26.3" : "Not found",
                         detailColor: model.resourcesReady ? HZ.muted : HZ.warn) {
                 HStack(spacing: 4) {
@@ -685,13 +690,13 @@ struct SettingsPage: View {
                         .buttonStyle(HZButton(kind: .text))
                 }
             }
-            NumberedRow(number: 11, title: "Game folder",
+            NumberedRow(number: 13, title: "Game folder",
                         detail: "Worlds, mods and logs: Files → On My iPhone → IZON.")
-            NumberedRow(number: 12, title: "Frame rate",
+            NumberedRow(number: 14, title: "Frame rate",
                         detail: "\(settings.effectiveTargetFps) FPS · display \(settings.frameRateDecision.maxRefresh) Hz") {
                 FrameRateControl()
             }
-            NumberedRow(number: 13, title: "Auto Optimize My Device",
+            NumberedRow(number: 15, title: "Auto Optimize My Device",
                         detail: settings.prefs.optimized
                             ? settings.prefs.optimizationSummary
                             : "Detect the GPU, memory and display, then apply settings for this device.") {
@@ -702,11 +707,11 @@ struct SettingsPage: View {
                     }
                 }
             }
-            NumberedRow(number: 14, title: "AI assistant",
+            NumberedRow(number: 16, title: "AI assistant",
                         detail: model.noAI ? "Off: the AI Optimize FPS button is hidden." : "On: on-device analysis, only while its sheet is open.") {
                 HZToggle(isOn: Binding(get: { !model.noAI }, set: { model.setNoAI(!$0) }))
             }
-            NumberedRow(number: 15, title: "Nearby name", detail: "What other devices see: \(model.nearbyName)") {
+            NumberedRow(number: 17, title: "Nearby name", detail: "What other devices see: \(model.nearbyName)") {
                 TextField("", text: $settings.prefs.nearbyName, prompt: Text("Name").foregroundStyle(HZ.faint))
                     .font(HZ.sans(13)).foregroundStyle(HZ.ink)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -715,7 +720,7 @@ struct SettingsPage: View {
                     .padding(.horizontal, 12).frame(width: 150, height: 32)
                     .background(HZ.pill, in: Capsule())
             }
-            NumberedRow(number: 16, title: "Discord",
+            NumberedRow(number: 18, title: "Discord",
                         detail: discord.isLinked ? "Linked as @\(discord.user?.username ?? "")" : "Not linked") {
                 Button("Open…") { showDiscord = true }.buttonStyle(HZButton(kind: .text))
             }
@@ -819,6 +824,7 @@ struct AccountSheet: View {
                     }
                 }
                 .padding(24)
+                .glassCard(cornerRadius: 28)
             }
         }
         .preferredColorScheme(.dark)

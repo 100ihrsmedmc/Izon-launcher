@@ -24,6 +24,18 @@ extension View {
     }
 
     @ViewBuilder
+    func glassPill(tint: Color? = nil, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(
+                interactive ? .regular.tint(tint).interactive() : .regular.tint(tint),
+                in: .capsule)
+        } else {
+            self.background((tint ?? HZ.pill).opacity(tint == nil ? 1 : 0.35), in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
+    @ViewBuilder
     func glassButton(prominent: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if prominent {
