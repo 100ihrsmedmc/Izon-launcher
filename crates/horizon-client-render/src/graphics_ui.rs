@@ -410,8 +410,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         h(
                             H::MetalFx,
                             High,
-                            "Apple's spatial upscaler: renders the world smaller and rebuilds it \
-                             with MetalFX. Faster than native, sharper than TAA.",
+                            "Renders the world smaller, then rebuilds it with Apple's MetalFX.",
                         ),
                         h(
                             H::RenderResolution,
@@ -1037,7 +1036,10 @@ impl H {
             H::Preload => labelled("Chunk Preloading", on_off(g.preload)),
             H::PreloadChunks => labelled(
                 "Preload Chunks",
-                lang::tr("%s chunks", &[&crate::preload::clamp_chunks(g.preload_chunks)]),
+                lang::tr(
+                    "%s chunks",
+                    &[&crate::preload::clamp_chunks(g.preload_chunks)],
+                ),
             ),
             H::PreloadStatus => Text::literal(lang::get("Preloading")),
             H::PreloadPause => Text::literal(lang::get("Pause Preloading")),
@@ -1481,9 +1483,9 @@ impl Item {
 fn shown(item: Item, s: &Settings) -> bool {
     match item {
         Item::Horizon(H::Upscaling) => s.horizon.taa,
-        Item::Horizon(H::MetalFx | H::RenderResolution | H::NativeResolution | H::MetalFxTemporal) => {
-            crate::gfx::metalfx_offered()
-        }
+        Item::Horizon(
+            H::MetalFx | H::RenderResolution | H::NativeResolution | H::MetalFxTemporal,
+        ) => crate::gfx::metalfx_offered(),
         Item::Extra(crate::extras::Item::Fullbright) => !s.fullbright_held,
         _ => true,
     }
@@ -1728,7 +1730,10 @@ impl Screen for GraphicsScreen {
             heading: None,
         };
         let mut sheets: Vec<Sheet<Page, Item>> = rows().into_iter().map(sheet).collect();
-        if let Some(page) = sheets.iter_mut().find(|sheet| sheet.id == Page::Performance) {
+        if let Some(page) = sheets
+            .iter_mut()
+            .find(|sheet| sheet.id == Page::Performance)
+        {
             page.groups.push(Group {
                 name: "Preloading",
                 rows: self.preload_rows(s),
@@ -1792,7 +1797,7 @@ impl Screen for GraphicsScreen {
                 vec![Output::Event(Event::Changed)]
             }
             Item::Horizon(H::PreloadPause) => {
-                let paused = crate::preload::current().paused;
+                let paused = self.preload.paused;
                 crate::preload::request(if paused {
                     crate::preload::Action::Resume
                 } else {
@@ -1987,6 +1992,18 @@ mod tests {
             items()
                 .into_iter()
                 .filter(|(p, i)| *p == page && *i != Item::Horizon(H::Upscaling))
+                .filter(|(_, i)| {
+                    crate::gfx::metalfx_offered()
+                        || !matches!(
+                            i,
+                            Item::Horizon(
+                                H::MetalFx
+                                    | H::RenderResolution
+                                    | H::NativeResolution
+                                    | H::MetalFxTemporal
+                            )
+                        )
+                })
                 .collect()
         };
         assert_eq!(settings(&mut ui, &s), on(Page::General));

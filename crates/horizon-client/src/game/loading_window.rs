@@ -286,8 +286,10 @@ pub(super) fn start_game<'a>(
     // iOS: the app's own memory limit caps the distance, whatever set it (the launcher's flag,
     // options.txt). Elsewhere `headroom` answers nothing, so nothing changes.
     if let Some(available) = horizon_threads::memory_budget::headroom() {
-        let fitted =
-            horizon_threads::memory_budget::fit_render_distance(settings.render_distance, available);
+        let fitted = horizon_threads::memory_budget::fit_render_distance(
+            settings.render_distance,
+            available,
+        );
         if fitted < settings.render_distance {
             log::info!(
                 "Horizon: {} MiB of memory headroom, render distance {fitted} instead of {}",

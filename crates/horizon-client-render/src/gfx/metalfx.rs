@@ -99,7 +99,8 @@ pub const TEMPORAL_MISSING: &str = "MetalFX temporal upscaling needs a per-pixel
 /// The spatial scaler for one output size. Dropping it releases the MetalFX object.
 pub struct SpatialScaler {
     #[cfg(target_vendor = "apple")]
-    raw: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_metal_fx::MTLFXSpatialScaler>>,
+    raw:
+        objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_metal_fx::MTLFXSpatialScaler>>,
 }
 
 impl SpatialScaler {
@@ -174,9 +175,7 @@ mod imp {
         })
     }
 
-    fn raw_device(
-        device: &wgpu::Device,
-    ) -> Option<Retained<ProtocolObject<dyn MTLDevice>>> {
+    fn raw_device(device: &wgpu::Device) -> Option<Retained<ProtocolObject<dyn MTLDevice>>> {
         let hal = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }?;
         Some(hal.raw_device().clone())
     }
@@ -237,11 +236,13 @@ mod imp {
                 descriptor.setInputHeight(input[1] as usize);
                 descriptor.setOutputWidth(output_size[0] as usize);
                 descriptor.setOutputHeight(output_size[1] as usize);
-                descriptor.setColorProcessingMode(if color_format == wgpu::TextureFormat::Rgba16Float {
-                    MTLFXSpatialScalerColorProcessingMode::Linear
-                } else {
-                    MTLFXSpatialScalerColorProcessingMode::Perceptual
-                });
+                descriptor.setColorProcessingMode(
+                    if color_format == wgpu::TextureFormat::Rgba16Float {
+                        MTLFXSpatialScalerColorProcessingMode::Linear
+                    } else {
+                        MTLFXSpatialScalerColorProcessingMode::Perceptual
+                    },
+                );
             }
             let raw = unsafe { descriptor.newSpatialScalerWithDevice(&raw_device) }?;
             // Fail early if the textures wgpu made cannot carry the usages MetalFX needs;

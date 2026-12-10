@@ -139,9 +139,7 @@ impl LivingCache {
         let mut keys: Vec<(i64, (i32, i32))> = self
             .entries
             .keys()
-            .filter(|&&(x, z)| {
-                (x - center.0).abs() <= radius && (z - center.1).abs() <= radius
-            })
+            .filter(|&&(x, z)| (x - center.0).abs() <= radius && (z - center.1).abs() <= radius)
             .map(|&key| {
                 let dx = i64::from(key.0 - center.0);
                 let dz = i64::from(key.1 - center.1);

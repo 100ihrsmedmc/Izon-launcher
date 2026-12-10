@@ -740,9 +740,7 @@ impl Post {
         // MetalFX has already written the output-size picture; show it. An encode that could
         // not reach the command buffer falls through to Horizon's own copy.
         if let Some(mf) = &target.metalfx
-            && mf
-                .scaler
-                .encode(encoder, &target.color_texture, &mf.output)
+            && mf.scaler.encode(encoder, &target.color_texture, &mf.output)
         {
             self.draw_onto(encoder, screen, &mf.show, &self.copy, timing);
             return;

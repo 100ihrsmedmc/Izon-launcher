@@ -235,8 +235,7 @@ fn plain_lod(v: &lod::Visible, shader_blocks: f32) -> bool {
 /// render distance is separate: past this line a section still draws, just through the
 /// plain pipelines instead of the pack's terrain program.
 fn beyond_shader_distance(distance_sq: u64, shader_blocks: f32) -> bool {
-    shader_blocks > 0.0
-        && f64::from_bits(distance_sq).sqrt() > f64::from(shader_blocks)
+    shader_blocks > 0.0 && f64::from_bits(distance_sq).sqrt() > f64::from(shader_blocks)
 }
 /// The vertices flat draws bind for a call's page key: a page of the section arena, or of
 /// the translucent arena up to its last range in use (`flat::TRANSLUCENT_KEYS`).
@@ -4952,9 +4951,21 @@ impl Renderer {
         metalfx::record_offer(world_post.supports_metalfx());
         log::info!(
             "Horizon renderer: MetalFX spatial {}, frame interpolation {} (not enabled: no motion texture / present-loop integration); FSR 3.1 frame generation {}",
-            if world_post.supports_metalfx() { "offered" } else { "unavailable" },
-            if metalfx::frame_interpolator_supported(&device) { "offered by the device" } else { "unavailable" },
-            if frame_generation_offered() { "available" } else { "off on iOS" },
+            if world_post.supports_metalfx() {
+                "offered"
+            } else {
+                "unavailable"
+            },
+            if metalfx::frame_interpolator_supported(&device) {
+                "offered by the device"
+            } else {
+                "unavailable"
+            },
+            if frame_generation_offered() {
+                "available"
+            } else {
+                "off on iOS"
+            },
         );
         let uploads = upload::Uploads::new(&device);
         let section_uploads = upload::Uploads::with_chunk(&device, SECTION_UPLOAD_CHUNK);
@@ -8781,10 +8792,13 @@ impl Renderer {
 
             // The shadow pass reaches only the near tier: past the shader distance nothing
             // samples a shadow, so nothing there needs casting into the map.
-            let shadow_reach = match crate::graphics::shader_shadow_blocks(frame.shader_render_distance) {
-                Some(blocks) if pack_terrain => Some(v.distance.map_or(blocks, |d| d.min(blocks))),
-                _ => v.distance,
-            };
+            let shadow_reach =
+                match crate::graphics::shader_shadow_blocks(frame.shader_render_distance) {
+                    Some(blocks) if pack_terrain => {
+                        Some(v.distance.map_or(blocks, |d| d.min(blocks)))
+                    }
+                    _ => v.distance,
+                };
 
             let light = ShadowCull {
                 light: shadow_box(v),

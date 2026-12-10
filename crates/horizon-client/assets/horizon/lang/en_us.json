@@ -1213,5 +1213,14 @@
   "horizon.perf.copy_hover": "Copy the link.",
   "horizon.perf.retry_button": "[Retry]",
   "horizon.perf.retry_hover": "Try the upload again. The profile is still saved on your computer.",
-  "horizon.perf.link_hover": "Open the shared profile in your browser."
+  "horizon.perf.link_hover": "Open the shared profile in your browser.",
+  "MetalFX Spatial": "MetalFX Spatial",
+  "Renders the world smaller, then rebuilds it with Apple's MetalFX.": "Renders the world smaller, then rebuilds it with Apple's MetalFX.",
+  "Render Resolution": "Render Resolution",
+  "The world's render size and the screen size it is shown at.": "The world's render size and the screen size it is shown at.",
+  "Native Resolution": "Native Resolution",
+  "One rendered pixel per output pixel: turns upscaling off.": "One rendered pixel per output pixel: turns upscaling off.",
+  "MetalFX Temporal": "MetalFX Temporal",
+  "Unavailable": "Unavailable",
+  "Temporal upscaling needs motion vectors, which this renderer does not write.": "Temporal upscaling needs motion vectors, which this renderer does not write."
 }

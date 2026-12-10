@@ -1162,7 +1162,9 @@ impl Graphics {
                     g.detail_distance = number(g.detail_distance).min(crate::lod::MAX_CHUNKS)
                 }
                 "preload" => g.preload = flag(g.preload),
-                "preloadChunks" => g.preload_chunks = crate::preload::clamp_chunks(number(g.preload_chunks)),
+                "preloadChunks" => {
+                    g.preload_chunks = crate::preload::clamp_chunks(number(g.preload_chunks))
+                }
                 "farDetail" => g.far_detail = FarDetail::parse(value),
                 "blueMapRadius" => {
                     if let Some(radius) = crate::bluemap::Settings::parse_radius(value) {
@@ -1736,8 +1738,6 @@ mod tests {
             ),
             battery: true,
             shadow_cache: true,
-            preload: true,
-            preload_chunks: 5000,
             api: GraphicsApi::Dx12,
             translucent_batching: false,
             hdr_smooth_gradients: false,
