@@ -238,6 +238,18 @@ impl Game<'_> {
             self.streaming.separate_ao = separate_ao;
             self.all_sections_changed();
         }
+        // The shadow distance is baked into the pack's `shadowDistance` as it loads: a change
+        // drops the pack so the next frame loads it again with the new near tier.
+        let shadow_blocks = horizon_client_render::graphics::shader_shadow_blocks(
+            self.settings.horizon.shader_render_distance,
+        )
+        .unwrap_or(0.0);
+        if self.native_shaders.shadow_blocks != shadow_blocks {
+            self.native_shaders.shadow_blocks = shadow_blocks;
+            if let Some(renderer) = &mut self.renderer {
+                renderer.drop_shader_packs();
+            }
+        }
         let selected = picked_pack(&self.settings).to_owned();
         let path = self.native_shaders.resolve_path(
             &Self::shader_packs_dir(),
@@ -314,7 +326,10 @@ impl Game<'_> {
             // A pack is not the game's own code: one that makes the shader compiler (or our
             // translation of it) panic is turned off instead of crashing every world load (#3525).
             let loaded = horizon_client::crash::contain(|| {
-                match Pack::open(&path).map(|p| p.with_chosen(chosen_shader_options(name))) {
+                match Pack::open(&path).map(|p| {
+                    p.with_chosen(chosen_shader_options(name))
+                        .with_shadow_distance(shadow_blocks)
+                }) {
                     Ok(pack) => {
                         let mut macros = Macros::standard();
                         renderer.define_pack_macros(&mut macros);

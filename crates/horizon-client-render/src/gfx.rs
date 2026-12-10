@@ -238,7 +238,6 @@ fn beyond_shader_distance(distance_sq: u64, shader_blocks: f32) -> bool {
     shader_blocks > 0.0
         && f64::from_bits(distance_sq).sqrt() > f64::from(shader_blocks)
 }
-
 /// The vertices flat draws bind for a call's page key: a page of the section arena, or of
 /// the translucent arena up to its last range in use (`flat::TRANSLUCENT_KEYS`).
 fn flat_vertices<'a>(
@@ -7638,6 +7637,20 @@ impl Renderer {
             self.queue.submit([encoder.finish()]);
         }
         self.pack_terrain_flat = flat;
+        // `HORIZON_PACK_DIAG=1`: which path a pack's terrain program draws (`flat` reads its
+        // vertices from the arena and derives each face's normal, `sections` reads them as
+        // attributes and gives every face the up direction), and the atlas a quad's sprite
+        // rectangle comes from (`sprites` layers; a layer past them reads the first cell).
+        if std::env::var_os("HORIZON_PACK_DIAG").is_some() {
+            eprintln!(
+                "pack diag: terrain={} atlas={:?} sprites={}",
+                if flat { "flat" } else { "sections" },
+                self.pack_atlas.as_ref().map(|a| a.size()),
+                self.pack_atlas
+                    .as_ref()
+                    .map_or(0, |a| a.rects_table().len() / 2),
+            );
+        }
         Some(
             self.pack_atlas
                 .as_ref()?
@@ -8751,7 +8764,6 @@ impl Renderer {
         visible_lods.clear();
         if frame.title {
             visible.clear();
-            vanilla_visible.clear();
         } else {
             visible_lods.extend(
                 self.lods
@@ -13192,6 +13204,15 @@ mod tests {
             !beyond_shader_distance(at(240.0), 0.0),
             "Auto leaves every section to the pack"
         );
+    }
+
+    /// The shader distance never shortens the shader's reach: it is a shadow distance, in
+    /// blocks (16 to a chunk), and Auto (0) leaves the pack's own.
+    #[test]
+    fn the_shader_distance_caps_shadows_only() {
+        assert_eq!(crate::graphics::shader_shadow_blocks(0), None);
+        assert_eq!(crate::graphics::shader_shadow_blocks(8), Some(128.0));
+        assert_eq!(crate::graphics::shader_shadow_blocks(16), Some(256.0));
     }
 
     #[test]

@@ -10,6 +10,7 @@ mod horizon_look;
 #[cfg(target_os = "ios")]
 pub mod ios;
 pub mod mod_api;
+pub mod perf_log;
 
 #[cfg(test)]
 mod brewing_speed_load_tests;

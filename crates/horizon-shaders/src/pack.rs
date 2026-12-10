@@ -23,6 +23,9 @@ pub struct Pack {
     /// The values the player chose for the pack's options, applied to its sources as they are
     /// read (`options::apply`).
     chosen: BTreeMap<String, String>,
+    /// `shadowDistance` at most this many blocks in every source read
+    /// (`with_shadow_distance`): the near tier the pack's shadows cover.
+    shadow_distance_cap: Option<f32>,
 }
 
 enum Files {
@@ -80,6 +83,7 @@ impl Pack {
             name,
             files,
             chosen: BTreeMap::new(),
+            shadow_distance_cap: None,
         })
     }
 
@@ -90,6 +94,7 @@ impl Pack {
             name: name.to_owned(),
             files,
             chosen: BTreeMap::new(),
+            shadow_distance_cap: None,
         })
     }
 
@@ -126,6 +131,14 @@ impl Pack {
             .into_iter()
             .filter(|(name, value)| options.get(name).is_some_and(|o| o.values.contains(value)))
             .collect();
+        self
+    }
+
+    /// Every stage source's `shadowDistance` capped to `blocks` (0 or less: the pack's own).
+    /// The pack's shaders then sample shadows only within it, and the shadow map the renderer
+    /// draws covers only it: chunks past it keep the pack's lighting without the shadow work.
+    pub fn with_shadow_distance(mut self, blocks: f32) -> Self {
+        self.shadow_distance_cap = (blocks > 0.0).then_some(blocks);
         self
     }
 
@@ -169,8 +182,16 @@ impl Pack {
         let text = String::from_utf8_lossy(&bytes);
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let source = !path.ends_with(".properties") && !path.ends_with(".lang");
-        Some(if source && !self.chosen.is_empty() {
-            crate::options::apply(text, &self.chosen)
+        Some(if source {
+            let text = if self.chosen.is_empty() {
+                text.to_owned()
+            } else {
+                crate::options::apply(text, &self.chosen)
+            };
+            match self.shadow_distance_cap {
+                Some(cap) => cap_shadow_distance(&text, cap),
+                None => text,
+            }
         } else {
             text.to_owned()
         })
@@ -267,6 +288,70 @@ pub(crate) fn normalize(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// `const float shadowDistance = 128.0;` (or `#define shadowDistance 128.0`) at most `cap`
+/// blocks, on every line that declares it: the value the pack's shaders sample shadows within,
+/// which the shadow map the renderer draws must match.
+fn cap_shadow_distance(text: &str, cap: f32) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        out.push_str(&cap_shadow_distance_line(line, cap));
+    }
+    out
+}
+
+fn cap_shadow_distance_line(line: &str, cap: f32) -> String {
+    let content = line.trim_end_matches(['\r', '\n']);
+    let end = &line[content.len()..];
+    let Some((start, len, value)) = shadow_distance_value(content) else {
+        return line.to_owned();
+    };
+    if value <= cap {
+        return line.to_owned();
+    }
+    format!(
+        "{}{cap:.1}{}{end}",
+        &content[..start],
+        &content[start + len..]
+    )
+}
+
+/// Where the number of a `shadowDistance` declaration starts, its length and value.
+fn shadow_distance_value(content: &str) -> Option<(usize, usize, f32)> {
+    let body = content.trim_start();
+    let indent = content.len() - body.len();
+    let rest = if let Some(rest) = body.strip_prefix("const") {
+        let mut words = rest.split_whitespace();
+        let (Some(ty), Some(name)) = (words.next(), words.next()) else {
+            return None;
+        };
+        if ty != "float" || name != "shadowDistance" {
+            return None;
+        }
+        let eq = rest.find('=')?;
+        &rest[eq + 1..]
+    } else {
+        let rest = body.strip_prefix("#define")?;
+        let rest = rest.strip_prefix(char::is_whitespace)?;
+        let name = rest.split_whitespace().next()?;
+        if name != "shadowDistance" {
+            return None;
+        }
+        rest[name.len()..].strip_prefix(char::is_whitespace)?
+    };
+    let value_text = rest.trim_start();
+    let at = indent
+        + (rest.as_ptr() as usize - body.as_ptr() as usize)
+        + (rest.len() - value_text.len());
+    let digits = value_text
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(value_text.len());
+    if digits == 0 {
+        return None;
+    }
+    let value: f32 = value_text[..digits].parse().ok()?;
+    Some((at, digits, value))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -344,6 +429,65 @@ pub(crate) mod tests {
             Pack::from_zip_bytes("P.zip", b"not a zip".to_vec()),
             Err(PackError::Zip(_))
         ));
+    }
+
+    /// The shader shadow distance shrinks the `shadowDistance` a pack declares, in every stage
+    /// file, and leaves a pack that asks for less alone: the shaders sample shadows only within
+    /// the near tier, and the map the renderer draws covers the same blocks.
+    #[test]
+    fn a_shadow_distance_cap_rewrites_the_const_and_keeps_a_smaller_pack_value() {
+        let source = "const float shadowDistance = 128.0; // [64.0 128.0]\n\
+                      const float sunPathRotation = 20.0;\n";
+        let pack = || {
+            Pack::from_zip_bytes(
+                "P.zip",
+                zip(&[
+                    ("shaders/terrain.fsh", source),
+                    ("shaders/shadow.fsh", "#define shadowDistance 96.0\n"),
+                ]),
+            )
+            .unwrap()
+        };
+
+        // A cap above the pack's own value changes nothing.
+        let wide = pack().with_shadow_distance(256.0);
+        assert_eq!(wide.read_text("terrain.fsh").unwrap(), source);
+        assert_eq!(
+            wide.read_text("shadow.fsh").unwrap(),
+            "#define shadowDistance 96.0\n"
+        );
+
+        // Eight chunks: the const is 128 blocks already, the define stays under it.
+        let capped = pack().with_shadow_distance(128.0);
+        assert_eq!(capped.read_text("terrain.fsh").unwrap(), source);
+        assert_eq!(
+            capped.read_text("shadow.fsh").unwrap(),
+            "#define shadowDistance 96.0\n"
+        );
+
+        // Four chunks: both shrink to 64 blocks.
+        let near = pack().with_shadow_distance(64.0);
+        assert_eq!(
+            near.read_text("terrain.fsh")
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+            "const float shadowDistance = 64.0; // [64.0 128.0]"
+        );
+        assert_eq!(
+            near.read_text("shadow.fsh").unwrap(),
+            "#define shadowDistance 64.0\n"
+        );
+
+        // Auto (0) leaves the pack's own value.
+        assert_eq!(
+            pack()
+                .with_shadow_distance(0.0)
+                .read_text("terrain.fsh")
+                .unwrap(),
+            source
+        );
     }
 
     #[test]

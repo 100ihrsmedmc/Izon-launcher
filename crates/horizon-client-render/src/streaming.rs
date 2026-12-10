@@ -2467,8 +2467,7 @@ impl Streaming {
     }
     /// What holds up the columns `keys`, for a task that stopped advancing:
     /// how many are not loaded, loaded but unlit with a light job in flight,
-    /// and unlit with none (those whose neighbours are all loaded are queued
-    /// for light again).
+    /// and unlit with none (those are asked for again).
     pub fn unstick_light(&mut self, world: &mut World, keys: &[(i32, i32)]) -> [usize; 3] {
         let mut counts = [0; 3];
         for &key in keys {
@@ -2479,13 +2478,10 @@ impl Streaming {
                 counts[1] += 1;
             } else {
                 counts[2] += 1;
-                if self.light_region(world, key.0, key.1).is_some()
-                    || (-1..=1).any(|dz| {
-                        (-1..=1).any(|dx| self.viewing.contains(&(key.0 + dx, key.1 + dz)))
-                    })
-                {
-                    world.dirty_light.insert(key);
-                }
+                // Ask again even before every neighbour is here: `dirty_light`
+                // keeps the request until `light_region` can be built, and
+                // nothing else would ask once the neighbours arrive.
+                world.dirty_light.insert(key);
             }
         }
         counts

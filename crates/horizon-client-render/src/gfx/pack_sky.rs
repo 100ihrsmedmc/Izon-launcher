@@ -24,6 +24,11 @@ const STAR: u32 = 3;
 const VOID: u32 = 4;
 /// The End's fan (`fan`): `pos.xz` of a rim vertex is its direction, scaled by the radius.
 const FAN: u32 = 5;
+/// The enclosing cube (`horizon`): scaled so its corners stay inside the far plane.
+const HORIZON: u32 = 6;
+
+/// Half the enclosing cube's side before scaling, in blocks.
+pub(super) const HORIZON_HALF: f32 = 512.0;
 
 /// The frame's sky (std140).
 #[repr(C)]
@@ -37,6 +42,8 @@ struct Uniform {
     sunrise: [f32; 4],
     /// cos and sin of the sunset fan's turn, star brightness, the End fan's radius.
     sun: [f32; 4],
+    /// The enclosing cube's scale (x), so its corners stay inside the far plane.
+    horizon: [f32; 4],
 }
 
 /// A sun or moon vertex: position, atlas UV, RGBA8 colour.
@@ -62,7 +69,7 @@ pub fn inputs() -> horizon_shaders::GbuffersInputs {
     let declarations =
         "layout(location = 0) in vec3 hz_v_pos;\nlayout(location = 1) in uint hz_v_kind;\n\
          layout(set = 1, binding = 0) uniform HzSky { mat4 hz_sky_stars; vec4 hz_sky_color; \
-         vec4 hz_sky_sunrise; vec4 hz_sky_sun; };\n"
+         vec4 hz_sky_sunrise; vec4 hz_sky_sun; vec4 hz_sky_horizon; };\n"
             .to_owned();
     let body = format!(
         "    vec3 hz_p = hz_v_pos;\n    \
@@ -81,6 +88,9 @@ pub fn inputs() -> horizon_shaders::GbuffersInputs {
              hz_Color = vec4(hz_sky_sun.z);\n    \
          }} else if (hz_v_kind == {FAN}u) {{\n        \
              hz_p = vec3(hz_v_pos.x * hz_sky_sun.w, hz_v_pos.y, hz_v_pos.z * hz_sky_sun.w);\n    \
+         }} else if (hz_v_kind == {HORIZON}u) {{\n        \
+             hz_p = hz_v_pos * hz_sky_horizon.x;\n        \
+             hz_Color = hz_sky_color;\n    \
          }} else if (hz_v_kind == {VOID}u) {{\n        \
              hz_Color = vec4(0.0, 0.0, 0.0, 1.0);\n    \
          }}\n    \
@@ -174,14 +184,14 @@ fn disc(y: f32, kind: u32, out: &mut Vec<Vertex>) {
 /// Depth stays at the far plane through `inputs`, so terrain remains in front.
 fn horizon(out: &mut Vec<Vertex>) {
     let corners = [
-        [-512.0, -512.0, -512.0],
-        [512.0, -512.0, -512.0],
-        [512.0, 512.0, -512.0],
-        [-512.0, 512.0, -512.0],
-        [-512.0, -512.0, 512.0],
-        [512.0, -512.0, 512.0],
-        [512.0, 512.0, 512.0],
-        [-512.0, 512.0, 512.0],
+        [-HORIZON_HALF, -HORIZON_HALF, -HORIZON_HALF],
+        [HORIZON_HALF, -HORIZON_HALF, -HORIZON_HALF],
+        [HORIZON_HALF, HORIZON_HALF, -HORIZON_HALF],
+        [-HORIZON_HALF, HORIZON_HALF, -HORIZON_HALF],
+        [-HORIZON_HALF, -HORIZON_HALF, HORIZON_HALF],
+        [HORIZON_HALF, -HORIZON_HALF, HORIZON_HALF],
+        [HORIZON_HALF, HORIZON_HALF, HORIZON_HALF],
+        [-HORIZON_HALF, HORIZON_HALF, HORIZON_HALF],
     ];
     for [a, b, c, d] in [
         [0, 1, 2, 3],
@@ -194,7 +204,7 @@ fn horizon(out: &mut Vec<Vertex>) {
         for i in [a, b, c, a, c, d] {
             out.push(Vertex {
                 pos: corners[i],
-                kind: SKY,
+                kind: HORIZON,
             });
         }
     }
@@ -330,6 +340,14 @@ impl PackSky {
         })]
     }
 
+    /// The enclosing cube's scale: its farthest corner (`HORIZON_HALF * sqrt(3)`) stays inside
+    /// the projection's far plane. A cube at the fixed 512 had corners at 886.8, beyond the
+    /// far plane of a low cloud distance (512 at 8 chunks), and the clipped cube left the
+    /// horizon band uncovered. The disc keeps vanilla's 512; only the enclosing cube moves.
+    pub fn horizon_scale(depth_far: f32) -> f32 {
+        (depth_far * 0.99 / (HORIZON_HALF * 3f32.sqrt())).clamp(0.0, 1.0)
+    }
+
     /// Writes the frame's sky and returns its draws in vanilla's order: the disc, the sunset
     /// fan while the sun is near the horizon, the sun and the moon, the stars and, with the
     /// camera low, the void. `tilt` is the pack's `sunPathRotation` (degrees): the sun, moon
@@ -358,6 +376,7 @@ impl PackSky {
                 brightness.clamp(0.0, 1.0),
                 frame.detail_distance,
             ],
+            horizon: [Self::horizon_scale(frame.depth_far), 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         // The sun's quad, then the moon's (Game::celestial_geometry), as triangles.
@@ -416,5 +435,57 @@ impl PackSky {
             pass.set_bind_group(1, &self.group, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_enclosing_cube_stays_inside_the_far_plane() {
+        for far in [128.0, 256.0, 512.0, 768.0, 1024.0, 2048.0] {
+            let scale = PackSky::horizon_scale(far);
+            assert!(scale > 0.0 && scale <= 1.0, "far {far}: {scale}");
+            let corner = HORIZON_HALF * scale * 3f32.sqrt();
+            assert!(corner <= far * 0.99 + 1e-3, "far {far}: corner {corner}");
+        }
+        // The default cloud distance leaves the cube at its familiar size.
+        assert_eq!(PackSky::horizon_scale(2048.0), 1.0);
+        // A low one shrinks it instead of clipping it.
+        assert!(PackSky::horizon_scale(512.0) < 1.0);
+    }
+
+    /// The far plane a device run reported with a shader pack (render distance 16, the default
+    /// cloud range 128) leaves the enclosing cube at its fixed size: the scale only engages when
+    /// the cloud range and the render distance together keep the far plane under 896
+    /// (`886.8 / 0.99`), and then the cube shrinks to fit rather than being clipped. A black
+    /// polygon at the reported settings is therefore not the cube leaving the far plane.
+    #[test]
+    fn the_reported_render_distance_leaves_the_cube_unclipped() {
+        let far = crate::camera::depth_far(16, 128);
+        assert_eq!(far, 2048.0);
+        assert_eq!(PackSky::horizon_scale(far), 1.0);
+        assert!(HORIZON_HALF * 3f32.sqrt() < far);
+        // The default cloud range alone keeps the cube whole at every render distance; a short
+        // one shrinks it, and no pair of settings clips it.
+        for chunks in 1..=32 {
+            assert_eq!(
+                PackSky::horizon_scale(crate::camera::depth_far(chunks, 128)),
+                1.0
+            );
+            for clouds in [0, 2, 8, 56, 128] {
+                let far = crate::camera::depth_far(chunks, clouds);
+                let corner = HORIZON_HALF * PackSky::horizon_scale(far) * 3f32.sqrt();
+                assert!(
+                    corner <= far,
+                    "{chunks} chunks, clouds {clouds}: {corner} > {far}"
+                );
+            }
+        }
+        // Render distance 14 at a short cloud range is the first that holds the corner
+        // (`14 * 64 = 896 > 886.8`); below it the cube is scaled down, not clipped.
+        assert_eq!(PackSky::horizon_scale(crate::camera::depth_far(14, 2)), 1.0);
+        assert!(PackSky::horizon_scale(crate::camera::depth_far(13, 2)) < 1.0);
     }
 }

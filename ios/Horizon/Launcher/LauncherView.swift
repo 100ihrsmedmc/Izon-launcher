@@ -447,13 +447,54 @@ struct ModsPage: View {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if let error = mods.registryError, mods.registry.isEmpty {
                 Note(text: error, color: HZ.danger)
-                Button("Retry") { Task { await mods.loadRegistry() } }.buttonStyle(HZButton(kind: .pill)).padding(.top, 8)
-            } else if items.isEmpty {
-                Note(text: "Horizon's registry has no \(kind == .mod ? "mods" : kind == .shader ? "shaders" : "resource packs") for this game yet.")
+                Button("Retry") { Task { await mods.loadRegistry() } }
+                    .buttonStyle(HZButton(kind: .pill)).padding(.top, 8)
             } else {
-                Hairline()
-                ForEach(Array(items.enumerated()), id: \.element.id) { i, item in itemRow(i + 1, item) }
+                if let notice = mods.registryNotice {
+                    Note(text: notice, color: HZ.danger)
+                    Button("Retry") { Task { await mods.loadRegistry() } }
+                        .buttonStyle(HZButton(kind: .pill)).padding(.bottom, 8)
+                }
+                if items.isEmpty {
+                    Note(text: "Horizon's registry has no \(kind == .mod ? "mods" : kind == .shader ? "shaders" : "resource packs") for this game yet.")
+                } else {
+                    Hairline()
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, item in itemRow(i + 1, item) }
+                }
+                registryFootnote
             }
+        }
+    }
+
+    /// What the registry holds and what this build leaves out, so a short list is not a mystery.
+    private var registryFootnote: some View {
+        let counts = ModKind.allCases.map { kind in
+            "\(mods.registry.filter { $0.kind == kind }.count) \(kind.title.lowercased())"
+        }
+        let skipped = mods.registrySkipped
+            .filter { $0.value > 0 }
+            .sorted { $0.key < $1.key }
+            .map { "\($0.value) \(skippedLabel($0.key))" }
+            .joined(separator: ", ")
+        var text = "Horizon's registry: " + counts.joined(separator: ", ") + "."
+        if !skipped.isEmpty { text += " Left out: \(skipped)." }
+        if let source = mods.registrySource { text += " \(source.label)." }
+        return Text(text).font(HZ.sans(11)).foregroundStyle(HZ.faint)
+            .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+    }
+
+    private func skippedLabel(_ key: String) -> String {
+        switch key {
+        case "native-mod": return "native mods (compiled into the game, not installable here)"
+        case "modpack": return "modpacks"
+        case "datapack": return "data packs"
+        case "invalid": return "entries with an invalid field"
+        case "revoked": return "taken down"
+        default:
+            if key.hasSuffix("-no-version") {
+                return "\(key.dropLast("-no-version".count)) entries this build can't use"
+            }
+            return key
         }
     }
 
@@ -652,14 +693,17 @@ struct SettingsPage: View {
 
     var body: some View {
         PageScroll {
-            PageHead(title: "Settings", subtitle: "Account, graphics, controls and game files.")
+            PageHead(title: "Settings",
+                     subtitle: "Account, controls and game files. Graphics are in the game: Esc → Options → Horizon Graphics.")
                 .padding(.bottom, 18)
             Hairline()
             NumberedRow(number: 1, title: "Account", detail: accountLine) {
                 Button("Account…") { showAccount = true }.buttonStyle(HZButton(kind: .text))
             }
-            sliderRow(2, "Render distance", "\(Int(settings.renderDistance)) chunks. More: farther view, more memory.",
-                      value: $settings.renderDistance, range: 2...128, step: 1)
+            sliderRow(2, "Render distance",
+                      "\(Int(settings.renderDistance)) chunks of the \(LauncherSettings.memoryRenderDistance) the phone's memory can hold.",
+                      value: $settings.renderDistance,
+                      range: 2...Double(LauncherSettings.memoryRenderDistance), step: 1)
             sliderRow(3, "Look sensitivity", "How fast a swipe turns.",
                       value: $settings.sensitivity, range: 0.05...1)
             sliderRow(4, "Button size", "\(Int(settings.controlScale * 100)) %",
@@ -724,10 +768,24 @@ struct SettingsPage: View {
                         detail: discord.isLinked ? "Linked as @\(discord.user?.username ?? "")" : "Not linked") {
                 Button("Open…") { showDiscord = true }.buttonStyle(HZButton(kind: .text))
             }
+            NumberedRow(number: 19, title: "Prepare service",
+                        detail: model.prepareServiceStatus
+                            ?? "Optional: a horizon-prepare service you run. Empty means Download + Import.") {
+                HStack(spacing: 6) {
+                    TextField("https://…", text: $settings.prepareService)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .frame(width: 190)
+                    Button("Test") { Task { await model.testPrepareService() } }
+                        .buttonStyle(HZButton(kind: .text))
+                }
+            }
             Footer()
         }
         .onDisappear { settings.save() }
         .onChange(of: settings.prefs.renderDistance) { _, _ in settings.save() }
+        .onChange(of: settings.prefs.prepareService) { _, _ in settings.save() }
         .sheet(isPresented: $showDiscord) {
             DiscordSheet().environmentObject(discord).presentationDetents([.large])
         }

@@ -1,0 +1,10 @@
+# HTTPS for the prepare service. Nothing is compressed on the way out: a prepared folder is
+# already a deflated zip, and the download streams as it is read.
+{$IZON_HOST} {
+	reverse_proxy prepare:8098 {
+		flush_interval -1
+	}
+	request_body {
+		max_size 1MB
+	}
+}

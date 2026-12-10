@@ -1,57 +1,82 @@
-# Built-in mods: what the registry holds, and what IZON can ship
+# Mods: what the registry holds, and what IZON can ship
 
-## The registry
+## Where the registry is
 
-`ios/registry_mods.py` builds Horizon's registry into the app: it reads
-`github.com/horizon-rust/horizon-mods`, compiles the native (Rust) mods that apply to the iPhone
-into the game's source at build time (an iPhone cannot compile mods), and copies the content mods,
-resource packs and shader packs into `Horizon.app/Registry`.
+The index is `https://dl.playhorizon.dev/mods/pages/index.json` (schema 1). The address the Rust readers still name,
+`https://horizon-rust.github.io/horizon-mods/index.json`, answers **404 with a GitHub Pages
+"Site not found" HTML page**, and `github.com/horizon-rust/horizon-mods` answers 404 too, even
+with a token: the repository is not public. That is why the Mods page used to say "The data
+couldn't be read because it isn't in the correct format" — it parsed the 404 page as JSON.
 
-That repository is **not reachable**: `https://github.com/horizon-rust/horizon-mods` answers 404
-without credentials (the `horizon-rust` organisation itself answers 200), and so does the registry
-index the launcher's Mods page reads,
-`https://horizon-rust.github.io/horizon-mods/index.json`. Neither is public, and its licence cannot
-be read, so nothing from it can be redistributed by this fork. The workflow therefore builds with
-`HZ_MODS_FEATURE=0` and empty `registry-out` folders (`.github/workflows/ios.yml`).
+The CDN also serves the files and icons:
 
-## The mods it holds, per `docs/mods.md`
+| What | Where |
+|---|---|
+| index | `https://dl.playhorizon.dev/mods/pages/index.json` |
+| files | `https://dl.playhorizon.dev/mods/releases/<id>-<version>/<file>` |
+| icons | `https://dl.playhorizon.dev/mods/pages/icons/<file>` |
 
-| Mod | Registry folder | Status in IZON |
-|---|---|---|
-| FPS Counter | `native/fps-overlay` | missing (registry unreachable) |
-| Keystrokes | `native/keystrokes` | missing |
-| Zoom | `native/zoom` | missing |
-| Minimap | `native/minimap` | missing |
-| Recipes | `native/recipes` | missing |
-| Coordinates HUD | `native/coords-hud` | missing |
+**Device check:** on 2026-12-05 the 5.0.0 page was opened on an iPad Pro 11-inch M4, iPadOS 27.0:
+the red error was gone and the categories loaded. 6.0.0 does not change the endpoint or the
+compatibility filter.
 
-All six are **native** (Rust) mods; the game keeps their hook points
-(`crates/horizon-client/src/game/native_hooks.rs`), and the minimap's rendering lives in
-`crates/horizon-client-render/src/minimap.rs`. With no mod built in, those hooks draw nothing —
-the game plays as vanilla 26.3, which is also the upstream default: `docs/mods.md` states mods are
-off by default and a fresh install has no `horizon-mods` folder.
+The live index checked for 6.0.0 lists 303 projects; 79 install here: 59 content mods, 6 resource
+packs and 14 shader packs. The other 224 are 221 native mods and 3 data packs, which iOS cannot
+install at runtime.
 
-Incompatible: none of them, in the sense that they cannot be built here — there is nothing to build
-from. Nothing was replaced with a re-implementation, because a rewritten mod is not the registry's
-mod and would be passed off as one.
+The index still writes the files as `github.com/horizon-rust/horizon-mods/releases/download/…`
+and the icons as `horizon-rust.github.io/horizon-mods/icons/…`; the app rewrites those two
+shapes to the CDN and refuses a file from anywhere else. Sizes and SHA-256 in the index match
+the CDN's files (checked 2026-12-05 against Zoom 3.0.3 and Alvorada 1.6.3).
 
-## What still works in IZON
+## What the app does now
 
-- **Modrinth** (`api.modrinth.com`, reachable, HTTP 200) in the launcher's Mods page: content mods
-  (`.hmod`), resource packs and shader packs install and turn on. They are data, not code, so iOS
-  can run them.
-- The Mods page reports the Horizon tab's failure honestly: "Реестр Horizon недоступен: …".
-- Any mod the player already has as a file can be imported: the game folder's `horizon-mods`,
-  `resourcepacks` and `shaderpacks` are ordinary folders in Documents.
+`ios/Horizon/Launcher/RegistryIndex.swift`:
 
-## Restoring them
+- refuses a non-2xx status, an HTML/XML body, an empty or oversized body, a schema other than 1,
+  and an index with no projects, each with its own message;
+- keeps the last good index at `Library/Horizon/horizon-index.json` and shows it when the live
+  index is down, then a copy a licensed build carries (`Registry/index.json`, written by
+  `ios/registry_mods.py --index`);
+- offers content mods without code for 26.3, resource packs and shader packs, and counts the
+  native mods, modpacks and data packs it leaves out (the page says so).
 
-If you have access to `horizon-rust/horizon-mods` (or a licensed mirror):
+`ios/Tests/RegistryTests.swift` covers valid JSON, schema 2, HTML with 200, 403/404, empty,
+malformed, oversized, revoked ids and files, code mods, other game versions, foreign file hosts,
+the URL rewrite, and the cache/built-in/retry paths.
 
-1. Give the workflow a token that can read it, or check the registry out next to the app build.
-2. Run `python3 ios/registry_mods.py --registry <clone> --out ios/registry-out` (the CI step does
-   this) and let it print `native: …; content: N`.
-3. The app then ships the compiled native mods' content in `native-content/` and the content mods in
-   `Registry/`, and `HZ_MODS_FEATURE=1` compiles the mods into the game.
+## The six official mods, from the live index (2026-12-01)
 
-Do not put a token in the repository; a fork's build must not ship credentials either.
+| Mod | Registry entry | Kind | Status in IZON |
+|---|---|---|---|
+| FPS Counter | `fps_overlay` 3.0.2 | `mod` (`.hmod`, `registries`) | installable from Mods > Horizon |
+| Keystrokes | `keystrokes` 3.0.1 | `mod` (`.hmod`, `registries`) | installable |
+| Zoom | `zoom` 3.0.3 | `mod` (`.hmod`, `registries`) | installable |
+| Coordinates HUD | `coords_hud` 3.0.0 | `mod` (`.hmod`, `registries`) | installable |
+| Minimap | `minimap_worldmap_waypoints_reworked` 0.7.9 | `native-mod` (GPL-3.0-only) | **not installable at runtime**: a native mod is compiled into the game at build time |
+| Recipes | — | — | **not in the live index**: no project named Recipes; `netherstarrecipe` is "Nether Star Crafting", unrelated |
+
+So four of the six are content mods now and install from the registry. The earlier note that
+all six were native and missing is out of date. The live index offers 221 native mods; none of
+them can be installed on an iPhone at runtime (there is no compiler in the app), and
+`registry_mods.py` can only build the ones that apply when it is given a licensed clone.
+
+## What still needs a build with the registry
+
+`ios/registry_mods.py` reads a clone of `horizon-rust/horizon-mods` (private), compiles the
+native mods that apply into the game, and copies the content files and an optional `index.json`
+into `Horizon.app/Registry`. The CI build runs with `HZ_MODS_FEATURE=0` and empty registry
+folders because the clone is not available, so "Rust mods in the game" is empty there. A
+licensed build can pass `--index` to carry the index for offline browsing.
+
+## Limits, stated
+
+- **Signature:** the app checks a file's size and SHA-256 against the index. It does not verify
+  the registry's minisign signature, which the Rust launcher does. The SHA-256 pin is the
+  integrity check on iOS today.
+- **Dependencies:** content mods in the live index have none (`requires` is a modpack field);
+  modpacks and data packs are not installed by IZON.
+- **Native mods:** not installable at runtime; build-time only.
+- **Licences:** files are downloaded from the registry's public CDN at the player's request; the
+  app does not bundle third-party mods. Do not put a registry clone, its files, or a token in
+  this repository.

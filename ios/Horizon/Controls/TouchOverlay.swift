@@ -47,6 +47,15 @@ final class TouchControlsController: UIViewController {
         rebuild()
         setPlaying(false)
         link = CADisplayLink(target: self, selector: #selector(tick))
+        // A display link that asks for nothing gets whatever ProMotion decides, and on a scene
+        // that changes little it steps down - 120, then 90, then 60, then 30 - which the game's
+        // log showed as frames falling away with the GPU three quarters idle. Asking for the
+        // range it actually needs keeps the display there.
+        link?.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 60,
+            maximum: Float(UIScreen.main.maximumFramesPerSecond),
+            preferred: Float(UIScreen.main.maximumFramesPerSecond)
+        )
         link?.add(to: .main, forMode: .common)
     }
 

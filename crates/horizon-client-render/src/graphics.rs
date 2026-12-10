@@ -2,6 +2,7 @@
 //! `horizon-graphics.txt` next to `options.txt` so that file stays exactly
 //! vanilla's. Every default reproduces vanilla's rendering; only choices the
 //! player makes here depart from it.
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::{fs, path::Path};
 
 pub const FILE: &str = "horizon-graphics.txt";
@@ -716,16 +717,74 @@ pub const INTEGRATED_LOD_DISTANCE: u32 = 128;
 pub fn lod_capped(info: &wgpu::AdapterInfo) -> bool {
     info.device_type == wgpu::DeviceType::IntegratedGpu && !info.name.starts_with("Apple")
 }
+/// The farthest LOD distance on iOS. An iPad ends an app that asks for more memory than the
+/// system allows - five gigabytes on the M4 - and a device's log showed the free memory falling a
+/// gigabyte a second into `wgpu error: Out of Memory` with far terrain at the Quality preset's 64
+/// chunks. Sixteen chunks of far terrain is what fits beside the world.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub const IOS_LOD_DISTANCE: u32 = 16;
+
+/// The far terrain distance `lod_distance_capped` last reported: one log line per ask, not one
+/// per chunk column a frame asks for (a device log held 12719 copies of it).
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+static REPORTED_LOD: AtomicU32 = AtomicU32::new(0);
+
+/// Whether a capped far terrain distance is worth a log line: the first time that distance is
+/// asked for, and again when it changes.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+fn report_capped(distance: u32) -> bool {
+    REPORTED_LOD.swap(distance, Ordering::Relaxed) != distance
+}
+
 /// A LOD distance as far terrain uses it on this adapter.
 pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo) -> u32 {
-    let distance = distance.min(crate::lod::MAX_CHUNKS);
+    #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
+    let mut distance = distance.min(crate::lod::MAX_CHUNKS);
     if lod_capped(info) {
-        distance.min(INTEGRATED_LOD_DISTANCE)
-    } else {
-        distance
+        distance = distance.min(INTEGRATED_LOD_DISTANCE);
     }
+    #[cfg(target_os = "ios")]
+    if distance > IOS_LOD_DISTANCE {
+        if report_capped(distance) {
+            log::info!(
+                "Horizon: far terrain at {distance} chunks is more than iOS has memory for; drawing {IOS_LOD_DISTANCE}"
+            );
+        }
+        distance = IOS_LOD_DISTANCE;
+    }
+    distance
 }
 impl Graphics {
+    /// A phone gets one answer with a shader pack and another without: the pack's full-screen
+    /// passes cost more than a hundred and twenty frames a second has to give, so the world is
+    /// drawn at Balanced and the governor holds sixty; without a pack the same GPU has the whole
+    /// frame and draws every pixel at a hundred and twenty.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub fn apply_ios_shader_mode(&mut self) {
+        if self.shader_pack.trim().is_empty() {
+            self.upscaling = Upscaling::Native;
+            self.taa = false;
+            self.dynamic_resolution = false;
+            self.target_fps = 120;
+        } else {
+            self.upscaling = Upscaling::Balanced;
+            self.taa = true;
+            // Not the governor: a pack holds eleven colour buffers, and a render size that moves
+            // rebuilds every one of them - the log showed a gigabyte going in a second and a frame
+            // that took 1624 ms. A fixed ratio costs nothing to hold.
+            self.dynamic_resolution = false;
+            self.target_fps = 60;
+        }
+    }
+    /// Whether the iOS shader mode still has to be applied: with a pack it holds a fixed ratio and
+    /// a sixty-frame target. `pickedShaderPack` in the graphics file is only one of the ways a pack
+    /// is chosen (the Shader packs screen, the startup menu and the launcher's switch set it
+    /// directly), so the mode is applied where the frame is observed, not only where the file is
+    /// read. Without a pack nothing is stale: the defaults are the phone's own.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub fn ios_shader_mode_stale(&self) -> bool {
+        !self.shader_pack.trim().is_empty() && (self.dynamic_resolution || self.target_fps != 60)
+    }
     /// `lod_distance` as far terrain uses it on this adapter.
     pub fn lod_distance_on(&self, info: &wgpu::AdapterInfo) -> u32 {
         lod_distance_capped(self.lod_distance, info)
@@ -869,6 +928,9 @@ pub struct Graphics {
     pub metal_fx: bool,
     /// TAA upscaling; anything but `Native` comes with `taa` on.
     pub upscaling: Upscaling,
+    /// Whether the first seconds in a world pick the upscaler for the player, from the GPU time
+    /// they were given (`frame_autotune`).
+    pub auto_tune: bool,
     /// How much the upscaled picture is sharpened, 0..=100 (percent of the most).
     pub upscaling_sharpness: u32,
     /// F2 screenshots at this many times the game's resolution: 1, 2, 4 or 8.
@@ -923,10 +985,15 @@ pub struct Graphics {
     /// not `shaderPack`, which versions before the clean-room rewrite saved and which stays
     /// ignored.
     pub shader_pack: String,
-    /// Shader-specific render distance override, in chunks (2..128); 0 uses normal render_distance.
-    /// When non-zero and a shader pack is active, this value is passed to shaders instead of the
-    /// standard render distance, allowing independent control for performance.
+    /// Shader shadow distance, in chunks (0: Auto, the pack's own `shadowDistance`). With a
+    /// pack, sections within it take the pack's shadows and the shadow pass reaches no further;
+    /// farther sections keep the pack's lighting without shadow sampling. The render distance
+    /// is not changed.
     pub shader_render_distance: u32,
+    /// A preset another program asked for (`presetRequest:performance`, the iOS launcher's
+    /// switch), applied once by `Settings::load` and cleared there. Never saved: the file holds
+    /// the settings the preset produced, not the request.
+    pub preset_request: Option<Preset>,
 }
 impl Default for Graphics {
     fn default() -> Self {
@@ -966,11 +1033,15 @@ impl Default for Graphics {
             workers: 0,
             overlay: Overlay::Off,
             resolution_scale: 100,
-            dynamic_resolution: false,
-            target_fps: 60,
+            // A phone's display is 120 Hz and its GPU is the side that runs out first: the
+            // governor holds the target by moving the resolution, which is the one thing that
+            // buys frames without taking the world away.
+            dynamic_resolution: cfg!(target_os = "ios"),
+            target_fps: if cfg!(target_os = "ios") { 120 } else { 60 },
             fxaa: false,
             taa: false,
             metal_fx: false,
+            auto_tune: false,
             upscaling: Upscaling::Native,
             upscaling_sharpness: 85,
             screenshot_quality: 1,
@@ -989,9 +1060,11 @@ impl Default for Graphics {
             hdr_smooth_gradients: true,
             shader_pack: String::new(),
             shader_render_distance: 0,
+            preset_request: None,
         }
     }
 }
+
 fn bool_text(v: bool) -> &'static str {
     if v { "true" } else { "false" }
 }
@@ -1054,6 +1127,14 @@ impl Graphics {
     }
     pub fn parse(text: &str) -> Self {
         let mut g = Self::default();
+        g.parse_into(text);
+        g
+    }
+    /// Reads `text`'s keys over this value: what the file names wins, what it leaves out stays
+    /// as it is here. `Settings::load` reads a file twice with it, so that the launcher's own
+    /// switches stay on top of a preset it asked for (`presetRequest`).
+    pub fn parse_into(&mut self, text: &str) {
+        let g = self;
         // UI Brightness: `hdrUiNits`, else an older file's share of Paper White.
         let (mut ui_nits, mut ui_share) = (None, None);
         for line in text.lines() {
@@ -1069,6 +1150,11 @@ impl Graphics {
             let number = |d: u32| value.parse().unwrap_or(d);
             match key.trim() {
                 "preset" => g.preset = Preset::parse(value),
+                // A preset the launcher asks for, applied once by `Settings::load`; a name that
+                // is no preset (`custom`) asks for nothing.
+                "presetRequest" => {
+                    g.preset_request = Some(Preset::parse(value)).filter(|p| *p != Preset::Custom)
+                }
                 "lodDistance" => {
                     g.lod_distance = number(g.lod_distance).min(crate::lod::MAX_CHUNKS)
                 }
@@ -1141,6 +1227,7 @@ impl Graphics {
                 "fxaa" => g.fxaa = flag(g.fxaa),
                 "taa" => g.taa = flag(g.taa),
                 "upscaling" => g.upscaling = Upscaling::parse(value),
+                "autoTune" => g.auto_tune = flag(g.auto_tune),
                 "upscalingSharpness" => {
                     g.upscaling_sharpness = number(g.upscaling_sharpness).min(100)
                 }
@@ -1169,7 +1256,11 @@ impl Graphics {
                 "batchTranslucent" => g.translucent_batching = flag(g.translucent_batching),
                 "hdrSmoothGradients" => g.hdr_smooth_gradients = flag(g.hdr_smooth_gradients),
                 "graphicsApi" => g.api = GraphicsApi::from_name(value).unwrap_or_default(),
-                "pickedShaderPack" => g.shader_pack = value.to_owned(),
+                "pickedShaderPack" => {
+                    g.shader_pack = value.to_owned();
+                    #[cfg(target_os = "ios")]
+                    g.apply_ios_shader_mode();
+                }
                 "shaderRenderDistance" => {
                     g.shader_render_distance = number(g.shader_render_distance).clamp(0, 128)
                 }
@@ -1192,7 +1283,6 @@ impl Graphics {
             }
             _ => 0,
         });
-        g
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
@@ -1344,6 +1434,52 @@ pub use preset::apply_preset;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a pack the iOS mode fixes the ratio and holds sixty; the mode is stale until both
+    /// hold, and stale again if either is turned back on. Without a pack it is never stale, so
+    /// the phone's own defaults stay.
+    #[test]
+    fn the_ios_shader_mode_follows_the_pack_however_it_was_chosen() {
+        let mut g = Graphics::default();
+        g.shader_pack.clear();
+        g.dynamic_resolution = true;
+        assert!(!g.ios_shader_mode_stale(), "no pack, no mode");
+
+        // A pack chosen outside the graphics file: the phone's defaults are still in place.
+        g.shader_pack = "Mellow v3.5.zip".into();
+        g.target_fps = 120;
+        assert!(g.ios_shader_mode_stale());
+        g.apply_ios_shader_mode();
+        assert!(
+            !g.dynamic_resolution,
+            "a moving render size rebuilds the pack's colour buffers"
+        );
+        assert_eq!(g.target_fps, 60);
+        assert!(g.taa, "the upscaler needs TAA's history");
+        assert_eq!(g.upscaling, Upscaling::Balanced);
+        // Applied once: an Auto-Tune pick after it is not fought frame by frame.
+        assert!(!g.ios_shader_mode_stale());
+
+        // Turned back on by hand, it is stale again.
+        g.dynamic_resolution = true;
+        assert!(g.ios_shader_mode_stale());
+    }
+
+    /// The shader shadow distance is the near tier's size: saved with the settings, read
+    /// back, and clamped to 128 chunks so a hand-edited file cannot ask for a shadow map the
+    /// renderer never builds.
+    #[test]
+    fn the_shader_shadow_distance_round_trips_and_clamps() {
+        let mut g = Graphics::default();
+        g.parse_into("shaderRenderDistance:8\n");
+        assert_eq!(g.shader_render_distance, 8);
+        assert!(g.serialize().contains("shaderRenderDistance:8\n"));
+        g.parse_into("shaderRenderDistance:900\n");
+        assert_eq!(g.shader_render_distance, 128);
+        g.parse_into("shaderRenderDistance:0\n");
+        assert_eq!(g.shader_render_distance, 0);
+        assert!(g.serialize().contains("shaderRenderDistance:0\n"));
+    }
 
     /// UI Brightness is saved in nits, 0 for Auto. An older file's share of Paper White reads
     /// as Auto at 100% or with Paper White on Auto, else as that share of it to the nearest step.
@@ -1544,6 +1680,8 @@ mod tests {
             preset: Preset::Balanced,
             lod_distance: 256,
             detail_distance: 6,
+            preload: true,
+            preload_chunks: 25_000,
             far_detail: FarDetail::Reduced,
             blue_map: crate::bluemap::Settings {
                 radius: 40,
@@ -1605,6 +1743,10 @@ mod tests {
             hdr_smooth_gradients: false,
             shader_render_distance: 24,
             shader_pack: "Golden Hour".into(),
+            // Read from the file but never written by `serialize` (there is no `autoTune` key
+            // in its format), so a round trip gives the default back.
+            auto_tune: Graphics::default().auto_tune,
+            preset_request: None,
         };
         assert_eq!(Graphics::parse(&g.serialize()), g);
         // A legacy marker's hold, which names no driver, round-trips too; none writes no line.
@@ -1891,6 +2033,30 @@ mod tests {
     }
 
     #[test]
+    fn preloading_is_opt_in_and_its_target_is_bounded() {
+        let g = Graphics::default();
+        assert!(!g.preload);
+        assert_eq!(g.preload_chunks, crate::preload::MIN_CHUNKS);
+        let g = Graphics::parse("preload:true\npreloadChunks:25000\n");
+        assert!(g.preload);
+        assert_eq!(g.preload_chunks, 25_000);
+        assert!(
+            g.serialize()
+                .contains("preload:true\npreloadChunks:25000\n")
+        );
+        assert_eq!(Graphics::parse(&g.serialize()), g);
+        // The screen's own range, whatever the file says.
+        assert_eq!(
+            Graphics::parse("preloadChunks:1\n").preload_chunks,
+            crate::preload::MIN_CHUNKS
+        );
+        assert_eq!(
+            Graphics::parse("preloadChunks:9999999\n").preload_chunks,
+            crate::preload::MAX_CHUNKS
+        );
+    }
+
+    #[test]
     fn lod_distance_is_opt_in_and_bounded() {
         assert_eq!(Graphics::default().lod_distance, 0);
         for distance in [0, 64, 128, 256, 512, 1024, 65_536, crate::lod::MAX_CHUNKS] {
@@ -2010,5 +2176,23 @@ mod tests {
             let g2 = Graphics::parse(&serialized);
             assert_eq!(g2.shader_render_distance, value);
         }
+    }
+}
+
+#[cfg(test)]
+mod lod_report_tests {
+    use super::report_capped;
+
+    /// The far terrain cap is asked for once per chunk column a frame; only its first ask and a
+    /// change are worth a line (a device log held 12719 copies of one).
+    #[test]
+    fn a_capped_far_terrain_distance_is_reported_once_per_value() {
+        assert!(report_capped(24), "the first ask");
+        for _ in 0..1000 {
+            assert!(!report_capped(24), "the same ask again");
+        }
+        assert!(report_capped(32), "a new distance");
+        assert!(!report_capped(32));
+        assert!(report_capped(24), "back to a distance seen before");
     }
 }

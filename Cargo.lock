@@ -1811,6 +1811,7 @@ name = "horizon-ios"
 version = "0.1.0"
 dependencies = [
  "horizon-client",
+ "horizon-threads",
  "log",
  "serde_json",
 ]

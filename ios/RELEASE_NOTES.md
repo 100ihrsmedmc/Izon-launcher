@@ -1,39 +1,57 @@
-Horizon iOS 0.2.1: производительность, защита от перегрева и удобнее моды.
+> 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
 
-### Новое
-- Игра собрана с LTO (профиль `ios`): быстрее на процессоре
-- 120 Гц на iPhone с ProMotion (раньше iOS держала игру на 60 Гц)
-- Настройки → «Режим производительности»: мир рисуется в 75 % разрешения и поднимается до 100 %, пока хватает кадров (включён по умолчанию)
-- Настройки → «Генерация кадров» (FSR 3.1), выключена по умолчанию
-- Настройки → «Защита от перегрева»: на горячем телефоне дальность прорисовки временно 6 или 4 чанка, потом возвращается
-- Моды: вкладка «В игре» открывается первой, кнопки «Включить все» и «Выключить все» для Rust-модов
-- Вкладки лаунчера крупнее, с откликом при переключении
+IZON 6.0.0: a new icon, a chunk preloader that recovers on its own, and an independent shader
+shadow tier that no longer leaks into the pack's render distance.
 
-### Исправлено
-- Версия приложения в iOS и AltStore теперь настоящая (раньше 1.0)
+### New icon
+- The app icon is the supplied blue Z/arrow artwork, cropped to the artwork's own square and
+  resized to the 1024 px asset iOS masks. MediaFire's canvas padding is gone.
 
-Полный список: ios/CHANGELOG.md
+### Chunk preloading
+- A pregeneration band no longer stays on one number until the player pauses and resumes it. A
+  missing chunk is queued again, and an unlit loaded chunk is always left in `dirty_light`.
+- The stall path now runs after 15 seconds instead of 30 and logs how many columns it queued.
+  This is the fresh generation scan that pause/resume forced by hand.
 
-### Установка
-IPA без подписи: ставь через AltStore, SideStore или Sideloadly. Нужен iOS 17+. Источник для AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`. Файлы игры берутся из своей копии Minecraft Java.
+### Shader Shadow Distance
+- The setting remains independent of the world's render distance. The shadow pass and the pack's
+  `shadowDistance` cap at the tier; regular chunks past it keep the pack's terrain program and
+  lighting.
+- Fixed a leftover that gave a pack's `g.renderDistance`/`c.viewDistance` the shadow tier instead
+  of the world's render distance. Fog and pack expressions now see the real distance.
+- Full Performance, Performance and Balanced set the tier to 4, 8 and 12 chunks. Quality and
+  Ultra keep the pack's own `shadowDistance`.
+- Known exception: optional far LOD tiles still use the plain pipelines; they are not regular
+  chunks.
 
----
+### Device support and docs
+- New [docs/ios-devices.md](https://github.com/100ihrsmedmc/Izon-launcher/blob/v6.0.0/docs/ios-devices.md):
+  device families that meet the iOS 17 floor, the memory ceiling, recommended settings and a
+  measurement plan. No device-wide fps promise.
+- README, iOS README, MODS, TESTING and the verification page now match 6.0.0 and the 5.0.0
+  device result.
 
-Horizon iOS 0.2.1: performance, a heat guard and handier mods.
+### Verified on a device
+- 5.0.0 Mods > Horizon was opened on an iPad Pro 11-inch M4, iPadOS 27.0: the red registry error
+  was gone and the categories loaded. 6.0.0 does not change the endpoint or the compatibility
+  filter.
 
-### New
-- The game is built with LTO (the `ios` profile): faster on the CPU
-- 120 Hz on ProMotion iPhones (iOS held the game at 60 Hz)
-- Settings → "Performance mode": the world renders at 75 % and rises to 100 % while the frame rate holds (on by default)
-- Settings → "Frame generation" (FSR 3.1), off by default
-- Settings → "Heat guard": on a hot phone the render distance drops to 6 or 4 chunks for a while, then comes back
-- Mods: the "In game" tab opens first; "Enable all" and "Disable all" for Rust mods
-- Bigger launcher tabs that respond when switched
+### Mods (unchanged)
+- Mods > Horizon reads `https://dl.playhorizon.dev/mods/pages/index.json` (schema 1). The live
+  index lists 303 projects; 79 install here: 59 content mods, 6 resource packs and 14 shader packs.
+- FPS Counter, Keystrokes, Zoom and Coordinates HUD install from the live registry.
+- Minimap is a native mod and cannot be installed at runtime. Recipes is not in the live index.
+- The private `horizon-rust/horizon-mods` clone is still unavailable to CI, so this IPA has no
+  bundled registry index and no native mods.
 
-### Fixed
-- The app's version in iOS and AltStore is the real one (it said 1.0)
-
-Full list: ios/CHANGELOG.md
+### Not verified
+- The 6.0.0 icon, preloader retry and shadow-distance changes have not been run on a device yet.
+- The IPA is unsigned. Sideload it with SideStore/AltStore, or sign it with your own certificate.
+- Microsoft sign-in still uses the borrowed public client ID unless `HZ_MSA_CLIENT_ID` is set.
+- A live Microsoft sign-in, a full game-file download and gameplay have not been device-tested.
 
 ### Install
-Unsigned IPA: install with AltStore, SideStore or Sideloadly. Requires iOS 17+. AltStore / SideStore source: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`. Game files come from your own copy of Minecraft Java.
+1. Download `IZON-6.0.0.ipa` (built by [iOS run 47897759386](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/47897759386); artifact `IZON-ios-unsigned-102`, 39,885,457 bytes, SHA-256 `cba6f195…565580`).
+2. Sideload it with AltStore, SideStore, Sideloadly or TrollStore (iOS/iPadOS 17+).
+3. Import the prepared `26.3` resources. Game files can be downloaded in the app, but
+   `horizon-prepare` still needs Java on a computer or the Prepare workflow.

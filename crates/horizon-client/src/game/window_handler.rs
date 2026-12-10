@@ -63,6 +63,7 @@ impl Game<'_> {
         self.backgrounded = true;
         horizon_threads::frame_watch::set_active(false);
         log::info!("Horizon: the app went to the background");
+        horizon_threads::frame_watch::set_active(false);
         if let Some(id) = self.window.as_ref().map(|w| w.id())
             && self.focused
         {
@@ -89,6 +90,7 @@ impl Game<'_> {
         self.backgrounded = false;
         horizon_threads::frame_watch::set_active(true);
         log::info!("Horizon: the app is in front again");
+        horizon_threads::frame_watch::set_active(true);
         if let Some(window) = self.window.clone() {
             if !self.focused {
                 self.handle_window_event(
@@ -118,6 +120,8 @@ impl Game<'_> {
         if !recent && distance > 4 {
             self.memory_warned = Some(Instant::now());
             let mut lowered = (distance - 2).max(4);
+            // iOS: what the app may still take is the better answer than a step of two, when
+            // the warning comes early (a large texture pack, another app's memory).
             if let Some(available) = headroom {
                 lowered = horizon_threads::memory_budget::fit_render_distance(lowered, available);
             }
@@ -148,6 +152,9 @@ impl Game<'_> {
         };
         if !ours {
             return;
+        }
+        if matches!(event, WindowEvent::RedrawRequested) {
+            horizon_threads::frame_watch::beat();
         }
         // In the background no frame is drawn (app_suspended).
         if self.backgrounded && matches!(event, WindowEvent::RedrawRequested) {

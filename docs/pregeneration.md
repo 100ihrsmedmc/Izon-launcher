@@ -36,6 +36,29 @@ start it again and the chunks already saved load instead of generating.
 On a server with `max_view_distance` set ([hosting](hosting.md#seeing-further-max_view_distance)), the
 players see the pregenerated chunks past `view_distance` as well: that ring only sends saved chunks.
 
+## From Video Settings
+
+A world this window hosts also preloads from **Options → Video Settings... → Performance → Preloading**
+(the Performance page when the settings are on the shell; the same page in the world and in the title
+menu, where it is greyed out):
+
+- **Chunk Preloading** starts or stops the task; **Preload Chunks** is its target, from 1,000 to
+  100,000 chunks in steps of 1,000, and warns past 10,000 (disk and time, not speed: the render distance
+  is never touched). The estimate under it and the time left next to the progress are rough, from
+  chunks a second so far;
+- **Pause Preloading** and **Cancel Preloading** reach a running task. A target already reached is not
+  started again.
+
+It runs the same task `/pregen start <chunks> square` runs, and needs no cheats: the switch is the
+player's own choice on a world the window hosts (single player and the LAN host, whose server thread
+keeps `horizon-extras.txt`'s `pregen` switch off, so `/pregen` keeps needing cheats). On a server you
+joined the rows say it is not available: that server decides its own chunks.
+
+The start is handed to the world's server on the first tick with a player in it, at the player's
+chunk, once per world open; turning the switch on in an open world starts it at once. It runs in the
+dimension the player is in; leaving that dimension or the world leaves the task paused there, and
+`/pregen status` on the server thread reports it.
+
 ## How it works
 
 - `horizon_client::pregen::Pregen` cuts the area into strips at most 256 chunks wide and sweeps each

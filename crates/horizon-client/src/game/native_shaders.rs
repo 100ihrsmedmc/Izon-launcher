@@ -47,6 +47,9 @@ pub(super) struct NativeShaders {
     selection: String,
     resolved: PathBuf,
     resolved_at: Option<Instant>,
+    /// The shader shadow distance, in blocks, the loaded pack's `shadowDistance` was capped
+    /// to: a change reloads it (`game/shader_packs.rs`).
+    pub shadow_blocks: f32,
 }
 
 impl NativeShaders {

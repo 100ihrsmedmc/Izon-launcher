@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Minecraft: Java Edition 26.3, rewritten in Rust, now on iPad and iPhone.</b><br>
-  IZON is a build of the <a href="https://github.com/neosay-dev/horizon-ios">Horizon iOS</a> port (MIT):
+  IZON 6.0.0 is a build of the <a href="https://github.com/neosay-dev/horizon-ios">Horizon iOS</a> port (MIT):
   the same engine, launcher and touch controls. Horizon's source code and licences are preserved.
 </p>
 
@@ -35,7 +35,7 @@
 - **A native SwiftUI launcher.** Liquid Glass on iOS 26, sign-in with a nickname (local) or with Microsoft, game-file import, settings.
 - **Touch controls.** A D-pad or a stick, plus jump, attack, use, sprint and sneak buttons. The layout is editable: move, resize and fade the buttons, and add your own for any key.
 - **A virtual mouse** for menus, the inventory and chests: a trackpad-like cursor with the left and right buttons and the wheel.
-- **Fast.** 60 fps on an iPhone with an A13 at a 128-chunk render distance.
+- **Tuned for Apple GPUs.** Auto-Tune, dynamic resolution, upscaling and a memory-aware render-distance ceiling adapt to the device. There is no fixed fps guarantee: frame rate depends on the iPhone or iPad model, render distance, shader pack and world.
 - **Careful with your world.** The game pauses and saves when the app goes to the background. On low memory it lowers the render distance itself, so iOS does not close the game.
 - **Multiplayer.** Servers and LAN worlds on the local network.
 
@@ -43,11 +43,15 @@
   <img src="docs/media/ios/settings.jpg" alt="Horizon graphics settings on iPhone, with the virtual mouse" width="100%">
 </p>
 
+## Device support
+
+IZON runs on arm64 iPhone and iPad models that can install iOS/iPadOS 17 or later. The game reads the memory iOS leaves the process and lowers the render distance to fit it, so a 4 GB phone and an 8 GB iPad do not get the same ceiling. The device table, recommended settings and the benchmark plan are in [docs/ios-devices.md](docs/ios-devices.md). There is no fixed frame-rate promise.
+
 ## Installation
 
 1. Download `IZON-<version>.ipa` from the [latest release](https://github.com/100ihrsmedmc/Izon-launcher/releases/latest).
 2. Install it with AltStore, SideStore, Sideloadly or TrollStore. iOS 17 or newer is required.
-3. The game needs the files from **your own** copy of Minecraft: Java Edition 26.3, which `horizon-prepare` builds on a PC. Import that folder in the launcher (the Files section), or copy it to `Documents/resources/26.3` with Finder.
+3. The game needs the resources from **your own** copy of Minecraft: Java Edition 26.3. The launcher can download Mojang's game files on the device (**Game files → Download…**), but `horizon-prepare` still needs Java: prepare the `26.3` folder on a computer, or run the **Prepare** GitHub workflow, then import it in the launcher (Files), or copy it to `Documents/resources/26.3` with Finder. On-device preparation is not available yet.
 
 Sign-in, controls and building are described in detail in [ios/README.md](ios/README.md).
 
@@ -62,17 +66,19 @@ ios/build-rust.sh
 cd ios && xcodegen generate && open Horizon.xcodeproj
 ```
 
-## Not ready yet
+## What works, and what is still limited
 
-- Gamepads on iOS.
-- Discord, friends and Horizon's other online extras.
-- Quitting the game closes the app: there is no way back to the launcher without restarting it.
-- Microsoft sign-in needs an Azure app registration of this fork's own, approved by Mojang ([ios/AZURE_APP.md](ios/AZURE_APP.md)). Until then only local profiles work.
-- The game files are prepared on a computer: iOS has no Java, and the exporters that build the resources are Java ([ios/PREPARATION.md](ios/PREPARATION.md)).
-- The built-in native mods (FPS counter, Keystrokes, Zoom, Minimap, Recipes, Coordinates HUD) are missing, because their registry is private ([ios/MODS.md](ios/MODS.md)).
+- **Verified on a device:** Mods → Horizon loads on an iPad Pro 11-inch M4, iPadOS 27.0. The 5.0.0 registry error is gone.
+- **Gamepads** on iOS: not yet.
+- **Discord, friends and Horizon's other online extras:** off.
+- **Quitting:** the game saves and stays on its view; iOS cannot end the app programmatically, so returning to the launcher needs a restart ([ios/README.md](ios/README.md#quitting-the-game)).
+- **Microsoft sign-in:** works through the public client ID Pomme publishes, which is borrowed and revocable; a fork should register its own Azure app and get Mojang's approval ([ios/AZURE_APP.md](ios/AZURE_APP.md)). A live sign-in has not been validated on a device.
+- **Resources:** game files can be downloaded on the device, but preparation still needs Java on a computer or the Prepare workflow ([ios/PREPARATION.md](ios/PREPARATION.md)).
+- **Built-in mods:** FPS Counter, Keystrokes, Zoom and Coordinates HUD are content mods in the live registry and install from Mods → Horizon. Minimap is a native mod and is not installable at runtime. Recipes is not in the live registry. The private `horizon-rust/horizon-mods` clone still prevents bundling native mods ([ios/MODS.md](ios/MODS.md)).
+- **6.0.0 device pass:** the icon, preloader retry and shadow-distance changes have not been run on a device yet; CI builds and tests them.
 
 ## Credits and licence
 
-The game is Horizon by its authors, under the MIT licence ([LICENSE](LICENSE)). The iOS port was made by [neosay-dev](https://github.com/neosay-dev). IZON is a fork of that port; its changes and limitations are described in [ios/README.md](ios/README.md).
+The game is Horizon by its authors, under the MIT licence ([LICENSE](LICENSE)). The iOS port was made by [neosay-dev](https://github.com/neosay-dev). IZON is a fork of that port; its changes and limitations are described in [ios/README.md](ios/README.md). The 6.0.0 app icon is artwork supplied by the IZON project owner.
 
 This project is not affiliated with Mojang or Microsoft. Minecraft is their trademark; play it with your own copy of Java Edition ([EULA](https://www.minecraft.net/en-us/eula)).

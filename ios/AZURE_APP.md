@@ -1,8 +1,15 @@
 # IZON's own Microsoft app registration
 
-The build ships `HZ_MSA_CLIENT_ID: ""`, so the Microsoft button says sign-in is not configured and
-only local accounts work. That is the correct state for a fork: `docs/forking.md` forbids a fork
-from using Horizon's client ID, and the same rule rules out another launcher's (Pomme's, Prism's).
+The build ships `HZ_MSA_CLIENT_ID: ""`, and `MicrosoftAuth.clientID` then falls back to the public
+client ID Pomme's launcher publishes for this same device-code flow
+(`borrowedClientID` in `ios/Horizon/Account/MicrosoftAuth.swift`). Sign-in therefore works out of
+the box, and `HZ_MSA_CLIENT_ID` wins over it whenever it is set.
+
+The fallback is borrowed, not owned. Horizon's ID stays out of reach (`docs/forking.md` forbids a
+fork from using it), and Pomme's is no different in principle: its owner did not agree to carry
+this app's sign-ins, Microsoft can revoke it, and Mojang's App ID approval is tied to that
+registration, not to this app. Use it to try the launcher; register your own below before shipping
+it to anyone else.
 
 ## What the flow is, exactly
 
@@ -49,6 +56,7 @@ beyond the endpoints above (Pomme is Rust, GPL-3.0; IZON's Swift implementation 
    is approved, sign-in stops at `AuthError.notApproved` — "Mojang has not approved this app for
    sign-in yet (App ID review)". `docs/microsoft-account.md` is the upstream description of the same
    requirement.
+
 
 ## Put the ID in the build
 

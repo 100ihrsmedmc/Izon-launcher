@@ -1,0 +1,37 @@
+# The prepare service and the TLS in front of it. A phone reaches it at https://$IZON_HOST:
+#
+#   cp .env.example .env   # IZON_HOST=203.0.113.10.sslip.io
+#   docker compose up -d --build
+#
+# sslip.io resolves any <dotted-ip>.sslip.io to that address, so Caddy gets a real certificate
+# without a domain of your own; a domain works the same way.
+services:
+  prepare:
+    build:
+      context: ../..
+      dockerfile: deploy/prepare/Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_HOME: /opt/java/openjdk
+    volumes:
+      - cache:/srv/izon-cache
+    expose:
+      - "8098"
+
+  tls:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - prepare
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      IZON_HOST: ${IZON_HOST:?set IZON_HOST in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+volumes:
+  cache:
+  caddy:

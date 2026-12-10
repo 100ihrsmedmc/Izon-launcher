@@ -9183,8 +9183,9 @@ impl Game<'_> {
             || self.pack.polytone_post.is_some()
         {
             let light = self.world.light(block[0], block[1], block[2]);
-            // Shader Render Distance is the shadow tier's reach, not the world's: pack
-            // expressions keep reading the unchanged world render distance.
+            // A pack's expressions ask for the world's render distance. The shadow
+            // tier is independent: `shaderRenderDistance` only caps the shadow map,
+            // it does not shorten the world or the pack's fog.
             let render_distance = self.streaming.radius;
             let frame = horizon_client::environment::Frame {
                 rain,
@@ -11172,6 +11173,11 @@ impl Game<'_> {
                         if rendered {
                             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
                             perf_times = Some((ms(cpu), r.gpu_times.last().copied()));
+                            horizon_client::perf_log::frame(
+                                ms(elapsed),
+                                ms(cpu),
+                                r.gpu_times.last().copied(),
+                            );
                             self.frame_graph.record(
                                 ms(elapsed),
                                 ms(cpu),
@@ -11184,7 +11190,7 @@ impl Game<'_> {
                             let settled =
                                 self.screen == Screen::Playing && !self.streaming.terrain_loading();
                             frame_autotune::observe(
-                                &self.settings.horizon,
+                                &mut self.settings.horizon,
                                 settled,
                                 (&mut self.gpu_culling_auto, &mut self.dynamic_resolution),
                                 &mut self.frame_graph,

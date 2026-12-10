@@ -1,63 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// What the Mods page installs, and the game folder each kind goes to (`--game-dir`): content
-/// mods (`.hmod`, no code: iOS can't build native mods), resource packs and shader packs.
-enum ModKind: String, CaseIterable, Codable {
-    case mod, resourcepack, shader
-
-    var folder: String {
-        switch self {
-        case .mod: return "horizon-mods"
-        case .resourcepack: return "resourcepacks"
-        case .shader: return "shaderpacks"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .mod: return "Mods"
-        case .resourcepack: return "Resource packs"
-        case .shader: return "Shaders"
-        }
-    }
-
-    var one: String {
-        switch self {
-        case .mod: return "mod"
-        case .resourcepack: return "resource pack"
-        case .shader: return "shader"
-        }
-    }
-}
-
-enum ModSource: String, Codable { case horizon, modrinth }
-
-/// One project of a list.
-struct ModItem: Identifiable, Equatable {
-    var source: ModSource
-    var projectID: String
-    var kind: ModKind
-    var name: String
-    var summary: String
-    var author: String
-    var downloads: Int
-    var icon: URL?
-    /// The registry's file (Modrinth's is asked for when installing).
-    var file: RegistryFile?
-
-    var id: String { "\(source.rawValue):\(projectID)" }
-}
-
-struct RegistryFile: Equatable {
-    var name: String
-    var url: URL
-    var size: Int
-    /// Lowercase hex; empty for Modrinth, which gives SHA-1.
-    var sha256: String
-    var sha1: String? = nil
-}
-
 /// A file the launcher put into the game folder.
 struct InstalledMod: Codable, Identifiable, Equatable {
     var key: String
@@ -71,13 +14,18 @@ struct InstalledMod: Codable, Identifiable, Equatable {
 /// resource packs and shaders, and what is installed.
 @MainActor
 final class ModsStore: ObservableObject {
-    static let registryURL = URL(string: "https://horizon-rust.github.io/horizon-mods/index.json")!
+    static let registryURL = RegistryIndex.indexURL()
     static let modrinth = "https://api.modrinth.com/v2"
     /// The Minecraft version of this game (horizon_core::version).
     static let game = "26.3"
 
     @Published var registry: [ModItem] = []
     @Published var registryError: String?
+    /// Why a saved or built-in copy is shown instead of the live index.
+    @Published var registryNotice: String?
+    @Published var registrySource: RegistrySource?
+    /// Projects of kinds this build can't install, by kind.
+    @Published var registrySkipped: [String: Int] = [:]
     @Published var loadingRegistry = false
     @Published var modrinthHits: [ModItem] = []
     @Published var modrinthError: String?
@@ -238,6 +186,7 @@ final class ModsStore: ObservableObject {
         if loadingRegistry { return }
         loadingRegistry = true
         registryError = nil
+        registryNotice = nil
         defer { loadingRegistry = false }
         do {
             var request = URLRequest(url: Self.registryURL)
@@ -253,53 +202,24 @@ final class ModsStore: ObservableObject {
         }
     }
 
-    /// The projects this build can use: content mods without code for 26.3, resource packs and
-    /// shader packs; the newest version of each that wasn't taken down.
-    static func parseRegistry(_ data: Data) throws -> [ModItem] {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-        let revoked = (root["revoked"] as? [[String: Any]]) ?? []
-        let revokedIDs = Set(revoked.filter { $0["sha256"] == nil }.compactMap { $0["id"] as? String })
-        let revokedFiles = Set(revoked.compactMap { $0["sha256"] as? String })
-        let base = URL(string: "https://horizon-rust.github.io/horizon-mods/")!
-        var out: [ModItem] = []
-        for p in (root["projects"] as? [[String: Any]]) ?? [] {
-            guard let id = p["id"] as? String, !revokedIDs.contains(id),
-                  let kindName = p["kind"] as? String else { continue }
-            let kind: ModKind
-            switch kindName {
-            case "mod": kind = .mod
-            case "resourcepack": kind = .resourcepack
-            case "shader", "shaderpack": kind = .shader
-            default: continue
-            }
-            let versions = ((p["versions"] as? [[String: Any]]) ?? []).filter { v in
-                guard let file = v["file"] as? [String: Any],
-                      let sha = file["sha256"] as? String, !revokedFiles.contains(sha) else { return false }
-                if kind == .mod {
-                    // Content only: a mod with code doesn't run in this game.
-                    let caps = (v["capabilities"] as? [String]) ?? []
-                    guard (file["name"] as? String)?.hasSuffix(".hmod") == true,
-                          caps.allSatisfy({ $0 == "registries" }),
-                          (v["game"] as? String) == game else { return false }
-                }
-                return true
-            }
-            guard let v = versions.max(by: { ($0["published"] as? String ?? "") < ($1["published"] as? String ?? "") }),
-                  let file = v["file"] as? [String: Any],
-                  let name = file["name"] as? String, let urlText = file["url"] as? String,
-                  let url = URL(string: urlText, relativeTo: base)?.absoluteURL,
-                  let sha = file["sha256"] as? String else { continue }
-            let icon = (p["icon"] as? String).flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
-            out.append(ModItem(
-                source: .horizon, projectID: id, kind: kind,
-                name: p["name"] as? String ?? id,
-                summary: p["summary"] as? String ?? "",
-                author: ((p["authors"] as? [String]) ?? []).joined(separator: ", "),
-                downloads: (p["downloads"] as? Int) ?? 0,
-                icon: icon,
-                file: RegistryFile(name: name, url: url, size: (file["size"] as? Int) ?? 0, sha256: sha.lowercased())))
+    /// The index's HTTP answer; `RegistryLoader` refuses a non-2xx status and a web page.
+    nonisolated private static func fetchIndex(_ url: URL) async throws -> (status: Int, contentType: String?, data: Data) {
+        var request = URLRequest(url: url)
+        request.setValue(agent, forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 20
+        request.cachePolicy = .reloadRevalidatingCacheData
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw RegistryError.unreachable("no HTTP answer")
         }
-        return out.sorted { $0.downloads > $1.downloads }
+        return (http.statusCode, http.value(forHTTPHeaderField: "Content-Type"), data)
+    }
+
+    /// The index a licensed build carries (registry_mods.py), for when the network isn't there.
+    private static var bundledIndex: Data? {
+        guard let url = Bundle.main.url(forResource: "index", withExtension: "json",
+                                        subdirectory: "Registry") else { return nil }
+        return try? Data(contentsOf: url)
     }
 
     // MARK: Modrinth
@@ -318,21 +238,23 @@ final class ModsStore: ObservableObject {
         searching = true
         modrinthError = nil
         defer { searching = false }
-        let type = kind == .shader ? "shader" : "resourcepack"
+        // The same rules the install uses: a resource pack must say it is for this game, and a
+        // shader must have an Iris or OptiFine version (the `shaders/` format Horizon reads).
+        let facets = ModrinthRules.facets(kind: kind, game: Self.game)
         var parts = URLComponents(string: "\(Self.modrinth)/search")!
         parts.queryItems = [
             URLQueryItem(name: "query", value: query),
             URLQueryItem(name: "limit", value: "30"),
             URLQueryItem(name: "index", value: query.isEmpty ? "downloads" : "relevance"),
-            URLQueryItem(name: "facets", value: "[[\"project_type:\(type)\"]]"),
+            URLQueryItem(name: "facets", value: facets),
         ]
         do {
             var request = URLRequest(url: parts.url!)
             request.setValue(Self.agent, forHTTPHeaderField: "User-Agent")
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let object = try await Self.json(request)
+            guard let root = object as? [String: Any] else { throw NetError.notJSON }
             if Task.isCancelled { return }
-            let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let hits = (root?["hits"] as? [[String: Any]]) ?? []
+            let hits = (root["hits"] as? [[String: Any]]) ?? []
             modrinthHits = hits.compactMap { h in
                 guard let id = h["project_id"] as? String else { return nil }
                 return ModItem(
@@ -355,13 +277,9 @@ final class ModsStore: ObservableObject {
         let url = URL(string: "\(Self.modrinth)/project/\(item.projectID)/version")!
         var request = URLRequest(url: url)
         request.setValue(Self.agent, forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await URLSession.shared.data(for: request)
-        let versions = (try JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
-        let usable = versions.filter { v in
-            guard item.kind == .shader else { return true }
-            let loaders = (v["loaders"] as? [String]) ?? []
-            return loaders.contains("iris") || loaders.contains("optifine")
-        }
+        let object = try await Self.json(request)
+        guard let versions = object as? [[String: Any]] else { throw NetError.notJSON }
+        let usable = versions.filter { ModrinthRules.usable($0, kind: item.kind, game: Self.game) }
         for v in usable {
             let files = (v["files"] as? [[String: Any]]) ?? []
             let file = files.first { ($0["primary"] as? Bool) == true } ?? files.first
@@ -376,6 +294,28 @@ final class ModsStore: ObservableObject {
     }
 
     // MARK: Install
+
+    enum NetError: LocalizedError {
+        case status(Int), notJSON
+        var errorDescription: String? {
+            switch self {
+            case .status(let code): return "the server answered HTTP \(code)"
+            case .notJSON: return "the server answered with a web page instead of data"
+            }
+        }
+    }
+
+    /// A JSON answer: a non-2xx status or a web page is an error, not an empty list.
+    private static func json(_ request: URLRequest) async throws -> Any {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw NetError.notJSON }
+        guard (200...299).contains(http.statusCode) else { throw NetError.status(http.statusCode) }
+        if let type = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
+           type.contains("html") || type.contains("xml") {
+            throw NetError.notJSON
+        }
+        do { return try JSONSerialization.jsonObject(with: data) } catch { throw NetError.notJSON }
+    }
 
     enum ModError: LocalizedError {
         case noFile, size, hash
@@ -399,7 +339,10 @@ final class ModsStore: ObservableObject {
                 if let f = item.file { file = f } else { file = try await modrinthFile(item) }
                 var request = URLRequest(url: file.url)
                 request.setValue(Self.agent, forHTTPHeaderField: "User-Agent")
-                let (temp, _) = try await URLSession.shared.download(for: request)
+                let (temp, response) = try await URLSession.shared.download(for: request)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    throw NetError.status(http.statusCode)
+                }
                 let data = try Data(contentsOf: temp)
                 if file.size > 0 && data.count != file.size { throw ModError.size }
                 if !file.sha256.isEmpty {

@@ -1,0 +1,10 @@
+# This repository uses the zero-secret OpenHands Cloud automation for the IZON dev loop.
+#
+# The automation is configured in OpenHands Cloud (trigger: workflow_run.completed,
+# failure-only, pull_request, non-fork, first attempt, IZON base branches). It starts the
+# follow-up task through the installed OpenHands GitHub App, so no Actions secret is read.
+# Its definition is tools/izon_openhands_automation.py; see docs/izon-dev-loop.md.
+#
+# The `handoff` job in .github/workflows/izon-dev-loop.yml skips its OpenHands step while this
+# file exists, so the API path (which needs OPENHANDS_API_KEY) and the automation path cannot
+# both start a conversation for the same run. Delete this file to go back to the API path.

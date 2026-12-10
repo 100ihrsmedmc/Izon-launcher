@@ -19,9 +19,7 @@ final class LauncherSettings: ObservableObject {
     var cursorSpeed: Double { get { prefs.cursorSpeed } set { prefs.cursorSpeed = newValue } }
     var cursorScale: Double { get { prefs.cursorScale } set { prefs.cursorScale = newValue } }
     var lastWorld: String { get { prefs.lastWorld } set { prefs.lastWorld = newValue } }
-    var performanceMode: Bool { get { prefs.performanceMode } set { prefs.performanceMode = newValue } }
-    var frameGeneration: Bool { get { prefs.frameGeneration } set { prefs.frameGeneration = newValue } }
-    var thermalGuard: Bool { get { prefs.thermalGuard } set { prefs.thermalGuard = newValue } }
+    var prepareService: String { get { prefs.prepareService } set { prefs.prepareService = newValue } }
 
     /// What the display and the OS allow right now.
     var frameRateDecision: FrameRateDecision {
@@ -82,6 +80,13 @@ final class LauncherSettings: ObservableObject {
         save()
     }
 
+    /// The most chunks this device's memory allows (`hz_max_render_distance`, the same figure
+    /// the game caps itself with; 0 means iOS reports no limit, and 32 is the launcher's own cap).
+    static let memoryRenderDistance: Int = {
+        let limit = Int(hz_max_render_distance())
+        return limit > 0 ? limit : 32
+    }()
+
     static func load(profile: RuntimeProfile) -> LauncherSettings {
         let data = try? Data(contentsOf: profile.settingsFile)
         let prefs = data.flatMap { try? JSONDecoder().decode(LauncherPrefs.self, from: $0) }
@@ -111,6 +116,8 @@ final class LauncherModel: ObservableObject {
     @Published var resourcesReady: Bool
     @Published var status: String?
     @Published var importing = false
+    /// What the last "Test" of the prepare service address said.
+    @Published var prepareServiceStatus: String?
     @Published var worlds: [String] = []
     @Published var optimizationPlan: OptimizationPlan?
     @Published var optimizationMessage: String?
@@ -148,6 +155,18 @@ final class LauncherModel: ObservableObject {
     var nearbyName: String {
         if !settings.prefs.nearbyName.isEmpty { return settings.prefs.nearbyName }
         return account.displayName ?? "Player"
+    }
+
+    /// Asks the address in Settings whether it answers, without preparing anything.
+    func testPrepareService() async {
+        guard let address = PrepareService.address(settings.prepareService) else {
+            prepareServiceStatus = String(localized: "No address")
+            return
+        }
+        prepareServiceStatus = String(localized: "Checking…")
+        prepareServiceStatus = await PrepareService.healthy(address)
+            ? String(localized: "Answered ok")
+            : String(localized: "No answer")
     }
 
     /// Copies a prepared resources folder (`.local/horizon-client/26.3`) picked in Files.
@@ -192,7 +211,6 @@ final class LauncherModel: ObservableObject {
     func play(world: String?, server: String? = nil) {
         status = nil
         settings.save()
-        settings.applyGraphics()
         controls.save()
         Task {
             do {

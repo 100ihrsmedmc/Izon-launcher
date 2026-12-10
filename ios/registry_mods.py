@@ -229,6 +229,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--registry", type=Path, required=True, help="a clone of horizon-rust/horizon-mods")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--index", type=Path,
+                        help="the registry's published index.json, carried in the app for offline browsing")
     parser.add_argument("--check-target", default="aarch64-apple-ios",
                         help="the target `cargo check` builds for; empty: the host's horizon-client")
     parser.add_argument("--no-native", action="store_true")
@@ -257,6 +259,12 @@ def main():
             log(f"Native mods: {e}")
             report["left_out"].append({"id": "*", "kind": "native-mod", "why": str(e)})
     (args.out / "Registry" / "registry.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    # The index beside the files: the Mods page reads it when the network isn't there
+    # (RegistryIndex.swift, RegistryLoader.bundled).
+    index = args.index or (args.registry / "index.json")
+    if index.is_file():
+        shutil.copyfile(index, args.out / "Registry" / "index.json")
+        log(f"  index: {index}")
     log(f"{len(report['native'])} native mods built in, {len(report['content'])} content files,"
         f" {len(report['left_out'])} left out.")
     # The build reads whether to turn on Horizon's `mods` feature (only when it has one).

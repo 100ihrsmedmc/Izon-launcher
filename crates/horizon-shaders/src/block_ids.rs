@@ -135,6 +135,34 @@ mod tests {
         assert_eq!(ids.notes.len(), 1, "{:?}", ids.notes);
     }
 
+    /// A pack that puts two `block.` assignments on one line (Sildur's Enhanced Default v1.20
+    /// does at line 57): the second key and the stray `=` are not block names, and only they are
+    /// dropped. The first mapping keeps its names, so the line is not a corrupt file and the
+    /// warning read off a device log does not mean the pack's mappings were lost.
+    #[test]
+    fn two_assignments_on_one_line_keep_the_first_mapping() {
+        let text = "block.10089 = vault weathered_copper_lantern:hanging=false block.10090 = \
+                    lantern:hanging=true\nblock.10090 = lantern:hanging=true soul_lantern\n";
+        let ids = BlockIds::parse(&Properties::parse(text, &Macros::standard()));
+        let none = |_: &str| None;
+        let hanging = |v: &'static str| move |k: &str| (k == "hanging").then_some(v);
+        assert_eq!(ids.id("minecraft:vault", none), Some(10089));
+        assert_eq!(
+            ids.id("minecraft:weathered_copper_lantern", hanging("false")),
+            Some(10089)
+        );
+        // The first mapping of `lantern` on the line wins over the line that names it alone.
+        assert_eq!(ids.id("minecraft:lantern", hanging("true")), Some(10089));
+        assert_eq!(ids.id("minecraft:soul_lantern", none), Some(10090));
+        // Only the stray `=` is reported; `block.10090` reads as a (nonexistent) block name.
+        assert_eq!(
+            ids.notes,
+            ["line 1: not a block name: =".to_owned()],
+            "{:?}",
+            ids.notes
+        );
+    }
+
     #[test]
     fn entity_lines_by_name() {
         let text = "entity.10=zombie minecraft:husk\nentity.11=zombie mod:thing\nblock.5=stone\n";
