@@ -4,6 +4,17 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 10.0.2 (2026-12-11)
+
+### Fixed
+- **MetalFX Spatial still crashed after 10.0.1, in wgpu's encoder guard.** wgpu 30 refuses
+  to mix its own encoding API with the raw HAL API on one command encoder, and Horizon had
+  already recorded the world with the wgpu API before MetalFX encoded into that encoder. The
+  world's commands are now submitted first, MetalFX encodes in an encoder that has never seen
+  a wgpu pass, and the show pass plus the HUD continue in a fresh encoder. This removes the
+  `Mixing the wgpu encoding API with the raw encoding API is not permitted` panic from
+  `encodeToCommandBuffer`.
+
 ## 10.0.1 (2026-12-11)
 
 ### Fixed

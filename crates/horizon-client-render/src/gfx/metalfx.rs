@@ -287,6 +287,9 @@ mod imp {
             // otherwise fail inside MetalFX, where the error is a device abort.
             let color_usage = unsafe { raw.colorTextureUsage() };
             let output_usage = unsafe { raw.outputTextureUsage() };
+            log::info!(
+                "Horizon renderer: MetalFX texture usage color {color_usage:?}, output {output_usage:?}"
+            );
             if !unsafe { color_hal.raw_handle() }
                 .usage()
                 .contains(color_usage)

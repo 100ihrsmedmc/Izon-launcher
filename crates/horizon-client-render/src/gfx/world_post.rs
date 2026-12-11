@@ -750,24 +750,44 @@ impl Post {
     /// Draw the scaled world onto `screen`, through TAA when this frame's `jitter` had it on.
     pub fn finish(
         &self,
-        queue: &wgpu::Queue,
+        device: &wgpu::Device,
+        queue: &super::submit::Queue,
         encoder: &mut wgpu::CommandEncoder,
         screen: &wgpu::TextureView,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(target) = &self.target else { return };
-        // MetalFX has already written the output-size picture; show it. An encode that could
-        // not reach the command buffer falls through to Horizon's own copy.
-        if let Some(mf) = &target.metalfx
-            && mf.scaler.encode(encoder, &target.color_texture, &mf.output)
-        {
-            let pipeline = if self.upscale > 1.0 {
-                &self.sharpen
-            } else {
-                &self.copy
-            };
-            self.draw_onto(encoder, screen, &mf.show, pipeline, timing);
-            return;
+        // MetalFX's encoder is raw Metal, and wgpu 30 refuses to mix its own encoding API
+        // with the raw one on a single command encoder. Hand the world's commands to the
+        // queue first, encode MetalFX in an encoder that has never seen a wgpu pass, then
+        // continue the frame (the show pass and the HUD) in a fresh wgpu encoder.
+        if let Some(mf) = &target.metalfx {
+            let world = std::mem::replace(
+                encoder,
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("Horizon after MetalFX"),
+                }),
+            );
+            let mut upscale = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Horizon MetalFX"),
+            });
+            let encoded = mf
+                .scaler
+                .encode(&mut upscale, &target.color_texture, &mf.output);
+            let mut commands = vec![world.finish()];
+            if encoded {
+                commands.push(upscale.finish());
+            }
+            queue.submit(commands);
+            if encoded {
+                let pipeline = if self.upscale > 1.0 {
+                    &self.sharpen
+                } else {
+                    &self.copy
+                };
+                self.draw_onto(encoder, screen, &mf.show, pipeline, timing);
+                return;
+            }
         }
         let Some(taa) = target.taa.as_ref().filter(|_| self.taa_previous.is_some()) else {
             self.finish_with(encoder, screen, &target.group, timing.as_deref_mut());

@@ -1,9 +1,16 @@
 > 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
 
-IZON 10.0.1 fixes the MetalFX Spatial crash from 10.0.0. It keeps the 10.0.0 features:
-a shader view distance that keeps the whole world visible, a bounded living cache,
-1K–100K chunk preloading, Bluetooth controllers, Discord account linking and the Liquid
-Glass launcher.
+IZON 10.0.2 fixes the remaining MetalFX Spatial crash: wgpu 30 refused to mix its encoding
+API with the raw Metal encoder MetalFX needs. It keeps the 10.0.0 features: a shader view
+distance that keeps the whole world visible, a bounded living cache, 1K–100K chunk
+preloading, Bluetooth controllers, Discord account linking and the Liquid Glass launcher.
+
+### Fixed in 10.0.2
+- **MetalFX Spatial no longer panics with `Mixing the wgpu encoding API with the raw encoding
+  API is not permitted`.** The world's commands are submitted first, MetalFX encodes into a
+  fresh encoder that has never used the wgpu API, and the show pass plus the HUD continue in
+  another fresh encoder. The scaler's required texture usage is logged and checked before it
+  encodes.
 
 ### Fixed in 10.0.1
 - **MetalFX Spatial no longer crashes when it is turned on.** The output texture was created
