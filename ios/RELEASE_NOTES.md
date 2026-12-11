@@ -53,12 +53,13 @@ Glass launcher.
 - Liquid Glass on iOS 26, with the material fallback on iOS 17–25.
 
 ### Verified
-- The macOS iOS workflow built, linked and packaged this release from commit `b084681`
-  ([run 48845965299](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/48845965299)).
+- The macOS iOS workflow built, linked and packaged this release from commit `0f2690c`
+  ([run 48859820483](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/48859820483)).
   Every workflow step passed, including the Swift harnesses, the Rust game library, the Xcode
   project, the unsigned app and the IPA.
-- The downloaded IPA passed a zip integrity check and its app bundle reports version `10.0.0`
-  (build `20`), minimum iOS 17.0, bundle id `dev.neosay.horizon`.
+- The downloaded IPA passed a zip integrity check and its app bundle reports version `10.0.1`
+  (build `21`), minimum iOS 17.0, bundle id `dev.neosay.horizon`. SHA-256:
+  `1b4ae5c5aba132dc07917fd47d4feac509e64c4ce7fe28da6aea1768e4889275`.
 - Rust formatting, clippy and the host test suites pass. The Foundation-only Swift harnesses
   compile and pass with Swift 6.0.3. See [CHANGELOG.md](CHANGELOG.md) for the exact counts.
 - This build has no built-in Horizon registry mods: the private registry clone available to CI
@@ -66,9 +67,11 @@ Glass launcher.
   mods, resource packs and shaders can still be installed from the Mods page.
 
 ### Not verified
-- MetalFX output, frame pacing, thermal behaviour, the 60/120 FPS targets, Liquid Glass, the
-  preloader and controllers have not been run on a physical iPad here. They need the device pass
-  in [TESTING.md](TESTING.md).
+- The MetalFX crash fix compiles and links, but MetalFX output itself has not been run on a
+  physical iPad here: confirm that turning MetalFX Spatial on no longer exits the app, then
+  record the internal/output sizes. Frame pacing, thermal behaviour, the 60/120 FPS targets,
+  Liquid Glass, the preloader and controllers also need the device pass in
+  [TESTING.md](TESTING.md).
 - Mellow v3.5 has a targeted fix: its `gbuffers_skybasic` hides the vanilla disc and writes
   transparent black, so Horizon no longer adds its own enclosing cube for a pack that has that
   program. The black horizon is **not confirmed gone** without a device; run with
@@ -79,7 +82,7 @@ Glass launcher.
 - Microsoft sign-in still uses the borrowed public client ID unless `HZ_MSA_CLIENT_ID` is set.
 
 ### Install
-1. Download `IZON-10.0.0.ipa` from this release (or use the `altstore.json` source beside it).
+1. Download `IZON-10.0.1.ipa` from this release (or use the `altstore.json` source beside it).
 2. Sideload it with AltStore, SideStore, Sideloadly or TrollStore (iOS/iPadOS 17+). The IPA is
    unsigned.
 3. Import the prepared `26.3` resources. Game files can be downloaded in the app, but
