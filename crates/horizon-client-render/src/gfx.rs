@@ -7165,19 +7165,24 @@ impl Renderer {
     ) {
         self.world_post.set_sharpness(&self.device, sharpness);
         let metal_fx = metal_fx && self.world_post.supports_metalfx();
-        if metal_fx && !self.world_post.metal_fx {
-            self.world_post.retry_metalfx();
-        }
         let taa = taa && self.world_post.supports_taa() && !metal_fx;
-        self.world_post.scale = scale.clamp(0.25, 2.0);
-        self.world_post.antialias = antialias && !taa && !metal_fx;
-        self.world_post.taa = taa;
-        self.world_post.metal_fx = metal_fx;
-        self.world_post.upscale = if taa || metal_fx {
+        let scale = scale.clamp(0.25, 2.0);
+        let upscale = if taa || metal_fx {
             upscale.clamp(1.0, 4.0)
         } else {
             1.0
         };
+        // A scaler that failed at one size may work at another: a resolution-scale or
+        // upscaling change is the same fresh start as turning the switch back on.
+        let resized = self.world_post.scale != scale || self.world_post.upscale != upscale;
+        if metal_fx && (!self.world_post.metal_fx || resized) {
+            self.world_post.retry_metalfx();
+        }
+        self.world_post.scale = scale;
+        self.world_post.antialias = antialias && !taa && !metal_fx;
+        self.world_post.taa = taa;
+        self.world_post.metal_fx = metal_fx;
+        self.world_post.upscale = upscale;
     }
     /// Runs `post` over the world from now on (`None`: no pack), for the dimension `dimension`;
     /// `block_ids` gives each source state its model and fluid material ids (two values
