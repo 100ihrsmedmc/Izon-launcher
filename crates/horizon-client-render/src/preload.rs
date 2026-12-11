@@ -72,7 +72,8 @@ pub fn warning(chunks: u32) -> Option<String> {
         let (_, total) = area(radius_chunks(chunks));
         Text::tr(
             "Large preload: about %s MB on disk and %s to generate, kept after you stop. \
-             It does not change your render distance or what the shaders draw.",
+             It does not change your render distance or what the shaders draw, and only the \
+             chunks near you stay in memory.",
             &[&disk_mib(total), &duration(seconds(total))],
         )
         .plain()
@@ -83,7 +84,7 @@ pub fn warning(chunks: u32) -> Option<String> {
 pub fn estimate_text(chunks: u32) -> String {
     let (_, total) = area(radius_chunks(chunks));
     Text::tr(
-        "%s MB on disk, about %s to generate",
+        "%s MB on disk, about %s to generate; only nearby chunks stay in memory",
         &[&disk_mib(total), &duration(seconds(total))],
     )
     .plain()
