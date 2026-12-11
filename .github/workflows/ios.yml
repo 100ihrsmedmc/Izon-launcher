@@ -151,8 +151,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           # horizon-mods is private: a fork without access builds without the built-in mods
-          # instead of failing here.
-          if git clone --depth 1 https://github.com/horizon-rust/horizon-mods "$RUNNER_TEMP/horizon-mods" 2>registry-clone.log; then
+          # instead of failing here. A clone can also lack scripts/native_compat.py (the registry
+          # ships only its compiled form in some trees); without it the registry cannot be read,
+          # so build without the built-in mods rather than fail the IPA.
+          if git clone --depth 1 https://github.com/horizon-rust/horizon-mods "$RUNNER_TEMP/horizon-mods" 2>registry-clone.log \
+             && [ -f "$RUNNER_TEMP/horizon-mods/scripts/native_compat.py" ]; then
             feature=$(python3 ios/registry_mods.py --registry "$RUNNER_TEMP/horizon-mods" --out ios/registry-out \
               2> >(tee registry-mods.log >&2))
             echo "HZ_MODS_FEATURE=$feature" >> "$GITHUB_ENV"
@@ -161,7 +164,7 @@ jobs:
               print('content:', len(r['content']), 'left out:', len(r['left_out']))"
           else
             echo "HZ_MODS_FEATURE=0" >> "$GITHUB_ENV"
-            echo "::warning title=Mods registry::horizon-rust/horizon-mods is not reachable (private); building without the built-in mods."
+            echo "::warning title=Mods registry::horizon-rust/horizon-mods is not reachable or lacks its Python scripts; building without the built-in mods."
             cat registry-clone.log >&2
             # project.yml points at both folders; empty ones keep the resource copy from failing.
             mkdir -p ios/registry-out/Registry ios/registry-out/native-content
