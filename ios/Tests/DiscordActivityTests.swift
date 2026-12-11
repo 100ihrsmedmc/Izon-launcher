@@ -11,6 +11,9 @@ struct DiscordActivityTests {
         precondition(full?.state == "Java Edition 26.3")
         precondition(full?.start == started)
         precondition(full?.largeImage == "izon")
+        precondition(
+            DiscordActivityBuilder(mode: "Singleplayer").makeActivity()?.state
+                == "Java Edition 26.3 · Singleplayer")
 
         builder.shareWorld = false
         builder.shareMode = false

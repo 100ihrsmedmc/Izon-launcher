@@ -42,6 +42,9 @@ struct DiscordActivityBuilder {
     var shareServer = false
     var world: String?
     var server: String?
+    /// Singleplayer or multiplayer; the launcher does not know the world's Survival/Creative
+    /// rule, which lives in the world and stays with the game.
+    var mode: String?
     var started: Date?
 
     func makeActivity() -> DiscordActivity? {
@@ -56,6 +59,9 @@ struct DiscordActivityBuilder {
         var stateLine: String?
         if shareMode {
             var line = "Java Edition 26.3"
+            if let mode, !mode.isEmpty {
+                line += " · \(mode)"
+            }
             if shareServer, let server, !server.isEmpty {
                 line += " · \(server.prefix(64))"
             }

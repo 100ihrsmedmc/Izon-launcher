@@ -2,6 +2,47 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 10.0.0 (2026-12-11)
+
+### Added
+- **MetalFX Spatial upscaling**, a real path on Apple Metal: an `MTLFXSpatialScaler` reads the
+  world colour texture through wgpu's Metal HAL and encodes into the same command buffer. It is
+  offered only where `MTLFXSpatialScalerDescriptor.supportsDevice` and the OS availability check
+  agree; unsupported devices, formats and sizes keep TAA or native rendering. Render Resolution,
+  Native Resolution and Upscaling Sharpness apply to it. MetalFX Temporal is shown as
+  unavailable with the reason (no per-pixel motion texture); it is not faked.
+- **Shader View Distance** (0 = Auto), separate from Shader Shadow Distance and Chunk Detail
+  Distance. Sections inside the tier take the pack's terrain program and its shadow pass; sections
+  past it stay visible through Horizon's plain terrain pipelines. The world render distance and
+  fog are unchanged.
+- **Living World Cache**: clean unloaded columns stay resident in a byte-budgeted LRU cache
+  (`HORIZON_LIVING_CACHE_MIB` overrides the budget), with eviction, hit/miss/eviction counters and
+  a clear on every world or dimension change.
+- **Chunk preloading** from Video Settings: 1,000–100,000 chunks, a warning above 10,000,
+  pause/resume/cancel, and a hosted-world-only rule. It runs without cheats and never keeps every
+  pregenerated column in RAM.
+- **Hardware input**: Bluetooth game controllers through GameController.framework feed the game's
+  existing `pad.rs` bindings; hardware keyboards and pointing devices keep working.
+- **Discord account linking**: OAuth2 with PKCE, profile (username/avatar), privacy switches and
+  Keychain tokens. Rich Presence is built as a local activity (version, singleplayer or
+  multiplayer, session duration; Survival/Creative stays with the game) behind a publisher
+  seam; iOS has no unauthenticated Discord RPC, so nothing is published without the Discord
+  Social SDK.
+- **Apple capability detection** and safe fallbacks in `apple.rs`, plus the Liquid Glass launcher
+  with its iOS 17 material fallback.
+
+### Fixed
+- The Quality page no longer shows Render Resolution and MetalFX Temporal twice when the device
+  offers MetalFX: the read-only rows live only in the MetalFX group.
+
+### Not verified
+- MetalFX output, frame pacing, thermal behaviour, the 60/120 FPS targets and Liquid Glass have not
+  been run on a physical iPad in this environment; CI builds and unit-tests the host paths.
+- Mellow v3.5's black polygon is **not confirmed fixed**. A device run with `HORIZON_PACK_DIAG=1`
+  is still needed; no pack assets are available here.
+- Temporal upscaling and frame generation remain off: the renderer writes no motion vectors, and
+  FSR 3.1 frame generation stays gated off on iOS.
+
 ## 6.0.0 (2026-12-05)
 
 ### Added

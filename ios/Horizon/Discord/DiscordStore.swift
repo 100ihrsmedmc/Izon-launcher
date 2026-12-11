@@ -217,6 +217,7 @@ final class DiscordStore: ObservableObject {
             shareServer: shareServer,
             world: currentWorld,
             server: currentServer,
+            mode: currentServer == nil ? "Singleplayer" : "Multiplayer",
             started: sessionStarted).makeActivity() : nil
         activity = built
         Task { await presence.set(built) }

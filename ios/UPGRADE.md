@@ -1,6 +1,6 @@
 # IZON upgrade: audit, architecture, and verification
 
-> **6.1.0 status:** IZON is the single launcher. AIR is not shipped. The Nearby page is back on
+> **10.0.0 status:** IZON is the single launcher. AIR is not shipped. The Nearby page is back on
 > Network.framework over Wi-Fi and Wi-Fi peer-to-peer (AWDL); Bluetooth is still not an IP
 > transport on iOS. Physical-device checks remain listed in §7.
 
@@ -173,7 +173,7 @@ benchmarks that remain.
 | In-process control bridge (Rust) | Implemented; compiles in the iOS CI job (host toolchain cannot build `cfg(ios)`) |
 | Performance monitor/analyser/apply | Implemented; analyser tested on synthetic measurements |
 | Nearby discovery/host/join/proxy | Implemented on Network.framework (Wi-Fi + AWDL); policy tested, device join pending |
-| Discord account linking (OAuth2 + PKCE) | Implemented; OAuth/SHA-256 tests in CI; linking verified on device |
+| Discord account linking (OAuth2 + PKCE) | Implemented; OAuth/SHA-256 tests in CI; a live device link is not recorded in this repository |
 | Discord application ID and redirect | Verified against Discord: the token endpoint accepts the client and `izon://discord-callback` with PKCE, returning `invalid_grant` for a fake code |
 | Discord Rich Presence | Awaiting Discord Social SDK; iOS requires the SDK and account linking, not desktop RPC |
 | Bluetooth transport | Blocked by iOS (no public IP-over-Bluetooth); documented, not claimed |

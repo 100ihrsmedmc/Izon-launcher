@@ -3,7 +3,7 @@
 IZON is a fork of Horizon's unofficial iOS port, built and named IZON: the Rust game as a static
 library (`crates/horizon-ios`), with a SwiftUI launcher in Liquid Glass (iOS 26; a material fallback
 from iOS 17) and touch controls. Upstream code, its MIT licence and attribution are unchanged; only
-the app's display name and the launcher's title say IZON. The current build is IZON 6.0.0.
+the app's display name and the launcher's title say IZON. The current build is IZON 10.0.0.
 
 ## Nearby play
 
@@ -145,8 +145,8 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
 
 ## Not done yet
 
-- Controllers (GameController.framework): gilrs has no iOS backend, so `controllers` is off.
-- Horizon's extras (Discord, friends, heartbeat) are off.
+- Controllers: the Swift layer reads GameController.framework (Bluetooth controllers included) and sends the game's control lines, so the existing `pad.rs` bindings work. The Rust gilrs backend stays off on iOS because gilrs has no iOS backend. A physical-controller pass is still needed.
+- Horizon's extras: Discord account linking is on, with the profile and privacy switches; Rich Presence is prepared but not published (see [Discord](#discord)). Friends and heartbeat are off.
 - Quitting the game: iOS can't end an app programmatically, so winit ignores the request to stop
   its loop, and the app stays on the game's view. [Quitting the game](#quitting-the-game) below has
   what the code does and what a return to the launcher would take.
@@ -161,9 +161,10 @@ cd ios && xcodegen generate && open Horizon.xcodeproj
   ([AZURE_APP.md](AZURE_APP.md)). The code path, the device code request and the error texts are
   tested; a live account has not been tried on a device.
 - What has been checked on a device: Mods > Horizon loads on an iPad Pro 11-inch M4, iPadOS 27.0
-  (5.0.0). The 6.0.0 icon, preloader retry and shadow-distance changes still need a device pass;
-  live Microsoft sign-in, a full game-file download and gameplay remain unverified. CI builds the
-  app and runs the Swift tests. The device checklist is [TESTING.md](TESTING.md).
+  (5.0.0). The 10.0.0 MetalFX, shader view-distance, living-cache, preloader, Liquid Glass, controller and Discord changes still need a device pass;
+  live Microsoft sign-in, a full game-file download and gameplay remain unverified. When the iOS
+  workflow runs (on `ios-port`, a version tag or a matching pull request), it builds the app and
+  runs the Swift tests. The device checklist is [TESTING.md](TESTING.md).
 
 ## Quitting the game
 

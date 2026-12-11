@@ -35,8 +35,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.neosay.horizon
         PRODUCT_NAME: Horizon
-        MARKETING_VERSION: "6.1.0"
-        CURRENT_PROJECT_VERSION: "10"
+        MARKETING_VERSION: "10.0.0"
+        CURRENT_PROJECT_VERSION: "20"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_OBJC_BRIDGING_HEADER: Horizon/Bridge/Horizon-Bridging-Header.h
         HEADER_SEARCH_PATHS: $(SRCROOT)/Horizon/Bridge

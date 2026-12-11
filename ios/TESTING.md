@@ -41,7 +41,7 @@ that failed.
 
 | # | Do | Expect |
 |---|---|---|
-| 1.1 | Sideload the IPA | Home screen shows **IZON** with the blue Z/arrow icon; the launcher's top bar and heading read IZON; bundle `dev.neosay.horizon`, version 6.0.0 (9) |
+| 1.1 | Sideload the IPA | Home screen shows **IZON** with the blue Z/arrow icon; the launcher's top bar and heading read IZON; bundle `dev.neosay.horizon`, version 10.0.0 (20) |
 | 1.2 | Launch cold, first time after install | The launcher appears within a few seconds, no white or black screen first; Play says “Files needed”; Settings and Play both offer «Файлы игры» |
 | 1.3 | Kill from the app switcher, relaunch | Settings and the touch layout are as you left them (`Library/Horizon/launcher.json`, `controls-v2.json`) |
 | 1.4 | Change a setting, kill, relaunch | It survived |
@@ -74,11 +74,28 @@ player sets in Horizon Graphics stays.
 | # | Do | Expect |
 |---|---|---|
 | 3.1 | Settings page | No performance-mode or frame-generation switch: its subtitle points at Esc → Options → Horizon Graphics |
-| 3.2 | In game: Options → Horizon Graphics → Performance preset, then Advanced → resolution scale 75, frame generation FSR 3.1 | The world draws at 75% and frames are interpolated; the game's own pages show the values |
+| 3.2 | In game: Options → Horizon Graphics → Performance preset, then Advanced → resolution scale 75 | The world draws at 75%; the game's own pages show the value. Frame Generation is off on iOS and its row says why |
 | 3.3 | Restart the app and open Horizon Graphics again | Every value from 3.2 is still there |
 | 3.4 | Compare `Documents/game/horizon-graphics.txt` before and after a launch from the launcher | The launcher changed no line of it |
 
 Record: the file before and after, and any setting the game failed to keep.
+
+### 3b. 10.0.0 graphics: MetalFX, shader tiers and preloading
+
+| # | Do | Expect |
+|---|---|---|
+| 3.5 | Open Quality on a device that offers MetalFX | The MetalFX Spatial switch and a MetalFX group (Render Resolution, MetalFX Temporal) appear once — no duplicated rows. Turn it on at Quality | The world renders smaller and the output fills the screen; Render Resolution reads the internal and output sizes. Record them |
+| 3.6 | Set Resolution Scale 75, then Upscaling Sharpness 0 and 100 | The output follows 75%; sharpness changes visibly; no black frame and no stall |
+| 3.7 | Turn MetalFX off, then on again | The game returns to TAA/native and back without a black frame; the choice survives a restart |
+| 3.8 | On a device that does not offer MetalFX | No MetalFX switch or group; no crash; TAA/native runs |
+| 3.9 | Read the MetalFX Temporal row | It says Unavailable with the motion-vector reason and cannot be selected |
+| 3.10 | With a shader pack: Shader Render Distance 8, Shader Shadow Distance 4, Chunk Detail Distance 6, world render distance 16 | Chunks 0–8 use the pack's terrain and shadows; chunks 8–16 stay visible on Horizon's plain path; changing one distance does not change the others; fog and the world edge are unchanged |
+| 3.11 | In a hosted world, set Preload Chunks 1,000 and turn preloading on | The status row counts up; pause, resume and cancel work; no cheats are required; the world stays playable |
+| 3.12 | Set Preload Chunks above 10,000 | A warning shows the estimated disk and time; the game does not keep every pregenerated column in RAM |
+| 3.13 | Join someone else's LAN world and open Preloading | The switch is blocked with “Only in a world you host…” |
+
+Record: the internal/output sizes, whether 3.5 duplicated a row, the frame-time samples at the two
+shader tiers, and the preload counts reached before pause/cancel.
 
 ### 4. Game startup and shutdown
 
@@ -171,8 +188,21 @@ whether 9.5's far tiles differ.
 | # | Do | Expect |
 |---|---|---|
 | 10.1 | Home screen | The blue Z/arrow icon fills the icon mask; no white border and no clipped arrow |
-| 10.2 | Launcher's title/About | Version 6.0.0 (9) |
+| 10.2 | Launcher's title/About | Version 10.0.0 (20) |
 | 10.3 | Settings → General → iPad/iPhone Storage → IZON | The icon and version match the installed IPA |
+
+### 11. Controllers and Discord (10.0.0)
+
+| # | Do | Expect |
+|---|---|---|
+| 11.1 | Pair a Bluetooth controller before launching, then Play | Movement, look, jump, attack, use and the menu button reach the game through `pad.rs`; the touch overlay does not fight the controller |
+| 11.2 | Disconnect and reconnect the controller mid-game | Input stops cleanly and returns; no key stays held |
+| 11.3 | Settings → Discord → Link | Discord's own page opens; after authorising, the launcher shows the username and avatar; the app never asks for the password |
+| 11.4 | Toggle each privacy switch, then play | The prepared activity contains only the allowed fields; the launcher does not claim the status was published (no Social SDK in this build) |
+| 11.5 | Unlink Discord | The profile disappears and the tokens are revoked; no Discord token remains in the Keychain |
+
+Record: the controller model and connection type, which bindings differed from `pad.rs`, and
+whether 11.4's privacy switches changed the prepared activity as expected.
 
 ## Reporting
 
