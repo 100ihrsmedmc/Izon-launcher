@@ -641,7 +641,19 @@ impl Post {
                     // revision did for storage support) made the descriptor disagree with
                     // the texture and crashed inside MetalFX on device.
                     let output_format = self.format;
-                    let texture = make_tex("MetalFX output", output, output_format, sampled);
+                    // Render-target is what the spatial scaler asks for; shader-write is
+                    // added where the format allows it (BGRA8 storage is an optional
+                    // WebGPU feature). The scaler's own usage check below rejects a
+                    // texture that still lacks a required bit.
+                    let mut usage = sampled;
+                    if !matches!(
+                        output_format,
+                        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+                    ) || device.features().contains(wgpu::Features::BGRA8UNORM_STORAGE)
+                    {
+                        usage |= wgpu::TextureUsages::STORAGE_BINDING;
+                    }
+                    let texture = make_tex("MetalFX output", output, output_format, usage);
                     match super::metalfx::SpatialScaler::new(
                         device,
                         &color_texture,
