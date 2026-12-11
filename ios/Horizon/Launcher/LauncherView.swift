@@ -66,7 +66,7 @@ struct LauncherView: View {
         }
         .sheet(isPresented: $showSignIn) { SignInView().presentationDetents([.large]) }
         .sheet(isPresented: $showGameFiles) {
-            GameFilesView().environmentObject(model.gameFiles).presentationDetents([.large])
+            GameFilesView(files: model.gameFiles).presentationDetents([.large])
         }
         .sheet(isPresented: $showFrameRate) {
             FrameRatePrompt().environmentObject(model.settings).presentationDetents([.medium])

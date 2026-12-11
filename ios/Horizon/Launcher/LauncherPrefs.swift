@@ -12,6 +12,8 @@ struct LauncherPrefs: Codable {
     var cursorSpeed: Double = 1.4
     var cursorScale: Double = 1.5
     var lastWorld: String = ""
+    /// Optional horizon-prepare service address; empty means Download + Import.
+    var prepareService: String = ""
     /// Performance mode: the world renders at 75 % and rises to 100 % while the frame rate holds.
     var performanceMode: Bool = true
     /// FSR 3.1 frame interpolation: every second frame is made from its neighbours.
@@ -57,6 +59,7 @@ struct LauncherPrefs: Codable {
         cursorSpeed = try c.decodeIfPresent(Double.self, forKey: .cursorSpeed) ?? cursorSpeed
         cursorScale = try c.decodeIfPresent(Double.self, forKey: .cursorScale) ?? cursorScale
         lastWorld = try c.decodeIfPresent(String.self, forKey: .lastWorld) ?? lastWorld
+        prepareService = try c.decodeIfPresent(String.self, forKey: .prepareService) ?? prepareService
         performanceMode = try c.decodeIfPresent(Bool.self, forKey: .performanceMode) ?? performanceMode
         frameGeneration = try c.decodeIfPresent(Bool.self, forKey: .frameGeneration) ?? frameGeneration
         thermalGuard = try c.decodeIfPresent(Bool.self, forKey: .thermalGuard) ?? thermalGuard

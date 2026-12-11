@@ -71,6 +71,7 @@ final class AppBridge {
         window.isHidden = false
         controlsWindow = window
         watchDisplayRate()
+        startHeat()
     }
 
     private var rateObservers: [NSObjectProtocol] = []
@@ -96,6 +97,7 @@ final class AppBridge {
     }
 
     private var heatLimited = false
+    private var heatObserver: NSObjectProtocol?
 
     private func applyHeat() {
         guard let settings = gameModel?.settings else { return }
@@ -131,6 +133,16 @@ final class AppBridge {
         launcher.status = reason.map { String(localized: "The game did not start: \($0)") }
             ?? String(localized: "The game did not start. Log: Files → IZON → logs.")
         showLauncher()
+    }
+
+    private func startHeat() {
+        guard heatObserver == nil else { return }
+        heatObserver = NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { AppBridge.shared.applyHeat() }
+        }
+        applyHeat()
     }
 
     private func stopHeat() {

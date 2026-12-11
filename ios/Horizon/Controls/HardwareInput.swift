@@ -195,19 +195,23 @@ final class GameControllerInput {
         }
         let move = pad.leftThumbstick
         let dead: Float = 0.22
-        key("w", move.y > dead)
-        key("s", move.y < -dead)
-        key("a", move.x < -dead)
-        key("d", move.x > dead)
+        let moveX = move.xAxis.value
+        let moveY = move.yAxis.value
+        key("w", moveY > dead)
+        key("s", moveY < -dead)
+        key("a", moveX < -dead)
+        key("d", moveX > dead)
         let look = pad.rightThumbstick
-        let magnitude = max(abs(look.x), abs(look.y))
+        let lookX = look.xAxis.value
+        let lookY = look.yAxis.value
+        let magnitude = max(abs(lookX), abs(lookY))
         if magnitude > 0.15 {
             // ProMotion fires this link up to 120 times a second: scale by the frame the link
             // measured, not by an assumed 60, or a 120 Hz screen turns twice as fast.
             let dt = link.map { min(max($0.targetTimestamp - $0.timestamp, 1.0 / 240.0), 0.1) }
                 ?? (1.0 / 60.0)
             let step = lookSpeed * dt
-            gameInput(String(format: "turn %.3f %.3f", Double(look.x) * step, Double(look.y) * step))
+            gameInput(String(format: "turn %.3f %.3f", Double(lookX) * step, Double(lookY) * step))
         }
     }
 

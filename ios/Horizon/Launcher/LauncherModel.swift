@@ -20,6 +20,9 @@ final class LauncherSettings: ObservableObject {
     var cursorScale: Double { get { prefs.cursorScale } set { prefs.cursorScale = newValue } }
     var lastWorld: String { get { prefs.lastWorld } set { prefs.lastWorld = newValue } }
     var prepareService: String { get { prefs.prepareService } set { prefs.prepareService = newValue } }
+    var performanceMode: Bool { get { prefs.performanceMode } set { prefs.performanceMode = newValue } }
+    var frameGeneration: Bool { get { prefs.frameGeneration } set { prefs.frameGeneration = newValue } }
+    var thermalGuard: Bool { get { prefs.thermalGuard } set { prefs.thermalGuard = newValue } }
 
     /// What the display and the OS allow right now.
     var frameRateDecision: FrameRateDecision {

@@ -196,7 +196,9 @@ final class ModsStore: ObservableObject {
                 registryError = "The Horizon registry is offline right now. Use Modrinth for now."
                 return
             }
-            registry = try Self.parseRegistry(data)
+            let parsed = try RegistryIndex.parse(data, game: Self.game)
+            registry = parsed.items
+            registrySkipped = parsed.skipped
         } catch {
             registryError = "The Horizon registry is unavailable right now. Use Modrinth for now."
         }

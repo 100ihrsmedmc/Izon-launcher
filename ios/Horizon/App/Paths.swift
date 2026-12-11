@@ -7,6 +7,8 @@ import Foundation
 enum Paths {
     static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     static let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+    /// Launcher breadcrumbs, where the Files app shows them (Documents/logs).
+    static let home = documents.appendingPathComponent("logs", isDirectory: true)
 
     static func ensure(_ kind: LauncherKind) {
         RuntimeProfile.of(kind).ensure()
