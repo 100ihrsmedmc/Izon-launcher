@@ -41,14 +41,19 @@ account linking and the Liquid Glass launcher.
 - Liquid Glass on iOS 26, with the material fallback on iOS 17–25.
 
 ### Verified
+- The macOS iOS workflow built, linked and packaged this release from commit `b084681`
+  ([run 48845965299](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/48845965299)).
+  Every workflow step passed, including the Swift harnesses, the Rust game library, the Xcode
+  project, the unsigned app and the IPA.
+- The downloaded IPA passed a zip integrity check and its app bundle reports version `10.0.0`
+  (build `20`), minimum iOS 17.0, bundle id `dev.neosay.horizon`.
 - Rust formatting, clippy and the host test suites pass. The Foundation-only Swift harnesses
-  compile and pass with Swift 6.0.3. The macOS iOS workflow builds the app and runs the full
-  Swift set; it has not been run for this build in this workspace. See
-  [CHANGELOG.md](CHANGELOG.md) for the exact counts.
+  compile and pass with Swift 6.0.3. See [CHANGELOG.md](CHANGELOG.md) for the exact counts.
+- This build has no built-in Horizon registry mods: the private registry clone available to CI
+  carried only compiled Python scripts, so the workflow used its no-registry fallback. Content
+  mods, resource packs and shaders can still be installed from the Mods page.
 
 ### Not verified
-- The 10.0.0 IPA has not been built in this workspace; the macOS iOS workflow is the first full
-  build and link.
 - MetalFX output, frame pacing, thermal behaviour, the 60/120 FPS targets, Liquid Glass, the
   preloader and controllers have not been run on a physical iPad here. They need the device pass
   in [TESTING.md](TESTING.md).
@@ -62,8 +67,8 @@ account linking and the Liquid Glass launcher.
 - Microsoft sign-in still uses the borrowed public client ID unless `HZ_MSA_CLIENT_ID` is set.
 
 ### Install
-1. Download the `IZON-unsigned.ipa` artifact from the latest **iOS** workflow run (or the release
-   CI publishes when a version is entered).
-2. Sideload it with AltStore, SideStore, Sideloadly or TrollStore (iOS/iPadOS 17+).
+1. Download `IZON-10.0.0.ipa` from this release (or use the `altstore.json` source beside it).
+2. Sideload it with AltStore, SideStore, Sideloadly or TrollStore (iOS/iPadOS 17+). The IPA is
+   unsigned.
 3. Import the prepared `26.3` resources. Game files can be downloaded in the app, but
    `horizon-prepare` still needs Java on a computer or the Prepare workflow.
