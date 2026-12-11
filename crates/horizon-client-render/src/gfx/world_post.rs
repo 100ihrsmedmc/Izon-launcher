@@ -17,6 +17,9 @@ const HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 struct WorldTarget {
     size: [u32; 2],
+    /// The size the upscaler shows, or `size` when nothing upscales. Kept so a resize
+    /// rebuilds the target instead of reusing an upscaler made for the old output.
+    output: [u32; 2],
     color: wgpu::TextureView,
     /// The same texture `color` views, kept for MetalFX, which reads the MTLTexture.
     color_texture: wgpu::Texture,
@@ -495,9 +498,7 @@ impl Post {
             let (size, output) = self.sizes(window);
             let upscaled = (self.taa_on || self.metalfx_on()).then_some(output);
             if self.target.as_ref().is_some_and(|t| {
-                t.size == size
-                    && t.taa.as_ref().map(|h| h.size) == upscaled
-                    && t.metalfx.is_some() == self.metalfx_on()
+                t.size == size && t.output == output && t.metalfx.is_some() == self.metalfx_on()
             }) {
                 break;
             }
@@ -675,6 +676,7 @@ impl Post {
             };
             WorldTarget {
                 size,
+                output: history_size.unwrap_or(size),
                 color,
                 color_texture,
                 depth,
