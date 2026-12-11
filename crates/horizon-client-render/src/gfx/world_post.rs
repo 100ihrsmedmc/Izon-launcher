@@ -582,48 +582,54 @@ impl Post {
             )
             .create_view(&Default::default());
             let group = self.bind(device, &color);
-            let taa = history_size.and_then(|output| {
-                let res = self.taa_resources.as_ref()?;
-                let history = [0, 1].map(|_| {
-                    make_tex("TAA history", output, HISTORY_FORMAT, sampled)
-                        .create_view(&Default::default())
-                });
-                let resolve = [0, 1].map(|i| {
-                    device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("Horizon TAA"),
-                        layout: &res.layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&color),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(&self.sampler),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: wgpu::BindingResource::TextureView(&history[1 - i]),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 3,
-                                resource: wgpu::BindingResource::TextureView(&depth),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 4,
-                                resource: res.uniform.as_entire_binding(),
-                            },
-                        ],
+            // MetalFX replaces TAA for this target: its history textures would never be read,
+            // and two output-size pictures are what a small GPU notices.
+            let taa = if self.metalfx_on() {
+                None
+            } else {
+                history_size.and_then(|output| {
+                    let res = self.taa_resources.as_ref()?;
+                    let history = [0, 1].map(|_| {
+                        make_tex("TAA history", output, HISTORY_FORMAT, sampled)
+                            .create_view(&Default::default())
+                    });
+                    let resolve = [0, 1].map(|i| {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("Horizon TAA"),
+                            layout: &res.layout,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: wgpu::BindingResource::TextureView(&color),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: wgpu::BindingResource::TextureView(&history[1 - i]),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 3,
+                                    resource: wgpu::BindingResource::TextureView(&depth),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 4,
+                                    resource: res.uniform.as_entire_binding(),
+                                },
+                            ],
+                        })
+                    });
+                    let show = [0, 1].map(|i| self.bind(device, &history[i]));
+                    Some(History {
+                        size: output,
+                        history,
+                        resolve,
+                        show,
                     })
-                });
-                let show = [0, 1].map(|i| self.bind(device, &history[i]));
-                Some(History {
-                    size: output,
-                    history,
-                    resolve,
-                    show,
                 })
-            });
+            };
             // MetalFX writes into a texture of its own at the output size, which the copy
             // pass then shows. The scaler is made here, with the textures it will read and
             // write; a device that refuses one leaves `metalfx_failed` set so the run keeps

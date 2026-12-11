@@ -244,37 +244,50 @@ pub(super) struct PackSky {
     ranges: [Range<u32>; 5],
 }
 
-impl PackSky {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let mut v = Vec::new();
+/// The sky's vertices and the ranges of the disc, the sunset fan, the stars, the void and the
+/// End's fan. `horizon_cube` adds the enclosing cube that covers the horizon and downward rays.
+fn sky_vertices(horizon_cube: bool) -> (Vec<Vertex>, [Range<u32>; 5]) {
+    let mut v = Vec::new();
+    if horizon_cube {
         horizon(&mut v);
-        disc(16.0, SKY, &mut v);
-        let sky = 0..v.len() as u32;
-        let apex = Vertex {
-            pos: [0.0; 3],
-            kind: SUNSET_APEX,
-        };
-        let rim = |i: u32| {
-            let a = i as f32 * std::f32::consts::TAU / 16.0;
-            Vertex {
-                pos: [a.sin(), a.cos(), 0.0],
-                kind: SUNSET_RIM,
-            }
-        };
-        for i in 0..16 {
-            v.extend([apex, rim(i), rim(i + 1)]);
+    }
+    disc(16.0, SKY, &mut v);
+    let sky = 0..v.len() as u32;
+    let apex = Vertex {
+        pos: [0.0; 3],
+        kind: SUNSET_APEX,
+    };
+    let rim = |i: u32| {
+        let a = i as f32 * std::f32::consts::TAU / 16.0;
+        Vertex {
+            pos: [a.sin(), a.cos(), 0.0],
+            kind: SUNSET_RIM,
         }
-        let sunset = sky.end..v.len() as u32;
-        v.extend(
-            super::stars::star_triangles()
-                .into_iter()
-                .map(|pos| Vertex { pos, kind: STAR }),
-        );
-        let stars = sunset.end..v.len() as u32;
-        disc(-4.0, VOID, &mut v);
-        let void = stars.end..v.len() as u32;
-        fan(&mut v);
-        let end_fan = void.end..v.len() as u32;
+    };
+    for i in 0..16 {
+        v.extend([apex, rim(i), rim(i + 1)]);
+    }
+    let sunset = sky.end..v.len() as u32;
+    v.extend(
+        super::stars::star_triangles()
+            .into_iter()
+            .map(|pos| Vertex { pos, kind: STAR }),
+    );
+    let stars = sunset.end..v.len() as u32;
+    disc(-4.0, VOID, &mut v);
+    let void = stars.end..v.len() as u32;
+    fan(&mut v);
+    let end_fan = void.end..v.len() as u32;
+    (v, [sky, sunset, stars, void, end_fan])
+}
+
+impl PackSky {
+    /// `horizon_cube`: draw the enclosing cube that covers the horizon and downward rays. Only
+    /// Horizon's own sky wants it; a pack's `gbuffers_skybasic` gets vanilla's disc alone, as in
+    /// Iris, where the pack's own composite draws the rest. A pack that hides that disc in its
+    /// vertex stage (Mellow v3.5 does) would otherwise paint its transparent black over the cube.
+    pub fn new(device: &wgpu::Device, horizon_cube: bool) -> Self {
+        let (v, ranges) = sky_vertices(horizon_cube);
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Shader pack sky"),
             contents: bytemuck::cast_slice(&v),
@@ -320,7 +333,7 @@ impl PackSky {
             layout,
             group,
             celestial_scratch: Mutex::new(Vec::new()),
-            ranges: [sky, sunset, stars, void, end_fan],
+            ranges,
         }
     }
 
@@ -487,5 +500,21 @@ mod tests {
         // (`14 * 64 = 896 > 886.8`); below it the cube is scaled down, not clipped.
         assert_eq!(PackSky::horizon_scale(crate::camera::depth_far(14, 2)), 1.0);
         assert!(PackSky::horizon_scale(crate::camera::depth_far(13, 2)) < 1.0);
+    }
+
+    /// Iris draws vanilla's sky disc for a pack's `gbuffers_skybasic`; the enclosing cube is
+    /// Horizon's own. Mellow v3.5 hides the disc in its vertex stage and writes transparent
+    /// black, which over the cube painted a black horizon.
+    #[test]
+    fn a_pack_skybasic_gets_the_disc_without_the_enclosing_cube() {
+        let (with_cube, _) = sky_vertices(true);
+        let (without, ranges) = sky_vertices(false);
+        assert!(with_cube.iter().any(|v| v.kind == HORIZON));
+        assert!(!without.iter().any(|v| v.kind == HORIZON));
+        let sky = &ranges[0];
+        let disc_vertices = &without[sky.start as usize..sky.end as usize];
+        assert!(!disc_vertices.is_empty());
+        assert!(disc_vertices.iter().all(|v| v.kind == SKY));
+        assert_eq!(disc_vertices[0].pos[1], 16.0);
     }
 }
