@@ -59,6 +59,16 @@ jobs:
           swiftc ios/Horizon/Account/LocalAccount.swift ios/Tests/LocalAccountTests.swift -o "$test_dir/local-account-tests"
           "$test_dir/local-account-tests"
 
+      - name: Launcher preferences tests
+        run: |
+          test_dir=$(mktemp -d)
+          swiftc ios/Horizon/Performance/FrameRatePolicy.swift \
+            ios/Horizon/Performance/OptimizationPlan.swift \
+            ios/Horizon/Launcher/LauncherPrefs.swift ios/Horizon/App/Paths.swift \
+            ios/Horizon/App/Profile.swift ios/Tests/LauncherPrefsTests.swift \
+            -o "$test_dir/launcher-prefs-tests"
+          "$test_dir/launcher-prefs-tests"
+
       - name: Launcher text is English
         run: python3 ios/check_text.py
 

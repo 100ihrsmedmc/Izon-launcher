@@ -9,7 +9,10 @@ Every run builds and runs, in this order:
 | Job | What it proves |
 |---|---|
 | Local account tests | `LocalAccountTests.swift`: name rules, trimming, persistence |
+| Launcher preferences tests | `LauncherPrefsTests.swift`: older `launcher.json` keeps its values and defaults the new keys, graphics-file edits replace one key, `options.txt` keeps the other options, and the Auto Optimize snapshot restores the exact files |
 | Launcher text is English | `ios/check_text.py`: no Cyrillic in the launcher's sources |
+| Frame rate, optimisation, assistant and nearby tests | `FrameRateTests.swift`, `OptimizationPlanTests.swift`, `PerformanceAnalysisTests.swift`, `NearbyPolicyTests.swift`: the 60/120 policy, the Auto Optimize plan and its restore, the assistant's analysis, and the Nearby privacy rules |
+| Discord tests | `DiscordOAuthTests.swift` (PKCE, token exchange/refresh, errors) and `DiscordActivityTests.swift` (privacy switches, version, mode and session time) |
 | Microsoft sign-in tests | `MicrosoftAuthTests.swift` against recorded Microsoft answers: device code request, poll pending → slow_down → success, decline, expiry, lost poll, refresh, lost refresh, cancellation, the two XSTS refusals |
 | Prepare service address tests | `PrepareServiceTests.swift`: the GitHub Prepare workflow's address and inputs |
 | Game files tests | `MinecraftFilesTests.swift` against a fake Mojang: plan of a version file, whole download, second run asks for nothing, resume from `.part`, wrong size and SHA-1, unsafe paths, cancellation, free-space check, a stalled body timing out |
