@@ -553,6 +553,31 @@ pub const SCREENSHOT_QUALITIES: [u32; 4] = [1, 2, 4, 8];
 pub fn shader_shadow_blocks(chunks: u32) -> Option<f32> {
     (chunks > 0).then_some(chunks as f32 * 16.0)
 }
+
+/// The near tier's reach in blocks for a `shader_view_distance` in chunks: `None` for Auto
+/// (0), where every section takes the pack's terrain program. Past it sections stay visible
+/// and draw through Horizon's plain terrain pipelines; the world's render distance is not
+/// changed. This is separate from [`shader_shadow_blocks`], which caps only the shadow pass.
+pub fn shader_view_blocks(chunks: u32) -> Option<f32> {
+    (chunks > 0).then_some(chunks as f32 * 16.0)
+}
+
+/// The shadow map's reach: the nearer of the shadow and view tiers, or `None` when both are
+/// Auto. The plain pipelines past the view tier sample no shadow, so the map need not cover
+/// them; capping the pack's own `shadowDistance` to the same reach keeps its samples inside
+/// the map.
+pub fn shader_shadow_reach(shadow_chunks: u32, view_chunks: u32) -> Option<f32> {
+    match (
+        shader_shadow_blocks(shadow_chunks),
+        shader_view_blocks(view_chunks),
+    ) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HdrMode {
     #[default]
@@ -990,6 +1015,11 @@ pub struct Graphics {
     /// farther sections keep the pack's lighting without shadow sampling. The render distance
     /// is not changed.
     pub shader_render_distance: u32,
+    /// Shader render distance, in chunks (0: Auto, every section uses the pack's terrain
+    /// program). Sections past it stay visible and use Horizon's lighter plain terrain
+    /// pipelines, so the world's render distance is unchanged. Separate from
+    /// `shader_render_distance`, which caps only the shadow pass.
+    pub shader_view_distance: u32,
     /// A preset another program asked for (`presetRequest:performance`, the iOS launcher's
     /// switch), applied once by `Settings::load` and cleared there. Never saved: the file holds
     /// the settings the preset produced, not the request.
@@ -1060,6 +1090,7 @@ impl Default for Graphics {
             hdr_smooth_gradients: true,
             shader_pack: String::new(),
             shader_render_distance: 0,
+            shader_view_distance: 0,
             preset_request: None,
         }
     }
@@ -1266,6 +1297,9 @@ impl Graphics {
                 "shaderRenderDistance" => {
                     g.shader_render_distance = number(g.shader_render_distance).clamp(0, 128)
                 }
+                "shaderViewDistance" => {
+                    g.shader_view_distance = number(g.shader_view_distance).clamp(0, 128)
+                }
                 "overlay" => {
                     g.overlay = match value {
                         "fps" => Overlay::Fps,
@@ -1288,7 +1322,7 @@ impl Graphics {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "preset:{}\nlodDistance:{}\ndetailDistance:{}\npreload:{}\npreloadChunks:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nmetalFx:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
+            "preset:{}\nlodDistance:{}\ndetailDistance:{}\npreload:{}\npreloadChunks:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nmetalFx:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nshaderViewDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
             self.preset.name(),
             self.lod_distance,
             self.detail_distance,
@@ -1348,6 +1382,7 @@ impl Graphics {
             self.api.name(),
             self.shader_pack,
             self.shader_render_distance,
+            self.shader_view_distance,
             bool_text(self.translucent_batching),
             bool_text(self.hdr_smooth_gradients),
             self.gpu_culling.key(),
@@ -1742,6 +1777,7 @@ mod tests {
             translucent_batching: false,
             hdr_smooth_gradients: false,
             shader_render_distance: 24,
+            shader_view_distance: 0,
             shader_pack: "Golden Hour".into(),
             // Read from the file but never written by `serialize` (there is no `autoTune` key
             // in its format), so a round trip gives the default back.
@@ -2176,6 +2212,20 @@ mod tests {
             let g2 = Graphics::parse(&serialized);
             assert_eq!(g2.shader_render_distance, value);
         }
+    }
+
+    /// The view distance is its own key: a file's shadow distance must not become a pipeline
+    /// split, and the two round-trip independently.
+    #[test]
+    fn shader_view_distance_is_separate_from_the_shadow_distance() {
+        let g = Graphics::parse("shaderRenderDistance:16\nshaderViewDistance:8");
+        assert_eq!(g.shader_render_distance, 16);
+        assert_eq!(g.shader_view_distance, 8);
+        let text = g.serialize();
+        assert!(text.contains("shaderRenderDistance:16\n"), "{text}");
+        assert!(text.contains("shaderViewDistance:8\n"), "{text}");
+        let g = Graphics::parse("shaderViewDistance:900");
+        assert_eq!(g.shader_view_distance, 128);
     }
 }
 

@@ -7,30 +7,41 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
 
 - [~] **Spatial upscaling, real path.** `crates/horizon-client-render/src/gfx/metalfx.rs`
   creates an `MTLFXSpatialScaler` with `objc2-metal-fx`, reads the world colour
-  `MTLTexture` through `wgpu::Texture::as_hal`, and encodes the upscale into the same
-  `MTLCommandBuffer` wgpu records the frame into. The post pass then copies the output
-  texture to the screen. Resolution Scale sets the output; Upscaling sets the internal
-  render size (720p internal → 1080p output at Quality).
+  `MTLTexture` through `wgpu::Texture::as_hal`, sets its input content size and colour
+  processing mode, and encodes the upscale into the same `MTLCommandBuffer` wgpu records
+  the frame into. The post pass then copies the output texture to the screen. Resolution
+  Scale sets the output; Upscaling sets the internal render size (720p internal → 1080p
+  output at Quality). Formats: BGRA8/RGBA8 (perceptual), RGBA16Unorm (linear SDR wide
+  frame) and RGBA16Float (HDR mode).
 - [~] **Capability detection and fallback.** `MTLFXSpatialScalerDescriptor.supportsDevice`
   and the OS availability check gate the path; unsupported formats/devices keep TAA or
-  native. A scaler that cannot be created sets `metalfx_failed` and logs once.
+  native. A scaler that cannot be created sets `metalfx_failed`, logs once and falls back
+  for that frame; turning the switch off and on calls `retry_metalfx` so a transient
+  failure does not disable the feature for the rest of the run.
 - [~] **Expose output/internal/native.** `MetalFX Spatial` switch, `Render Resolution`
   read-only row (internal → output at the window's Resolution Scale), and a
   `Native Resolution` button that returns Resolution Scale to 100% and Upscaling to Native.
 - [ ] **Temporal upscaling.** Not implemented. MetalFX temporal needs a per-pixel motion
   texture at render size; Horizon's world pass writes depth but no motion vectors (its TAA
   reprojects the camera only). Documented in `metalfx::TEMPORAL_MISSING`; never faked.
-- [ ] **Frame generation.** Not enabled. `MTLFXFrameInterpolatorDescriptor.supportsDevice`
-  is reported separately (iOS/macOS 26+). The existing present loop's pacing, latency and
-  history invalidation are not proven correct for interpolation, so FSR 3.1 stays gated off
-  on iOS and MetalFX interpolation is not switched on.
+- [ ] **Frame generation / MetalFX frame interpolation.** Not enabled.
+  `MTLFXFrameInterpolatorDescriptor.supportsDevice` is reported separately (iOS/macOS 26+)
+  but the feature needs depth, motion, UI and a present loop that can insert a made frame.
+  Horizon has no motion texture, and the FSR 3.1 present thread showed that a second
+  presenter stalls iOS's CAMetalLayer; FSR 3.1 stays gated off on iOS and MetalFX
+  interpolation is not switched on. The exact reason is `metalfx::FRAME_INTERPOLATOR_MISSING`
+  and is logged at renderer start. Real rendered FPS and the generated share remain separate
+  in the F3 line (`frame_generation_share`).
 
 ## 2. Rendering features
 
-- [x] **Shader Render Distance is dual rendering.** World render distance is unchanged;
-  the shader pack's shadow tier is capped by `shaderRenderDistance`, while chunks past it
-  stay visible with the pack's lighting and no shadow work. (Reconciled from v6.0.0; the
-  older code shortened the world distance instead.)
+- [x] **Shader Render Distance is dual rendering.** A new `shaderViewDistance` setting
+  (0 = Auto) splits pipelines, not the world: sections inside it take the pack's full
+  terrain program and its shadow pass; sections past it stay visible and draw through
+  Horizon's plain terrain pipelines. The world's render distance and fog are unchanged.
+  `shaderRenderDistance` remains the separate **Shader Shadow Distance**: it caps only the
+  shadow pass, and both are independent of Chunk Detail Distance. The shadow map is capped
+  by the nearer of the two, because the plain tier samples no shadow.
 - [x] **Chunk Detail Distance / far-terrain LOD.** Existing `detail_distance` + LOD path
   preserved; `detail_distance` remains its own setting (not merged into shader distance).
 - [x] **Living World Cache.** Bounded resident-chunk cache with a memory budget and
@@ -53,8 +64,12 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
 
 ## 3. Validation in this environment
 
-- Rust: `cargo check`, `cargo test`, `cargo fmt --check`, `cargo clippy` on the touched
-  crates (Linux host).
+- Rust: `cargo check --all-targets` for `horizon-client-render` and `horizon-client`,
+  `cargo test -p horizon-client-render --lib` (2,393 tests) and
+  `cargo test -p horizon-client --lib` (after installing `libudev-dev` and `libasound2-dev`),
+  `cargo fmt --check` on the touched crates (Linux host).
+- `cargo clippy -D warnings` is blocked on this host by a pre-existing unknown lint in
+  `horizon-core` (`clippy::chunks_exact_to_as_chunks`); it is unrelated to these changes.
 - Swift/iOS: no Xcode or Apple SDK here, so the Swift changes are syntax-reviewed only and
   must be built on a Mac. No Metal device here, so MetalFX is compiled only for non-Apple
   hosts; the Apple path is type-checked by CI on macOS when available.

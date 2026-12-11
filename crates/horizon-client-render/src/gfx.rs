@@ -295,6 +295,7 @@ mod frame_gen;
 mod gpu_culling;
 mod metalfx;
 pub use metalfx::{
+    FRAME_INTERPOLATOR_MISSING as METALFX_FRAME_INTERPOLATOR_MISSING,
     ResolutionPlan as MetalFxPlan, TEMPORAL_MISSING as METALFX_TEMPORAL_MISSING,
     frame_interpolator_supported as metalfx_frame_interpolator_supported,
     offered as metalfx_offered,
@@ -950,8 +951,11 @@ pub struct Frame<'a> {
     pub distance: f32,
     /// Full-detail terrain distance in blocks; distant LODs bypass the cave graph.
     pub detail_distance: f32,
-    /// Shader render distance in chunks (0 = Auto: use pack's setting)
+    /// Shader shadow distance in chunks (0 = Auto: the pack's own `shadowDistance`).
     pub shader_render_distance: u32,
+    /// Shader render distance in chunks (0 = Auto: every section uses the pack's terrain
+    /// program). Past it sections stay visible through the plain terrain pipelines.
+    pub shader_view_distance: u32,
     /// `Camera.depthFar`: the far plane (`crate::camera::depth_far`).
     pub depth_far: f32,
     pub underwater: bool,
@@ -4950,7 +4954,7 @@ impl Renderer {
         let world_post = world_post::Post::new(&device, frame_format);
         metalfx::record_offer(world_post.supports_metalfx());
         log::info!(
-            "Horizon renderer: MetalFX spatial {}, frame interpolation {} (not enabled: no motion texture / present-loop integration); FSR 3.1 frame generation {}",
+            "Horizon renderer: MetalFX spatial {}, frame interpolation {} (not enabled: {}); FSR 3.1 frame generation {}",
             if world_post.supports_metalfx() {
                 "offered"
             } else {
@@ -4961,6 +4965,7 @@ impl Renderer {
             } else {
                 "unavailable"
             },
+            METALFX_FRAME_INTERPOLATOR_MISSING,
             if frame_generation_offered() {
                 "available"
             } else {
@@ -7160,6 +7165,9 @@ impl Renderer {
     ) {
         self.world_post.set_sharpness(&self.device, sharpness);
         let metal_fx = metal_fx && self.world_post.supports_metalfx();
+        if metal_fx && !self.world_post.metal_fx {
+            self.world_post.retry_metalfx();
+        }
         let taa = taa && self.world_post.supports_taa() && !metal_fx;
         self.world_post.scale = scale.clamp(0.25, 2.0);
         self.world_post.antialias = antialias && !taa && !metal_fx;
@@ -8745,13 +8753,13 @@ impl Renderer {
             "the walk reads the graph GPU culling was given"
         );
 
-        // The shader distance in blocks (0: every section is the shader's, as with Auto).
-        // This is not the world's render distance: the walk above still lists every chunk
-        // the render distance covers. Sections past it keep drawing, through the plain
+        // The shader view distance in blocks (0: every section is the shader's, as with
+        // Auto). This is not the world's render distance: the walk above still lists every
+        // chunk the render distance covers. Sections past it keep drawing, through the plain
         // pipelines below, while the near ones take the pack's terrain program and its
         // shadow pass.
         let shader_blocks = if pack_terrain {
-            crate::graphics::shader_shadow_blocks(frame.shader_render_distance).unwrap_or(0.0)
+            crate::graphics::shader_view_blocks(frame.shader_view_distance).unwrap_or(0.0)
         } else {
             0.0
         };
@@ -8790,15 +8798,20 @@ impl Renderer {
             // Distance: lowering mesh detail must not shorten shadows.
             let radius = (frame.distance / 16.0) as i32;
 
-            // The shadow pass reaches only the near tier: past the shader distance nothing
-            // samples a shadow, so nothing there needs casting into the map.
-            let shadow_reach =
-                match crate::graphics::shader_shadow_blocks(frame.shader_render_distance) {
-                    Some(blocks) if pack_terrain => {
-                        Some(v.distance.map_or(blocks, |d| d.min(blocks)))
-                    }
-                    _ => v.distance,
-                };
+            // The shadow pass reaches only the near tier: past the shadow distance nothing
+            // samples a shadow, and past the shader view distance the plain pipelines draw
+            // no shadow at all. The nearer of the two caps the map; Auto leaves both alone.
+            let shadow_reach = if pack_terrain {
+                match crate::graphics::shader_shadow_reach(
+                    frame.shader_render_distance,
+                    frame.shader_view_distance,
+                ) {
+                    Some(blocks) => Some(v.distance.map_or(blocks, |d| d.min(blocks))),
+                    None => v.distance,
+                }
+            } else {
+                v.distance
+            };
 
             let light = ShadowCull {
                 light: shadow_box(v),
@@ -11245,7 +11258,7 @@ impl Renderer {
             }
             // The far sections' solid quads, in the pipelines vanilla draws them with:
             // opaque then cutout, as the sections within the shader distance on Metal.
-            if self.vanilla_solid > 0 && pack_terrain && frame.shader_render_distance > 0 {
+            if self.vanilla_solid > 0 && pack_terrain && frame.shader_view_distance > 0 {
                 pass.split(self.own_timing.as_mut(), "vanilla solid terrain");
                 pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
                 pass.set_bind_group(0, &self.group, &[]);
@@ -11823,7 +11836,7 @@ impl Renderer {
             // Sections outside the shader distance, after the shader's translucent ones
             // (their water is blended over it), from their own list: a flat frame draws
             // the shader's through its tables, not an indirect buffer.
-            if self.vanilla_translucent > 0 && pack_terrain && frame.shader_render_distance > 0 {
+            if self.vanilla_translucent > 0 && pack_terrain && frame.shader_view_distance > 0 {
                 pass.split(self.own_timing.as_mut(), "vanilla translucent terrain");
                 pass.stage(self.own_timing.as_mut(), "vanilla translucent terrain");
                 pass.set_pipeline(&self.translucent);
@@ -13209,7 +13222,8 @@ mod tests {
         use super::*;
 
         let at = |blocks: f64| (blocks * blocks).to_bits();
-        let shader = 8.0 * 16.0;
+        let shader = crate::graphics::shader_view_blocks(8).unwrap();
+        assert_eq!(crate::graphics::shader_view_blocks(0), None);
         assert!(!beyond_shader_distance(at(64.0), shader));
         assert!(!beyond_shader_distance(at(128.0), shader));
         assert!(beyond_shader_distance(at(160.0), shader));
@@ -13220,13 +13234,15 @@ mod tests {
         );
     }
 
-    /// The shader distance never shortens the shader's reach: it is a shadow distance, in
-    /// blocks (16 to a chunk), and Auto (0) leaves the pack's own.
+    /// The shadow distance caps only the shadow pass, in blocks (16 to a chunk), and Auto
+    /// (0) leaves the pack's own. It is not the view distance that chooses a pipeline.
     #[test]
-    fn the_shader_distance_caps_shadows_only() {
+    fn the_shader_shadow_distance_caps_shadows_only() {
         assert_eq!(crate::graphics::shader_shadow_blocks(0), None);
         assert_eq!(crate::graphics::shader_shadow_blocks(8), Some(128.0));
         assert_eq!(crate::graphics::shader_shadow_blocks(16), Some(256.0));
+        assert_eq!(crate::graphics::shader_view_blocks(8), Some(128.0));
+        assert_eq!(crate::graphics::shader_view_blocks(0), None);
     }
 
     #[test]

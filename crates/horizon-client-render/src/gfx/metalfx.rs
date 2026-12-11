@@ -96,6 +96,13 @@ pub const TEMPORAL_MISSING: &str = "MetalFX temporal upscaling needs a per-pixel
     texture and depth at the render size. Horizon's world pass writes depth but no motion \
     texture (its TAA reprojects the camera only), so temporal scaling stays unavailable.";
 
+/// Why MetalFX frame interpolation is not enabled even where the OS and GPU offer it.
+pub const FRAME_INTERPOLATOR_MISSING: &str = "MetalFX frame interpolation needs a motion \
+    texture, depth, and a present loop that can show a made frame between two real ones. \
+    Horizon's world pass has no motion texture, and iOS's CAMetalLayer is owned by the \
+    UIApplicationMain frame loop; the FSR 3.1 present thread already showed that presenting \
+    from a second thread stalls the surface. It stays off instead of risking the frame loop.";
+
 /// The spatial scaler for one output size. Dropping it releases the MetalFX object.
 pub struct SpatialScaler {
     #[cfg(target_vendor = "apple")]
@@ -171,6 +178,10 @@ mod imp {
             wgpu::TextureFormat::Bgra8Unorm => MTLPixelFormat::BGRA8Unorm,
             wgpu::TextureFormat::Rgba8Unorm => MTLPixelFormat::RGBA8Unorm,
             wgpu::TextureFormat::Rgba16Float => MTLPixelFormat::RGBA16Float,
+            // The wide frame HDR draws into when Smooth Gradients is on. MetalFX either
+            // accepts it or `newSpatialScalerWithDevice` returns nil; the caller then keeps
+            // Horizon's copy path rather than presenting an unprocessed picture.
+            wgpu::TextureFormat::Rgba16Unorm => MTLPixelFormat::RGBA16Unorm,
             _ => return None,
         })
     }
@@ -236,13 +247,15 @@ mod imp {
                 descriptor.setInputHeight(input[1] as usize);
                 descriptor.setOutputWidth(output_size[0] as usize);
                 descriptor.setOutputHeight(output_size[1] as usize);
-                descriptor.setColorProcessingMode(
-                    if color_format == wgpu::TextureFormat::Rgba16Float {
+                descriptor.setColorProcessingMode(match color_format {
+                    // HDR values go past 1.0; MetalFX's HDR mode tone maps them reversibly.
+                    wgpu::TextureFormat::Rgba16Float => MTLFXSpatialScalerColorProcessingMode::HDR,
+                    // The wide SDR frame stays in [0, 1], but is linear, not sRGB.
+                    wgpu::TextureFormat::Rgba16Unorm => {
                         MTLFXSpatialScalerColorProcessingMode::Linear
-                    } else {
-                        MTLFXSpatialScalerColorProcessingMode::Perceptual
-                    },
-                );
+                    }
+                    _ => MTLFXSpatialScalerColorProcessingMode::Perceptual,
+                });
             }
             let raw = unsafe { descriptor.newSpatialScalerWithDevice(&raw_device) }?;
             // Fail early if the textures wgpu made cannot carry the usages MetalFX needs;
@@ -250,6 +263,8 @@ mod imp {
             let color_hal = unsafe { color.as_hal::<wgpu::hal::api::Metal>() }?;
             let output_hal = unsafe { output.as_hal::<wgpu::hal::api::Metal>() }?;
             unsafe {
+                raw.setInputContentWidth(input[0] as usize);
+                raw.setInputContentHeight(input[1] as usize);
                 raw.setColorTexture(Some(color_hal.raw_handle()));
                 raw.setOutputTexture(Some(output_hal.raw_handle()));
             }

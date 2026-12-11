@@ -160,8 +160,10 @@ Use a pack that casts shadows (Mellow or another), with render distance 16.
 | 9.3 | Change it while in a world | The pack reloads once; no crash; the value survives a restart |
 | 9.4 | Record frame time at 8 and 16 in the same place | A repeatable difference. Do not report an fps number without the device, pack and scene |
 | 9.5 | Turn far terrain (LOD) on and look at the far tiles | Optional far LOD tiles still use the plain pipelines; regular chunks use the pack. This is the known exception |
+| 9.6 | Set **Shader Render Distance** to 8 chunks with render distance 16 | Chunks inside 8 use the pack's full program and shadows; chunks from 8 to 16 stay visible on Horizon's plain path. The world is not cut off and the fog is unchanged |
+| 9.7 | Set Shader Render Distance to Auto, then 16 | Auto returns every chunk to the pack; 16 leaves the whole 16-chunk world on the pack, with only Shader Shadow Distance capping shadows |
 
-Record: pack name and version, render distance, shadow distance, the two frame-time samples and
+Record: pack name and version, render distance, both shader distances, the two frame-time samples and
 whether 9.5's far tiles differ.
 
 ### 10. Icon and version

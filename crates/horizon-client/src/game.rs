@@ -9634,6 +9634,7 @@ impl Game<'_> {
             distance,
             detail_distance: (self.full_detail_chunks() * 16) as f32,
             shader_render_distance: self.settings.horizon.shader_render_distance,
+            shader_view_distance: self.settings.horizon.shader_view_distance,
             depth_far,
             underwater,
             water_plane: if title

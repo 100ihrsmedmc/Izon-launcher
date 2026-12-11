@@ -239,9 +239,11 @@ impl Game<'_> {
             self.all_sections_changed();
         }
         // The shadow distance is baked into the pack's `shadowDistance` as it loads: a change
-        // drops the pack so the next frame loads it again with the new near tier.
-        let shadow_blocks = horizon_client_render::graphics::shader_shadow_blocks(
+        // drops the pack so the next frame loads it again with the new near tier. The shader
+        // view distance caps it too, because the plain tier past that line samples no shadow.
+        let shadow_blocks = horizon_client_render::graphics::shader_shadow_reach(
             self.settings.horizon.shader_render_distance,
+            self.settings.horizon.shader_view_distance,
         )
         .unwrap_or(0.0);
         if self.native_shaders.shadow_blocks != shadow_blocks {

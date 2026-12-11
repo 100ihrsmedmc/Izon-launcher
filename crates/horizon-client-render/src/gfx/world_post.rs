@@ -690,6 +690,13 @@ impl Post {
         self.metal_fx_available
     }
 
+    /// Lets the next frame try MetalFX again after an earlier scaler creation failed.
+    /// The settings switch calls this when it is turned back on, so a transient failure
+    /// (a resize, a memory spike) does not disable the feature for the rest of the run.
+    pub fn retry_metalfx(&mut self) {
+        self.metalfx_failed = false;
+    }
+
     /// The Upscaling Sharpness setting, 0..=1: rebuilds the sharpen pipeline when it changed.
     pub fn set_sharpness(&mut self, device: &wgpu::Device, sharpness: f32) {
         let sharpness = sharpness.clamp(0.0, 1.0);

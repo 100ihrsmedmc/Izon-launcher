@@ -691,6 +691,8 @@
   "Shows a made-up frame between each two real ones: smoother, a little more lag.": "Shows a made-up frame between each two real ones: smoother, a little more lag.",
   "Shader Shadow Distance": "Shader Shadow Distance",
   "Shadows this far; farther chunks keep the pack's light without shadow work.": "Shadows this far; farther chunks keep the pack's light without shadow work.",
+  "Shader Render Distance": "Shader Render Distance",
+  "Chunks this far use the pack's full program; farther ones draw plain.": "Chunks this far use the pack's full program; farther ones draw plain.",
   "Shadow Cache": "Shadow Cache",
   "Shaders": "Shaders",
   "Shader packs, Horizon's and shaders/ folder ones, and their options.": "Shader packs, Horizon's and shaders/ folder ones, and their options.",

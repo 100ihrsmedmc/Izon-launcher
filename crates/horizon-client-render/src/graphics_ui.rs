@@ -138,6 +138,9 @@ pub enum H {
     /// The near tier a shader pack's shadows reach, in chunks (0 = the pack's own): past it
     /// chunks keep the pack's lighting without the shadow work.
     ShaderRenderDistance,
+    /// The near tier a shader pack's full terrain program covers, in chunks (0 = every
+    /// section). Past it chunks stay visible on Horizon's plain terrain pipelines.
+    ShaderViewDistance,
     GraphicsApi,
     TranslucentBatching,
     HdrSmoothGradients,
@@ -585,6 +588,11 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         "Shadows this far; farther chunks keep the pack's light without shadow work.",
                     ),
                     h(
+                        H::ShaderViewDistance,
+                        Saves,
+                        "Chunks this far use the pack's full program; farther ones draw plain.",
+                    ),
+                    h(
                         H::ShadowCache,
                         Saves,
                         "Reuses the pack shadow map when sun, view and world match. Off by default.",
@@ -865,6 +873,7 @@ impl H {
                 Some(i as f32 / (DETAIL_STEPS.len() - 1) as f32)
             }
             H::ShaderRenderDistance => Some(g.shader_render_distance as f32 / 128.0),
+            H::ShaderViewDistance => Some(g.shader_view_distance as f32 / 128.0),
             H::Workers => Some(g.workers as f32 / max_workers() as f32),
             H::ResolutionScale => Some((g.resolution_scale as f32 - 50.0) / 150.0),
             H::TargetFps => Some((g.target_fps as f32 - 30.0) / 210.0),
@@ -1053,6 +1062,10 @@ impl H {
                 0 => labelled("Shader Shadow Distance", "Auto"),
                 n => labelled("Shader Shadow Distance", lang::tr("%s chunks", &[&n])),
             },
+            H::ShaderViewDistance => match g.shader_view_distance {
+                0 => labelled("Shader Render Distance", "Auto"),
+                n => labelled("Shader Render Distance", lang::tr("%s chunks", &[&n])),
+            },
             H::GraphicsApi => labelled("Graphics API", g.api.label()),
             // These two are greyed out where the device can't (`Item::blocked`): Off, as
             // they are there, while the saved value waits for a device that can.
@@ -1091,6 +1104,7 @@ impl H {
                     DETAIL_STEPS[(v * (DETAIL_STEPS.len() - 1) as f32).round() as usize]
             }
             H::ShaderRenderDistance => g.shader_render_distance = (v * 128.0).round() as u32,
+            H::ShaderViewDistance => g.shader_view_distance = (v * 128.0).round() as u32,
             H::Workers => g.workers = (v * max_workers() as f32).round() as u32,
             H::ResolutionScale => g.resolution_scale = (50.0 + (v * 30.0).round() * 5.0) as u32,
             H::TargetFps => g.target_fps = (30.0 + (v * 42.0).round() * 5.0) as u32,
