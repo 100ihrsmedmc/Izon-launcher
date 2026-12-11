@@ -4,6 +4,15 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 10.0.3 (2026-12-11)
+
+### Fixed
+- **MetalFX Spatial hit wgpu's staging belt.** 10.0.2 submitted the world and MetalFX in
+  `Post::finish`, before the rest of the frame had been recorded, so wgpu rejected the submit
+  because an internal staging buffer was still mapped. The world and MetalFX command buffers
+  are now kept and submitted together with the show/HUD encoder in the frame's one submission.
+  MetalFX frames use the in-place submit path; other frames keep the submit thread.
+
 ## 10.0.2 (2026-12-11)
 
 ### Fixed

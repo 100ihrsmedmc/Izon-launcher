@@ -8280,6 +8280,9 @@ impl Renderer {
                     label: Some("Horizon frame"),
                 })
         });
+        // MetalFX's raw encoder cannot share wgpu's encoder, so its commands (and the
+        // world commands they read) wait here for the frame's one submission.
+        let mut before = Vec::new();
         // Horizon's own passes are timed like a shader pack's, from the frame's first pass.
         if self.own_timing.is_some() != self.pass_timing {
             self.own_timing = self
@@ -12144,6 +12147,7 @@ impl Renderer {
                 &self.queue,
                 &mut encoder,
                 &world,
+                &mut before,
                 self.own_timing.as_mut(),
             );
             let camera = frame_gen::Camera {
@@ -12189,6 +12193,7 @@ impl Renderer {
                 &self.queue,
                 &mut encoder,
                 &view_target,
+                &mut before,
                 self.own_timing.as_mut(),
             );
         }
@@ -12341,7 +12346,8 @@ impl Renderer {
         // Frame generation presents its own frames (`frame_gen.present` below).
         // A `screenshot-sequence` frame is submitted here, so it can wait for it to
         // finish.
-        let (encoder, surface_frame, after) = if readback.is_none()
+        let (encoder, surface_frame, after) = if before.is_empty()
+            && readback.is_none()
             && frame.pack.frame_timing.is_none()
             && fg_frames.is_none()
             && hdr_readback.is_none()
@@ -12390,12 +12396,13 @@ impl Renderer {
         } else {
             (encoder, surface_frame, None)
         };
-        let commands = crate::spans::time("encode", || encoder.finish());
+        let mut commands = before;
+        commands.push(crate::spans::time("encode", || encoder.finish()));
         if first_frame {
             startup_step(format_args!("submitting the first frame"));
             self.first_frame = FirstFrame::Drawn;
         }
-        let submission = crate::spans::time("submit", || self.queue.submit([commands]));
+        let submission = crate::spans::time("submit", || self.queue.submit(commands));
         if let Some(read) = after.or_else(|| self.after_submit()) {
             read();
         }

@@ -751,16 +751,18 @@ impl Post {
     pub fn finish(
         &self,
         device: &wgpu::Device,
-        queue: &super::submit::Queue,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         screen: &wgpu::TextureView,
+        before: &mut Vec<wgpu::CommandBuffer>,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(target) = &self.target else { return };
         // MetalFX's encoder is raw Metal, and wgpu 30 refuses to mix its own encoding API
-        // with the raw one on a single command encoder. Hand the world's commands to the
-        // queue first, encode MetalFX in an encoder that has never seen a wgpu pass, then
-        // continue the frame (the show pass and the HUD) in a fresh wgpu encoder.
+        // with the raw one on a single command encoder. Keep the world's commands, encode
+        // MetalFX in an encoder that has never seen a wgpu pass, then continue the frame
+        // (the show pass and the HUD) in a fresh wgpu encoder. All of them go to the
+        // frame's one submission at the end; submitting here would hit wgpu's staging belt.
         if let Some(mf) = &target.metalfx {
             let world = std::mem::replace(
                 encoder,
@@ -774,11 +776,13 @@ impl Post {
             let encoded = mf
                 .scaler
                 .encode(&mut upscale, &target.color_texture, &mf.output);
-            let mut commands = vec![world.finish()];
+            // Keep the world and MetalFX command buffers for the frame's single
+            // submission. Submitting here would hit wgpu's staging belt while the rest of
+            // the frame still has mapped staging buffers.
+            before.push(world.finish());
             if encoded {
-                commands.push(upscale.finish());
+                before.push(upscale.finish());
             }
-            queue.submit(commands);
             if encoded {
                 let pipeline = if self.upscale > 1.0 {
                     &self.sharpen

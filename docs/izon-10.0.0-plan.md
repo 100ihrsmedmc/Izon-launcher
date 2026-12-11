@@ -11,8 +11,9 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   creates an `MTLFXSpatialScaler` with `objc2-metal-fx`, reads the world colour
   `MTLTexture` through `wgpu::Texture::as_hal`, sets its input content size and colour
   processing mode, and encodes the upscale in a separate encoder that has never used wgpu's
-  own encoding API (wgpu 30 forbids mixing the two on one encoder). The world's commands are
-  submitted first; the post pass then copies the output texture to the screen through the
+  own encoding API (wgpu 30 forbids mixing the two on one encoder). The world and MetalFX
+  command buffers wait for the frame's single submission; the post pass then copies the
+  output texture to the screen through the
   sharpening pass, so Upscaling Sharpness works with MetalFX too. Resolution Scale sets
   the output; Upscaling sets the internal render size (720p internal → 1080p output at
   Quality), and the row stays usable while MetalFX is on. Formats: BGRA8/RGBA8 and their

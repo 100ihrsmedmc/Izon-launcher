@@ -1,9 +1,15 @@
 > 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
 
-IZON 10.0.2 fixes the remaining MetalFX Spatial crash: wgpu 30 refused to mix its encoding
-API with the raw Metal encoder MetalFX needs. It keeps the 10.0.0 features: a shader view
-distance that keeps the whole world visible, a bounded living cache, 1K–100K chunk
-preloading, Bluetooth controllers, Discord account linking and the Liquid Glass launcher.
+IZON 10.0.3 fixes the MetalFX submission crash that followed 10.0.2: submitting the world
+mid-frame hit wgpu's staging belt. It keeps the 10.0.0 features: a shader view distance that
+keeps the whole world visible, a bounded living cache, 1K–100K chunk preloading, Bluetooth
+controllers, Discord account linking and the Liquid Glass launcher.
+
+### Fixed in 10.0.3
+- **MetalFX Spatial no longer panics with `StagingBelt staging buffer is still mapped`.**
+  The world and MetalFX command buffers are kept until the rest of the frame is recorded and
+  submitted together with the show/HUD encoder in one `Queue::submit`. MetalFX frames use the
+  in-place submit path, so no mid-frame submit reaches the staging belt.
 
 ### Fixed in 10.0.2
 - **MetalFX Spatial no longer panics with `Mixing the wgpu encoding API with the raw encoding
