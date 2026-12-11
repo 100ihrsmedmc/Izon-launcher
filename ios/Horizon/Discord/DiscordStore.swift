@@ -31,6 +31,7 @@ final class DiscordStore: ObservableObject {
     private var authContext: DiscordWebAuthContext?
     private var currentWorld: String?
     private var currentServer: String?
+    private var currentMode: String?
     private var sessionStarted: Date?
 
     private enum Keys {
@@ -176,14 +177,27 @@ final class DiscordStore: ObservableObject {
         guard isLinked else { return }
         currentWorld = world
         currentServer = server
+        // The game reports its mode as it changes; a new session starts without the last one's.
+        currentMode = nil
         sessionStarted = Date()
         rebuildActivity()
         updatePresenceStatus()
     }
 
+    /// The local player's game mode, from the game (`hz_swift_game_mode`). Called as the mode
+    /// changes, including by `/gamemode`; a repeat rebuilds nothing.
+    func setMode(_ mode: String?) {
+        let clean = mode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (clean?.isEmpty ?? true) ? nil : clean
+        guard value != currentMode else { return }
+        currentMode = value
+        rebuildActivity()
+    }
+
     func endSession() {
         currentWorld = nil
         currentServer = nil
+        currentMode = nil
         sessionStarted = nil
         activity = nil
         Task { await presence.set(nil) }
@@ -217,7 +231,7 @@ final class DiscordStore: ObservableObject {
             shareServer: shareServer,
             world: currentWorld,
             server: currentServer,
-            mode: currentServer == nil ? "Singleplayer" : "Multiplayer",
+            mode: currentMode,
             started: sessionStarted).makeActivity() : nil
         activity = built
         Task { await presence.set(built) }

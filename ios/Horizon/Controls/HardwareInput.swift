@@ -103,6 +103,9 @@ final class GameControllerInput {
         for controller in GCController.controllers() { attach(controller) }
         GCController.startWirelessControllerDiscovery {}
         let link = CADisplayLink(target: self, selector: #selector(tick))
+        // Ask for the display's fastest rate; `tick` measures its own delta, so the look speed
+        // is the same at 60 and 120 Hz.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -123,10 +126,23 @@ final class GameControllerInput {
         GCController.stopWirelessControllerDiscovery()
     }
 
+    /// The glyph family the game's pad shows for this controller (`pad family` in `pad.rs`).
+    private func family(_ controller: GCController) -> String {
+        let category = controller.productCategory.lowercased()
+        if category.contains("dualsense") || category.contains("dualshock")
+            || category.contains("playstation") {
+            return "playstation"
+        }
+        if category.contains("xbox") { return "xbox" }
+        if category.contains("switch") || category.contains("nintendo") { return "nintendo" }
+        return "auto"
+    }
+
     private func attach(_ controller: GCController) {
         guard !controllers.contains(where: { $0 === controller }) else { return }
         controllers.append(controller)
         controller.handlerQueue = .main
+        gameInput("pad family \(family(controller))")
         if let pad = controller.extendedGamepad {
             pad.valueChangedHandler = { [weak self] pad, _ in
                 MainActor.assumeIsolated { self?.buttons(pad) }
@@ -173,6 +189,8 @@ final class GameControllerInput {
 
     @objc private func tick() {
         guard hz_playing(), let pad = controllers.compactMap({ $0.extendedGamepad }).first else {
+            // A quit with a stick held must not leave the key down for the next world.
+            releaseAll()
             return
         }
         let move = pad.leftThumbstick
@@ -184,7 +202,11 @@ final class GameControllerInput {
         let look = pad.rightThumbstick
         let magnitude = max(abs(look.x), abs(look.y))
         if magnitude > 0.15 {
-            let step = lookSpeed / 60.0
+            // ProMotion fires this link up to 120 times a second: scale by the frame the link
+            // measured, not by an assumed 60, or a 120 Hz screen turns twice as fast.
+            let dt = link.map { min(max($0.targetTimestamp - $0.timestamp, 1.0 / 240.0), 0.1) }
+                ?? (1.0 / 60.0)
+            let step = lookSpeed * dt
             gameInput(String(format: "turn %.3f %.3f", Double(look.x) * step, Double(look.y) * step))
         }
     }

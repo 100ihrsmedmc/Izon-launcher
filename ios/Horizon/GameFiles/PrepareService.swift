@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Where the launcher asks for a prepared folder when its owner runs a service of their own.
 ///

@@ -95,6 +95,10 @@ pub(super) struct Parked {
     creaking: CreakingState,
     /// Natural spawning's candidate cache: each level keeps its own players' squares.
     spawn_scratch: super::natural_spawning::SpawnScratch,
+    /// Unloaded clean columns of this level. The cache key is the column position, so it
+    /// belongs to the dimension: a cache kept across a portal would offer the Overworld's
+    /// columns to the Nether.
+    living_cache: horizon_client::living_cache::LivingCache,
     /// Server ticks since a player was last in the level.
     idle: u32,
     /// The level's own world border (`ServerLevel.getWorldBorder`), and what its players were
@@ -312,6 +316,7 @@ impl Game<'_> {
             sculk: Default::default(),
             creaking: Default::default(),
             spawn_scratch: Default::default(),
+            living_cache: Default::default(),
             idle: 0,
             border: self.load_border(dim),
             border_sent: None,
@@ -471,6 +476,11 @@ impl Game<'_> {
         self.sculk.swap_level(&mut p.sculk);
         self.creaking.swap_level(&mut p.creaking);
         swap(&mut self.spawn_scratch, &mut p.spawn_scratch);
+        swap(&mut self.living_cache, &mut p.living_cache);
+        // The columns left behind belong to the dimension just left. Keeping them in a
+        // parked level would multiply the cache's byte budget by the number of dimensions
+        // visited, and the module promises entries die with their dimension.
+        p.living_cache.clear();
         swap(&mut self.border, &mut p.border);
         // What only the client draws starts over.
         self.particles.clear();

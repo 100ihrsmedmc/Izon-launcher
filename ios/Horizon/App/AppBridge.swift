@@ -48,6 +48,11 @@ final class AppBridge {
         launcherWindow?.makeKeyAndVisible()
     }
 
+    /// The local player's game mode, from the game (`hz_swift_game_mode`), for Rich Presence.
+    func gameMode(_ mode: String?) {
+        (gameModel ?? launcher).discord.setMode(mode)
+    }
+
     func gameStarted() {
         isGameRunning = true
         gameModel = launcher
@@ -160,6 +165,13 @@ func hz_swift_game_started() {
 @_cdecl("hz_swift_game_failed")
 func hz_swift_game_failed() {
     MainActor.assumeIsolated { AppBridge.shared.gameFailed() }
+}
+
+@_cdecl("hz_swift_game_mode")
+func hz_swift_game_mode(_ mode: UnsafePointer<CChar>?) {
+    let text = mode.map { String(cString: $0) }
+    // The mode changes on the game's own thread and, in single player, on the server thread.
+    Task { @MainActor in AppBridge.shared.gameMode(text) }
 }
 
 /// Sends a control line to the game.

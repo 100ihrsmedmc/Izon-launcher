@@ -1,5 +1,8 @@
 import CryptoKit
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Downloads the pinned Minecraft version from Mojang into the official launcher's layout, the
 /// folder `horizon-prepare --minecraft-dir` reads: `versions/<version>/<version>.{json,jar}`,

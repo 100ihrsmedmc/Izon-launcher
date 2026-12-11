@@ -11963,6 +11963,9 @@ impl<'a> Game<'a> {
             fangs: Default::default(),
             player_model: None,
         };
+        // The constructor's mode is the world's initial one; `set_mode` reports later changes.
+        #[cfg(target_os = "ios")]
+        crate::ios::game_mode(game.mode.name());
         if game.native_window() {
             game.native_client_start();
         }

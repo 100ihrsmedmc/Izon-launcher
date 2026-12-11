@@ -54,7 +54,7 @@ struct DiscordSheet: View {
                         privacyRow("Share activity", "The master switch. Off sends nothing.", $discord.shareActivity)
                         privacyRow("World name", "The world or server name you are in.", $discord.shareWorld)
                             .disabled(!discord.shareActivity)
-                        privacyRow("Game and version", "Java Edition 26.3 and singleplayer or multiplayer.", $discord.shareMode)
+                        privacyRow("Game mode and version", "Your game mode and Java Edition 26.3.", $discord.shareMode)
                             .disabled(!discord.shareActivity)
                         privacyRow("Session time", "How long you have been playing.", $discord.shareElapsed)
                             .disabled(!discord.shareActivity)

@@ -61,8 +61,50 @@ pub fn playing() -> bool {
 
 /// The game's frame: in the world with no screen open, or not.
 pub fn set_playing(playing: bool) {
+    #[cfg(target_os = "ios")]
+    let was = PLAYING.swap(playing, Ordering::Relaxed);
+    #[cfg(not(target_os = "ios"))]
     PLAYING.store(playing, Ordering::Relaxed);
+    // The mode may have been set before the world finished loading; the Discord session
+    // starts when Play is pressed, so send the one we kept on the first playing frame.
+    #[cfg(target_os = "ios")]
+    if playing && !was {
+        let mode = MODE.lock().ok().and_then(|mode| mode.clone());
+        if let Some(mode) = mode {
+            send_mode(&mode);
+        }
+    }
 }
+
+/// The local player's game mode, for Discord's Rich Presence. Off iOS there is no app to
+/// tell; on it the Swift side ignores a repeat, so calling it from every mode change is cheap.
+#[cfg(target_os = "ios")]
+pub fn game_mode(mode: &str) {
+    if let Ok(mut current) = MODE.lock() {
+        *current = Some(mode.to_owned());
+    }
+    // A mode set while the launcher is still loading is sent by `set_playing`.
+    if PLAYING.load(Ordering::Relaxed) {
+        send_mode(mode);
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn send_mode(mode: &str) {
+    unsafe extern "C" {
+        fn hz_swift_game_mode(mode: *const std::ffi::c_char);
+    }
+    if let Ok(text) = std::ffi::CString::new(mode) {
+        // Safety: a NUL-terminated string valid for the call; Swift copies it before returning.
+        unsafe { hz_swift_game_mode(text.as_ptr()) }
+    }
+}
+
+#[cfg(target_os = "ios")]
+static MODE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[cfg(not(target_os = "ios"))]
+pub fn game_mode(_mode: &str) {}
 
 thread_local! {
     static HANDOFF: RefCell<Option<Box<dyn Handoff>>> = const { RefCell::new(None) };

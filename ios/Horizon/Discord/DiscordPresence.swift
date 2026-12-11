@@ -59,8 +59,8 @@ struct DiscordActivityBuilder {
         var stateLine: String?
         if shareMode {
             var line = "Java Edition 26.3"
-            if let mode, !mode.isEmpty {
-                line += " · \(mode)"
+            if let mode = mode?.trimmingCharacters(in: .whitespacesAndNewlines), !mode.isEmpty {
+                line = "\(mode.capitalized) · " + line
             }
             if shareServer, let server, !server.isEmpty {
                 line += " · \(server.prefix(64))"

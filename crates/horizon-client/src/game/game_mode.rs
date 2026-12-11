@@ -123,6 +123,11 @@ impl Game<'_> {
             self.previous_mode = Some(self.mode);
         }
         self.mode = mode;
+        // A guest's mode is not this window's player's: the Rich Presence shows the local one.
+        #[cfg(target_os = "ios")]
+        if self.lan_acting_uuid.is_none() {
+            crate::ios::game_mode(mode.name());
+        }
         self.creative = mode == GameMode::Creative;
         // GameType.updatePlayerAbilities applies at once.
         if let Some(p) = self.player.as_mut() {
