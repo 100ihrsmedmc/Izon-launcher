@@ -64,13 +64,20 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
 
 ## 3. Validation in this environment
 
-- Rust: `cargo check --all-targets` for `horizon-client-render` and `horizon-client`,
-  `cargo test -p horizon-client-render --lib` (2,393 tests) and
-  `cargo test -p horizon-client --lib` (after installing `libudev-dev` and `libasound2-dev`),
-  `cargo fmt --check` on the touched crates (Linux host).
-- `cargo clippy -D warnings` is blocked on this host by a pre-existing unknown lint in
-  `horizon-core` (`clippy::chunks_exact_to_as_chunks`); it is unrelated to these changes.
-- Swift/iOS: no Xcode or Apple SDK here, so the Swift changes are syntax-reviewed only and
-  must be built on a Mac. No Metal device here, so MetalFX is compiled only for non-Apple
-  hosts; the Apple path is type-checked by CI on macOS when available.
-- Not validated: physical iPhone/iPad MetalFX output, frame pacing, thermal behaviour.
+- Rust: `cargo fmt --check`; `cargo test -p horizon-client-render --lib` — 2,324 passed,
+  0 failed, 69 ignored; `cargo test -p horizon-client --lib` — 1,423 passed, 0 failed,
+  636 ignored (after installing `libudev-dev` and `libasound2-dev`). Linux host, Rust
+  1.95, debug profile.
+- `cargo clippy -p horizon-client-render --all-targets --no-deps -- -D warnings` passes.
+  Whole-workspace `-D warnings` still trips pre-existing lints in `horizon-world` and
+  `horizon-client` that this change does not touch (the newer toolchain flags patterns
+  the pinned MSRV cannot rewrite).
+- Swift/iOS: no Xcode, Apple SDK or Swift compiler here, so the Swift changes are
+  syntax-reviewed only and must be built on a Mac. No Metal device here, so the Apple
+  `metalfx.rs` path is behind `cfg(target_vendor = "apple")` and is not compiled on this
+  host; the non-Apple fallback is compiled and tested.
+- `ios/project.yml`, `Contents.json`, `Info.plist` and the localization JSON are parsed
+  here; the iOS workflow is the build check for Swift and MetalFX.
+- Not validated: physical iPhone/iPad MetalFX output, temporal or frame-interpolation
+  availability, frame pacing, latency, thermal behaviour, and the Mellow v3.5 black
+  polygon (no pack assets here). These need a device run with `HORIZON_PACK_DIAG=1`.
