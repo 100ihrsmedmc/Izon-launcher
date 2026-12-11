@@ -11,6 +11,9 @@ account linking and the Liquid Glass launcher.
 - Offered only where MetalFX says the device supports it; unsupported devices, formats and sizes
   fall back to TAA or native rendering. MetalFX Temporal is shown as unavailable with the reason
   (no per-pixel motion texture) instead of being approximated.
+- While MetalFX is active, TAA's two output-size history pictures are not allocated. If a scaler
+  cannot be created, that frame uses Horizon's copy path and the next frame returns to TAA or
+  native resolution.
 
 ### Shader View Distance
 - A new tier, separate from Shader Shadow Distance and Chunk Detail Distance. Chunks inside it take
@@ -18,18 +21,23 @@ account linking and the Liquid Glass launcher.
   plain terrain pipelines. The world render distance and fog do not change.
 
 ### Chunk loading
-- A living cache keeps clean unloaded columns under a byte budget with LRU eviction; it is cleared
-  when the world or dimension changes.
+- A living cache keeps clean unloaded columns under a byte budget with LRU eviction. The cache
+  is swapped with the level and the dimension left behind is dropped, so a Nether portal never
+  receives Overworld columns and parked dimensions do not multiply the budget; the world close
+  clears it too.
 - Preloading from Video Settings takes 1,000–100,000 chunks, warns above 10,000, and pauses,
   resumes or cancels. It works in worlds you host without cheats and does not keep every
   pregenerated column in RAM.
 
 ### Launcher and accounts
 - Bluetooth game controllers connect through GameController.framework and drive the game's
-  existing `pad.rs` bindings. Hardware keyboards and pointing devices keep working.
+  existing `pad.rs` bindings, with the right glyph family; the display link runs up to 120 Hz and
+  stick look follows the measured frame delta. A quit releases held controls. Hardware keyboards
+  and pointing devices keep working.
 - Discord account linking (OAuth2 + PKCE) shows your username and avatar, keeps tokens in the
-  Keychain and honours the privacy switches. Rich Presence is prepared but not published: iOS has
-  no unauthenticated Discord RPC and the Discord Social SDK is not bundled.
+  Keychain and honours the privacy switches. The game reports its mode, and the activity carries
+  it with the version and session time. Rich Presence is prepared but not published: iOS has no
+  unauthenticated Discord RPC and the Discord Social SDK is not bundled.
 - Liquid Glass on iOS 26, with the material fallback on iOS 17–25.
 
 ### Verified
@@ -44,8 +52,10 @@ account linking and the Liquid Glass launcher.
 - MetalFX output, frame pacing, thermal behaviour, the 60/120 FPS targets, Liquid Glass, the
   preloader and controllers have not been run on a physical iPad here. They need the device pass
   in [TESTING.md](TESTING.md).
-- Mellow v3.5's black polygon is **not confirmed fixed**; run with `HORIZON_PACK_DIAG=1` on a
-  device.
+- Mellow v3.5 has a targeted fix: its `gbuffers_skybasic` hides the vanilla disc and writes
+  transparent black, so Horizon no longer adds its own enclosing cube for a pack that has that
+  program. The black horizon is **not confirmed gone** without a device; run with
+  `HORIZON_PACK_DIAG=1`.
 - Temporal upscaling and frame generation stay off: the renderer writes no motion vectors, and
   FSR 3.1 frame generation remains gated off on iOS.
 - The IPA is unsigned. Sideload it with AltStore, SideStore, Sideloadly or TrollStore.

@@ -1,5 +1,7 @@
 # Horizon iOS: changelog
 
+> 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
+
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
 ## 10.0.0 (2026-12-11)
@@ -16,30 +18,38 @@ Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/rele
   past it stay visible through Horizon's plain terrain pipelines. The world render distance and
   fog are unchanged.
 - **Living World Cache**: clean unloaded columns stay resident in a byte-budgeted LRU cache
-  (`HORIZON_LIVING_CACHE_MIB` overrides the budget), with eviction, hit/miss/eviction counters and
-  a clear on every world or dimension change.
+  (`HORIZON_LIVING_CACHE_MIB` overrides the budget), with eviction, hit/miss/eviction counters,
+  a cache swapped with the level, the dimension left behind dropped, and a clear when the world
+  closes.
 - **Chunk preloading** from Video Settings: 1,000–100,000 chunks, a warning above 10,000,
   pause/resume/cancel, and a hosted-world-only rule. It runs without cheats and never keeps every
   pregenerated column in RAM.
 - **Hardware input**: Bluetooth game controllers through GameController.framework feed the game's
   existing `pad.rs` bindings; hardware keyboards and pointing devices keep working.
 - **Discord account linking**: OAuth2 with PKCE, profile (username/avatar), privacy switches and
-  Keychain tokens. Rich Presence is built as a local activity (version, singleplayer or
-  multiplayer, session duration; Survival/Creative stays with the game) behind a publisher
-  seam; iOS has no unauthenticated Discord RPC, so nothing is published without the Discord
-  Social SDK.
+  Keychain tokens. The game reports its mode through `hz_swift_game_mode`; the local activity
+  carries the version, that mode and the session start behind a publisher seam; iOS has no
+  unauthenticated Discord RPC, so nothing is published without the Discord Social SDK.
 - **Apple capability detection** and safe fallbacks in `apple.rs`, plus the Liquid Glass launcher
   with its iOS 17 material fallback.
 
 ### Fixed
 - The Quality page no longer shows Render Resolution and MetalFX Temporal twice when the device
   offers MetalFX: the read-only rows live only in the MetalFX group.
+- MetalFX no longer allocates TAA's two output-size history pictures while it is active, and a
+  scaler that fails at creation falls back on the next frame.
+- A shader pack with `gbuffers_skybasic` gets vanilla's sky disc without Horizon's enclosing cube,
+  matching Iris. Mellow v3.5 hides that disc and painted its transparent black over the cube; the
+  change targets that black horizon, but is not yet confirmed on a device.
+- Game controller look uses the measured display-link delta, so a 120 Hz ProMotion screen turns at
+  the same speed as a 60 Hz one; the pad's family is sent for the right glyphs, and leaving play
+  releases held controls.
 
 ### Not verified
 - MetalFX output, frame pacing, thermal behaviour, the 60/120 FPS targets and Liquid Glass have not
   been run on a physical iPad in this environment; CI builds and unit-tests the host paths.
-- Mellow v3.5's black polygon is **not confirmed fixed**. A device run with `HORIZON_PACK_DIAG=1`
-  is still needed; no pack assets are available here.
+- Mellow v3.5's black polygon has a targeted sky-geometry fix (see Fixed); it is **not confirmed
+  gone** without a device run with `HORIZON_PACK_DIAG=1`.
 - Temporal upscaling and frame generation remain off: the renderer writes no motion vectors, and
   FSR 3.1 frame generation stays gated off on iOS.
 

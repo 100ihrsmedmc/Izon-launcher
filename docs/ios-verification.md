@@ -1,5 +1,7 @@
 # What the iOS build proves, and what it does not
 
+> 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
+
 The iOS workflow builds the app on macOS and runs the Swift harnesses; it cannot sign in to
 Microsoft, download every game file or play a world. This page separates what was checked on a
 device from what rests on CI, a unit test or source analysis. The last IPA recorded here is the
@@ -15,12 +17,12 @@ environment.**
 | --- | --- | --- |
 | MetalFX Spatial | The non-Apple path compiles and falls back; `ResolutionPlan` tests pin 720p→1080p, native and Resolution Scale sizes; `spatial_supported` and `SpatialScaler::new` are behind `target_vendor = "apple"` and the OS availability check. | Scaler creation, output, frame pacing, thermal behaviour and the fallback on a device without MetalFX (TESTING 3.5–3.9). |
 | Shader Render Distance | `shader_view_blocks` and the `vanilla_visible` split are unit-tested; the shadow reach is the nearer of the two settings; the world distance and fog are untouched. | Visual check that chunks 8–16 stay visible on the plain path while 0–8 use the pack and shadows (TESTING 3.10). |
-| Living World Cache | LRU eviction, byte budget, `take_near`, `invalidate` and `clear` are unit-tested; the cache is cleared on every world or dimension open. | Memory headroom over a long walk, and that the cache does not push the app into jetsam. |
+| Living World Cache | LRU eviction, byte budget, `take_near`, `invalidate` and `clear` are unit-tested; the cache is swapped with the level, the dimension left behind is dropped, and the world close clears it. | Memory headroom over a long walk, and that the cache does not push the app into jetsam. |
 | Chunk preloading | The 1K–100K range, 10K warning, pause/resume/cancel state machine and hosted-only rule are unit-tested. | A real hosted world: no cheats, progress, disk use and playability (TESTING 3.11–3.13). |
 | Liquid Glass | The Swift sources compile in CI; the iOS 17 material fallback is source-level. | Look and contrast on iOS 26 and iOS 17 devices. |
-| Controllers | The Swift GameController bridge and `pad.rs` path are source-level; CI compiles them. | Bluetooth pairing, bindings and reconnect (TESTING 11.1–11.2). |
-| Discord | OAuth2/PKCE, SHA-256 and activity filtering (version, singleplayer or multiplayer, session time) have Swift tests; tokens are Keychain-backed. Rich Presence has a publisher seam only. | A live link, avatar, privacy switches and unlink (TESTING 11.3–11.5). |
-| Mellow v3.5 black polygon | Not reproducible here: no pack assets and no Metal device. The earlier far-plane fix remains a candidate. | `HORIZON_PACK_DIAG=1` with Mellow v3.5 on a device. |
+| Controllers | The Swift GameController bridge and `pad.rs` path are source-level; it names the pad family, asks the display link for up to 120 Hz, and scales look by the measured delta. CI compiles them. | Bluetooth pairing, bindings, glyph family and reconnect (TESTING 11.1–11.2). |
+| Discord | OAuth2/PKCE, SHA-256 and activity filtering (version, the game's mode, session time, privacy switches) have Swift tests; tokens are Keychain-backed. Rich Presence has a publisher seam only. | A live link, avatar, game mode, privacy switches and unlink (TESTING 11.3–11.5). |
+| Mellow v3.5 black polygon | The pack probe shows `gbuffers_skybasic` hides the disc and writes transparent black; Horizon now gives a pack that program vanilla's disc without its own enclosing cube. Not reproducible without a Metal device. | `HORIZON_PACK_DIAG=1` with Mellow v3.5 on a device. |
 
 ## Verified on a device
 
@@ -34,7 +36,7 @@ environment.**
 | Check | Result |
 | --- | --- |
 | Syntax | `swiftc -parse` parses every `ios/Horizon` and `ios/Tests` Swift source without errors. |
-| Foundation-only harnesses | Local account, frame rate, optimisation plan, performance analysis, Nearby policy, Discord OAuth and Discord activity tests compile and pass. |
+| Foundation-only harnesses | All 12 compile and pass: local account, frame rate, launcher preferences, optimisation plan, performance analysis, Nearby policy, Prepare service, registry, Microsoft sign-in, game files, Discord OAuth and Discord activity. On Linux, game files uses a SHA-1 stand-in for CryptoKit and Prepare service imports `FoundationNetworking`. |
 | Project and resources | `project.yml` parses (10.0.0, build 20, `dev.neosay.horizon`); both iOS JSON files parse. |
 
 This does not type-check or link the UIKit, GameController or Metal app target. The macOS CI

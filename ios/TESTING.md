@@ -1,5 +1,7 @@
 # Testing IZON: what CI covers, what only a device can
 
+> 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
+
 ## CI (`.github/workflows/ios.yml`)
 
 Every run builds and runs, in this order:
@@ -93,6 +95,7 @@ Record: the file before and after, and any setting the game failed to keep.
 | 3.11 | In a hosted world, set Preload Chunks 1,000 and turn preloading on | The status row counts up; pause, resume and cancel work; no cheats are required; the world stays playable |
 | 3.12 | Set Preload Chunks above 10,000 | A warning shows the estimated disk and time; the game does not keep every pregenerated column in RAM |
 | 3.13 | Join someone else's LAN world and open Preloading | The switch is blocked with “Only in a world you host…” |
+| 3.14 | Walk away from spawn, return, then enter a Nether portal and come back | The return is quicker than a cold load; the Nether never shows Overworld chunks; memory does not keep growing across repeated portal trips (the dimension left behind drops its cache) |
 
 Record: the internal/output sizes, whether 3.5 duplicated a row, the frame-time samples at the two
 shader tiers, and the preload counts reached before pause/cancel.
@@ -179,6 +182,7 @@ Use a pack that casts shadows (Mellow or another), with render distance 16.
 | 9.5 | Turn far terrain (LOD) on and look at the far tiles | Optional far LOD tiles still use the plain pipelines; regular chunks use the pack. This is the known exception |
 | 9.6 | Set **Shader Render Distance** to 8 chunks with render distance 16 | Chunks inside 8 use the pack's full program and shadows; chunks from 8 to 16 stay visible on Horizon's plain path. The world is not cut off and the fog is unchanged |
 | 9.7 | Set Shader Render Distance to Auto, then 16 | Auto returns every chunk to the pack; 16 leaves the whole 16-chunk world on the pack, with only Shader Shadow Distance capping shadows |
+| 9.8 | Load Mellow v3.5 and look at the horizon at day and night | The black polygon/horizon is gone; the sky and fog look as the pack intends. If it is still black, record `HORIZON_PACK_DIAG=1`'s report and a screenshot |
 
 Record: pack name and version, render distance, both shader distances, the two frame-time samples and
 whether 9.5's far tiles differ.
@@ -195,10 +199,11 @@ whether 9.5's far tiles differ.
 
 | # | Do | Expect |
 |---|---|---|
-| 11.1 | Pair a Bluetooth controller before launching, then Play | Movement, look, jump, attack, use and the menu button reach the game through `pad.rs`; the touch overlay does not fight the controller |
-| 11.2 | Disconnect and reconnect the controller mid-game | Input stops cleanly and returns; no key stays held |
+| 11.1 | Pair a Bluetooth controller before launching, then Play | Movement, look, jump, attack, use and the menu button reach the game through `pad.rs`; the glyphs match the pad family (Xbox, PlayStation, Nintendo); the touch overlay does not fight the controller |
+| 11.2 | Disconnect and reconnect the controller mid-game, then quit with a stick held | Input stops cleanly and returns; no key stays held; the next world starts with every control released |
+| 11.2b | On a ProMotion iPad, look around at 60 and 120 FPS | The same stick deflection turns at the same speed; the camera does not turn twice as fast at 120 Hz |
 | 11.3 | Settings → Discord → Link | Discord's own page opens; after authorising, the launcher shows the username and avatar; the app never asks for the password |
-| 11.4 | Toggle each privacy switch, then play | The prepared activity contains only the allowed fields; the launcher does not claim the status was published (no Social SDK in this build) |
+| 11.4 | Toggle each privacy switch, then play; change the mode with `/gamemode creative`, then `survival` | The prepared activity contains only the allowed fields and follows the mode change; the launcher does not claim the status was published (no Social SDK in this build) |
 | 11.5 | Unlink Discord | The profile disappears and the tokens are revoked; no Discord token remains in the Keychain |
 
 Record: the controller model and connection type, which bindings differed from `pad.rs`, and

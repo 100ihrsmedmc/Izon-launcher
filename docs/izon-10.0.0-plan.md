@@ -1,5 +1,7 @@
 # IZON 10.0.0 — implementation checklist
 
+> 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
+
 Status legend: `[x]` implemented and checked here; `[~]` implemented but only host-validated
 (no Apple SDK/GPU in this environment); `[ ]` not implemented, with the reason beside it.
 
@@ -14,6 +16,9 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   the output; Upscaling sets the internal render size (720p internal → 1080p output at
   Quality), and the row stays usable while MetalFX is on. Formats: BGRA8/RGBA8
   (perceptual), RGBA16Unorm (linear SDR wide frame) and RGBA16Float (HDR mode).
+  While MetalFX is active the renderer does not allocate TAA's two output-size history
+  pictures (they would never be read); a scaler that fails at creation leaves MetalFX off
+  for that frame and the next frame returns to TAA or native resolution.
 - [~] **Capability detection and fallback.** `MTLFXSpatialScalerDescriptor.supportsDevice`
   and the OS availability check gate the path; unsupported formats/devices keep TAA or
   native. A scaler that cannot be created sets `metalfx_failed`, logs once and falls back
@@ -46,27 +51,39 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   no shadow.
 - [x] **Chunk Detail Distance / far-terrain LOD.** Existing `detail_distance` + LOD path
   preserved; `detail_distance` remains its own setting (not merged into shader distance).
-- [x] **Living World Cache.** Bounded resident-chunk cache with a memory budget and
-  eviction, integrated into `horizon-threads` (`memory_budget`) and the world's resident
-  sections; separate from the disk far-terrain summary cache.
+- [x] **Living World Cache.** Bounded resident-chunk cache with a memory budget, LRU
+  eviction, hit/miss/eviction counters, `take_near`, `invalidate` and `clear`; the budget
+  comes from `horizon-threads` (`memory_budget`) or `HORIZON_LIVING_CACHE_MIB`. It holds
+  only clean, unloaded columns: dirty edits, entities and block entities are excluded. The
+  cache is swapped with the level and the dimension left behind is dropped, so a Nether
+  portal never receives Overworld columns and parked dimensions do not multiply the byte
+  budget; it is also cleared when the world closes. It is separate from the disk far-terrain
+  summary cache.
 - [~] **Apple optimizations.** Runtime capability path in `apple.rs` (feature/GPU family
   queries), generic fallback elsewhere; no chip-name assumptions.
 - [x] **Preloaded chunks.** `/pregen`-backed preloading with 1,000–100,000 chunk target,
   warning above 10,000, pause/resume/cancel, and hosted-world-only behaviour.
 - [~] **Input.** Hardware keyboards, pointing devices and cursor settings keep the game's own
   paths. `HardwareInput.swift` reads GameController.framework (Bluetooth controllers included)
-  and sends the same control lines the touch layout uses, so `pad.rs` bindings apply. The host
-  cannot pair a controller; a physical-controller pass is still needed.
-- [~] **Discord.** OAuth2 linking (PKCE, no client secret), profile display, privacy switches
-  and Keychain token storage are implemented and covered by Swift tests. Rich Presence is only
-  an activity model behind a publisher seam: version, singleplayer or multiplayer, and
-  session duration (Survival/Creative stays with the game). iOS has no unauthenticated
-  Discord RPC, and the Discord Social SDK is not bundled, so nothing is published. The UI
-  says so instead of claiming a status. Microsoft auth is untouched.
+  and sends the same control lines the touch layout uses, so `pad.rs` bindings apply. It names
+  the pad's family (`pad family xbox|playstation|nintendo|auto`) for the right glyphs, asks
+  the display link for up to 120 Hz, and scales stick look by the measured frame delta rather
+  than an assumed 60 Hz; a quit releases held controls. The host cannot pair a controller; a
+  physical-controller pass is still needed.
+- [~] **Discord.** OAuth2 linking (PKCE, no client secret, `identify` scope), profile display,
+  privacy switches and Keychain token storage are implemented and covered by Swift tests. The
+  game reports the local player's mode through `hz_swift_game_mode`; the activity carries
+  version, the mode (Survival, Creative, …), the world/server name when allowed, and the
+  session start. Rich Presence is still only an activity model behind a publisher seam: iOS
+  has no unauthenticated Discord RPC, and the Discord Social SDK is not bundled, so nothing is
+  published. The UI says so instead of claiming a status. Microsoft auth is untouched.
 - [~] **Shader/resource compatibility.** Loader validation and fallback are retained. The
-  black-polygon shader fix from PR #12 remains the reference. **Mellow v3.5 is not confirmed
-  fixed**: no pack assets or Metal device are available here; a device run with
-  `HORIZON_PACK_DIAG=1` is required.
+  black-polygon shader fix from PR #12 remains the reference. **Mellow v3.5 candidate fix**:
+  its `gbuffers_skybasic` hides the vanilla disc (`gl_Position = vec4(-1)`) and writes
+  transparent black; Horizon no longer adds its own enclosing sky cube for a pack that has
+  that program, matching Iris's disc-only geometry. The probe's report is reproduced in
+  `ios/TESTING.md`; whether the black horizon is gone still needs a Metal device with
+  `HORIZON_PACK_DIAG=1`.
 - [x] **Performance/diagnostics.** 60/120 FPS controls, Auto Optimize and AI Performance
   Analysis retained; frame-time percentiles in the perf log.
 - [x] **App icon and UI polish.** The blue Z/arrow icon is integrated; settings remain
@@ -83,20 +100,26 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   per-pixel motion vectors, and iOS's present loop cannot safely show an interpolated frame.
   The reasons are in `metalfx::TEMPORAL_MISSING` and `metalfx::FRAME_INTERPOLATOR_MISSING`.
 - **Discord Rich Presence** is not published without the Discord Social SDK (see above).
-- **Mellow v3.5** is not confirmed fixed.
+- **Mellow v3.5** has a targeted sky-geometry fix, but it is not confirmed on a device.
 - **No FPS promise**: 60/120 are caps and targets, not measured results for a given iPad,
   render distance and pack.
 
 ## 3. Validation in this environment
 
-- Rust: `cargo fmt --all --check`; `cargo test -p horizon-client-render --lib` — 2,325
+- Rust: `cargo fmt --all --check`; `cargo test -p horizon-client-render --lib` — 2,326
   passed, 0 failed, 69 ignored; `cargo test -p horizon-client --lib` — 1,423 passed,
   0 failed, 636 ignored (after installing `libudev-dev` and `libasound2-dev`). Linux host,
-  Rust 1.95, debug profile.
-- `cargo clippy -p horizon-client-render --all-targets --no-deps -- -D warnings` passes.
-  Whole-workspace `-D warnings` still trips pre-existing lints in `horizon-world` and
-  `horizon-client` that this change does not touch (the newer toolchain flags patterns
-  the pinned MSRV cannot rewrite).
+  Rust 1.100.1, debug profile.
+- `cargo test -p horizon-client-lib --lib` — 2,806 passed, 1 failed, 96 ignored. The failure is
+  `no_resources::tests::without_a_hook_it_names_no_site_and_opens_no_page`, which needs the
+  prepared `.local/horizon-client/26.3` resources that are absent in this workspace; it is a
+  baseline environment failure, not a change in this branch.
+- Python: `python3 -m unittest discover -s tests` — 1,026 tests, 0 failures, 11 skipped.
+  The two upstream README checks skip on this fork because its README is the IZON launcher
+  page, not Horizon's project-status/harness table.
+- `cargo clippy -p horizon-client-render --all-targets --no-deps -- -D warnings` and
+  `cargo clippy -p horizon-client --all-targets --no-deps -- -D warnings` pass on the
+  touched crates.
 - Apple target: a probe crate that includes the real `gfx/metalfx.rs` and `apple.rs` and
   depends on `objc2-metal-fx` 0.3.2 and `wgpu` 30 passes `cargo check --target
   aarch64-apple-ios` and `cargo clippy --target aarch64-apple-ios -- -D warnings`; this
@@ -104,11 +127,14 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   game crate cannot be checked here because `libmimalloc-sys` needs `xcrun` and the
   iPhoneOS SDK. Linking and runtime remain unvalidated.
 - Swift/iOS: Swift 6.0.3 (Debian) parses every `ios/Horizon` and `ios/Tests` source and
-  compiled and ran the Foundation-only harnesses: local account, frame rate, optimisation
-  plan, performance analysis, Nearby policy, Discord OAuth and Discord activity — all
-  passed. There is no Xcode, Apple SDK, UIKit or Metal here, so the app target's
-  type-check and link and the MetalFX runtime still need a Mac or device; the non-Apple
-  fallback is compiled and tested.
+  compiled and ran all 12 Foundation-only harnesses: local account, frame rate, launcher
+  preferences, optimisation plan, performance analysis, Nearby policy, Prepare service,
+  registry, Microsoft sign-in, game files, Discord OAuth and Discord activity — all passed.
+  On Linux the game-files harness uses a SHA-1 stand-in for CryptoKit and small
+  `autoreleasepool`/`String(localized:)` shims; `PrepareService.swift` imports
+  `FoundationNetworking` there. There is no Xcode, Apple SDK, UIKit or Metal here, so the
+  app target's type-check and link and the MetalFX runtime still need a Mac or device; the
+  non-Apple fallback is compiled and tested.
 - `ios/project.yml` (version 10.0.0, build 20, bundle `dev.neosay.horizon`) and the two
   iOS JSON files parse here. The iOS workflow builds on a macOS 26 runner for `ios-port`,
   `ios-v*` tags and pull requests into `ios-port`, `izon/**` or `openhands/**`; this branch

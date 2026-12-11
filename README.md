@@ -12,6 +12,8 @@
   the same engine, launcher and touch controls. Horizon's source code and licences are preserved.
 </p>
 
+> 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
+
 <p align="center">
   <a href="https://github.com/100ihrsmedmc/Izon-launcher/releases/latest"><b>Download</b></a> ·
   <a href="#installation"><b>Install</b></a> ·
