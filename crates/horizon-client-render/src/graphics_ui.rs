@@ -1502,19 +1502,26 @@ impl Item {
 
 /// Whether a setting is on the screen now: Upscaling only while an upscaler is chosen,
 /// TAA or MetalFX.
-fn shown(item: Item, s: &Settings) -> bool {
+fn shown(item: Item, s: &Settings, metalfx_offered: bool) -> bool {
     match item {
-        Item::Horizon(H::Upscaling) => upscaling_shown(
-            s.horizon.taa,
-            s.horizon.metal_fx,
-            crate::gfx::metalfx_offered(),
-        ),
+        Item::Horizon(H::Upscaling) => {
+            upscaling_shown(s.horizon.taa, s.horizon.metal_fx, metalfx_offered)
+        }
         Item::Horizon(
             H::MetalFx | H::RenderResolution | H::NativeResolution | H::MetalFxTemporal,
-        ) => crate::gfx::metalfx_offered(),
+        ) => metalfx_offered,
         Item::Extra(crate::extras::Item::Fullbright) => !s.fullbright_held,
         _ => true,
     }
+}
+
+/// The read-only rows the screen adds as their own group when MetalFX is offered; they are
+/// kept out of the Quality group so they appear once.
+fn in_metal_fx_group(item: Item) -> bool {
+    matches!(
+        item,
+        Item::Horizon(H::RenderResolution | H::MetalFxTemporal)
+    )
 }
 fn upscaling_shown(taa: bool, metal_fx: bool, metalfx_offered: bool) -> bool {
     taa || (metal_fx && metalfx_offered)
@@ -1619,6 +1626,64 @@ pub struct GraphicsScreen {
 }
 
 impl GraphicsScreen {
+    /// The screen with MetalFX offered or not, so the rows it adds can be checked without
+    /// the renderer's process-wide offer.
+    fn sheets_with(&self, s: &Settings, metalfx_offered: bool) -> Vec<Sheet<Page, Item>> {
+        let sheet = |(page, groups): (Page, Vec<(&'static str, Vec<Setting>)>)| Sheet {
+            id: page,
+            name: lang::get(page.name()),
+            about: lang::get(page.about()),
+            groups: groups
+                .into_iter()
+                .map(|(name, settings)| Group {
+                    name,
+                    rows: settings
+                        .into_iter()
+                        .filter(|r| shown(r.item, s, metalfx_offered))
+                        .filter(|r| !in_metal_fx_group(r.item))
+                        .map(|r| row(r, s, &self.output))
+                        .collect(),
+                })
+                .collect(),
+            listed: true,
+            heading: None,
+        };
+        let mut sheets: Vec<Sheet<Page, Item>> = rows().into_iter().map(sheet).collect();
+        if let Some(page) = sheets
+            .iter_mut()
+            .find(|sheet| sheet.id == Page::Performance)
+        {
+            page.groups.push(Group {
+                name: "Preloading",
+                rows: self.preload_rows(s),
+            });
+        }
+        if metalfx_offered
+            && let Some(page) = sheets.iter_mut().find(|sheet| sheet.id == Page::Quality)
+        {
+            page.groups.push(Group {
+                name: "MetalFX",
+                rows: vec![
+                    Row::new(
+                        Item::Horizon(H::RenderResolution),
+                        lang::get("Render Resolution"),
+                        Value::Read(self.resolution_text(s)),
+                    )
+                    .about(lang::get(
+                        "The world renders at the first size and MetalFX writes the second.",
+                    )),
+                    Row::new(
+                        Item::Horizon(H::MetalFxTemporal),
+                        lang::get("MetalFX Temporal"),
+                        Value::Read(lang::get("Unavailable")),
+                    )
+                    .about(lang::get(crate::gfx::METALFX_TEMPORAL_MISSING)),
+                ],
+            });
+        }
+        sheets
+    }
+
     /// The Performance page's preloading rows: the switch, its target, what it is doing now,
     /// and its pause and cancel. Only a world this window hosts can preload: a remote server
     /// decides its own chunk distance, so there the rows say so rather than pretending.
@@ -1741,58 +1806,7 @@ impl Screen for GraphicsScreen {
         shell::stamp_of(&(read(s), s.fullbright_held, offers, preload))
     }
     fn sheets(&self, s: &Settings) -> Vec<Sheet<Page, Item>> {
-        let sheet = |(page, groups): (Page, Vec<(&'static str, Vec<Setting>)>)| Sheet {
-            id: page,
-            name: lang::get(page.name()),
-            about: lang::get(page.about()),
-            groups: groups
-                .into_iter()
-                .map(|(name, settings)| Group {
-                    name,
-                    rows: settings
-                        .into_iter()
-                        .filter(|r| shown(r.item, s))
-                        .map(|r| row(r, s, &self.output))
-                        .collect(),
-                })
-                .collect(),
-            listed: true,
-            heading: None,
-        };
-        let mut sheets: Vec<Sheet<Page, Item>> = rows().into_iter().map(sheet).collect();
-        if let Some(page) = sheets
-            .iter_mut()
-            .find(|sheet| sheet.id == Page::Performance)
-        {
-            page.groups.push(Group {
-                name: "Preloading",
-                rows: self.preload_rows(s),
-            });
-        }
-        if crate::gfx::metalfx_offered()
-            && let Some(page) = sheets.iter_mut().find(|sheet| sheet.id == Page::Quality)
-        {
-            page.groups.push(Group {
-                name: "MetalFX",
-                rows: vec![
-                    Row::new(
-                        Item::Horizon(H::RenderResolution),
-                        lang::get("Render Resolution"),
-                        Value::Read(self.resolution_text(s)),
-                    )
-                    .about(lang::get(
-                        "The world renders at the first size and MetalFX writes the second.",
-                    )),
-                    Row::new(
-                        Item::Horizon(H::MetalFxTemporal),
-                        lang::get("MetalFX Temporal"),
-                        Value::Read(lang::get("Unavailable")),
-                    )
-                    .about(lang::get(crate::gfx::METALFX_TEMPORAL_MISSING)),
-                ],
-            });
-        }
-        sheets
+        self.sheets_with(s, crate::gfx::metalfx_offered())
     }
     fn press(&mut self, s: &mut Settings, item: Item, back: bool) -> Vec<Output> {
         match item {
@@ -2017,24 +2031,23 @@ mod tests {
             );
             ui.listed(s, SIZE)
         };
-        // Upscaling shows only with TAA, off by default.
+        // Upscaling shows only with TAA, off by default. The read-only MetalFX rows are
+        // added by `sheets` as their own group, after the Quality page's own groups.
         let on = |page| -> Vec<(Page, Item)> {
-            items()
+            let mut rows: Vec<(Page, Item)> = items()
                 .into_iter()
                 .filter(|(p, i)| *p == page && *i != Item::Horizon(H::Upscaling))
+                .filter(|(_, i)| !in_metal_fx_group(*i))
                 .filter(|(_, i)| {
                     crate::gfx::metalfx_offered()
-                        || !matches!(
-                            i,
-                            Item::Horizon(
-                                H::MetalFx
-                                    | H::RenderResolution
-                                    | H::NativeResolution
-                                    | H::MetalFxTemporal
-                            )
-                        )
+                        || !matches!(i, Item::Horizon(H::MetalFx | H::NativeResolution))
                 })
-                .collect()
+                .collect();
+            if crate::gfx::metalfx_offered() && page == Page::Quality {
+                rows.push((page, Item::Horizon(H::RenderResolution)));
+                rows.push((page, Item::Horizon(H::MetalFxTemporal)));
+            }
+            rows
         };
         assert_eq!(settings(&mut ui, &s), on(Page::General));
         ui.scroll(&s, SIZE, -3.0);
@@ -2059,6 +2072,38 @@ mod tests {
         let mut ui = Ui::default();
         ui.show(Page::Hdr);
         assert_eq!(settings(&mut ui, &s), on(Page::Hdr));
+    }
+
+    #[test]
+    fn offered_metal_fx_rows_appear_once_in_their_own_group() {
+        let s = Settings::default();
+        let sheets = GraphicsScreen::default().sheets_with(&s, true);
+        let quality = sheets
+            .iter()
+            .find(|sheet| sheet.id == Page::Quality)
+            .expect("the Quality page");
+        let items: Vec<Item> = quality
+            .groups
+            .iter()
+            .flat_map(|group| group.rows.iter().map(|row| row.id))
+            .collect();
+        let mut seen = Vec::new();
+        for item in items {
+            assert!(!seen.contains(&item), "{item:?} appears twice");
+            seen.push(item);
+        }
+        let group = quality
+            .groups
+            .iter()
+            .find(|group| group.name == "MetalFX")
+            .expect("the MetalFX group");
+        assert_eq!(
+            group.rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            [
+                Item::Horizon(H::RenderResolution),
+                Item::Horizon(H::MetalFxTemporal)
+            ]
+        );
     }
 
     #[test]
@@ -2687,9 +2732,9 @@ mod tests {
         assert_eq!(s.horizon.upscaling, Upscaling::Native);
 
         // The Upscaling row is only on the screen while TAA or MetalFX is chosen.
-        assert!(!shown(upscaling, &s));
+        assert!(!shown(upscaling, &s, false));
         s.horizon.taa = true;
-        assert!(shown(upscaling, &s));
+        assert!(shown(upscaling, &s, false));
         assert!(upscaling_shown(false, true, true));
         assert!(!upscaling_shown(false, true, false));
     }
