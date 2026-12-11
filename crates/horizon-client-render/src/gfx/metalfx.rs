@@ -133,7 +133,7 @@ impl SpatialScaler {
                 _input,
                 _output_size,
             )
-            .map(|raw| Self { raw })
+            .map(|scaler| Self { raw: scaler.raw })
         }
         #[cfg(not(target_vendor = "apple"))]
         {
@@ -162,7 +162,6 @@ impl SpatialScaler {
 
 #[cfg(target_vendor = "apple")]
 mod imp {
-    use super::*;
     use objc2::available;
     use objc2::rc::Retained;
     use objc2::runtime::ProtocolObject;
@@ -217,7 +216,7 @@ mod imp {
     }
 
     pub(super) struct SpatialScaler {
-        raw: Retained<ProtocolObject<dyn MTLFXSpatialScaler>>,
+        pub(super) raw: Retained<ProtocolObject<dyn MTLFXSpatialScaler>>,
     }
 
     impl SpatialScaler {
@@ -293,7 +292,7 @@ mod imp {
                 let Some(command_buffer) = hal.and_then(|hal| hal.raw_command_buffer()) else {
                     return false;
                 };
-                unsafe { raw.encodeToCommandBuffer(command_buffer) };
+                raw.encodeToCommandBuffer(command_buffer);
                 true
             })
         }
