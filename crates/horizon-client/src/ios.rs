@@ -90,6 +90,7 @@ pub fn game_mode(mode: &str) {
 }
 
 #[cfg(target_os = "ios")]
+#[allow(unsafe_code)] // the C entry point Swift exports; the rest of the crate keeps deny(unsafe_code)
 fn send_mode(mode: &str) {
     unsafe extern "C" {
         fn hz_swift_game_mode(mode: *const std::ffi::c_char);
