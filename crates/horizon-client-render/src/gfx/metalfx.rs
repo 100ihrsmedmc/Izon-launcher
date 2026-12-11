@@ -14,6 +14,10 @@
 //! answers whether the GPU has the scaler, and a scaler that cannot be created leaves the
 //! renderer on its TAA/native path.
 
+// The MetalFX and wgpu-HAL calls are the one place this crate needs `unsafe`; the rest of
+// the crate keeps `#![deny(unsafe_code)]` from lib.rs.
+#![allow(unsafe_code)]
+
 /// The sizes a spatial upscale uses: the world renders at `internal`, the output is
 /// `output`, and `ratio` is output pixels per rendered pixel along each axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
