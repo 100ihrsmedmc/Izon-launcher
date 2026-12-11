@@ -751,7 +751,12 @@ impl Post {
         if let Some(mf) = &target.metalfx
             && mf.scaler.encode(encoder, &target.color_texture, &mf.output)
         {
-            self.draw_onto(encoder, screen, &mf.show, &self.copy, timing);
+            let pipeline = if self.upscale > 1.0 {
+                &self.sharpen
+            } else {
+                &self.copy
+            };
+            self.draw_onto(encoder, screen, &mf.show, pipeline, timing);
             return;
         }
         let Some(taa) = target.taa.as_ref().filter(|_| self.taa_previous.is_some()) else {
