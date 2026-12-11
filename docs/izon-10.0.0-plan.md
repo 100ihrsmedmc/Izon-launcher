@@ -125,7 +125,9 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   aarch64-apple-ios` and `cargo clippy --target aarch64-apple-ios -- -D warnings`; this
   caught and fixed a wrapper type error and two warnings in the Apple-only code. The full
   game crate cannot be checked here because `libmimalloc-sys` needs `xcrun` and the
-  iPhoneOS SDK. Linking and runtime remain unvalidated.
+  iPhoneOS SDK; a direct `cargo check -p horizon-client-render --target aarch64-apple-ios`
+  also stops in `cc-rs` for the missing `xcrun`/`clang`, so the probe is the substitute.
+  Linking and runtime remain unvalidated.
 - Swift/iOS: Swift 6.0.3 (Debian) parses every `ios/Horizon` and `ios/Tests` source and
   compiled and ran all 12 Foundation-only harnesses: local account, frame rate, launcher
   preferences, optimisation plan, performance analysis, Nearby policy, Prepare service,
