@@ -636,20 +636,12 @@ impl Post {
             // Horizon's own path.
             let metalfx = if self.metalfx_on() {
                 history_size.and_then(|output| {
-                    // MetalFX writes its output through Metal, not a wgpu pass, so the texture
-                    // needs shader-write. Rgba8Unorm has that in core WebGPU on every Metal
-                    // device; Bgra8Unorm storage needs an optional feature some iPhones lack.
-                    // The copy pass samples either the same way.
-                    let output_format = match self.format {
-                        wgpu::TextureFormat::Bgra8Unorm => wgpu::TextureFormat::Rgba8Unorm,
-                        other => other,
-                    };
-                    let texture = make_tex(
-                        "MetalFX output",
-                        output,
-                        output_format,
-                        sampled | wgpu::TextureUsages::STORAGE_BINDING,
-                    );
+                    // MetalFX's output is a render target and must use the same pixel format
+                    // as its input. Changing Bgra8Unorm to Rgba8Unorm here (as an earlier
+                    // revision did for storage support) made the descriptor disagree with
+                    // the texture and crashed inside MetalFX on device.
+                    let output_format = self.format;
+                    let texture = make_tex("MetalFX output", output, output_format, sampled);
                     match super::metalfx::SpatialScaler::new(
                         device,
                         &color_texture,

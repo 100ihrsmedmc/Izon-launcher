@@ -4,6 +4,19 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 10.0.1 (2026-12-11)
+
+### Fixed
+- **MetalFX Spatial crashed when it was turned on.** The output texture was created as
+  `Rgba8Unorm` while the world colour was `Bgra8Unorm`, so the scaler descriptor and the
+  texture disagreed; MetalFX aborted inside `encodeToCommandBuffer` instead of returning nil.
+  The output now uses the world's own pixel format and render-target usage, matching Apple's
+  spatial-scaler contract. `Rgba16Unorm` (the wide SDR frame) is no longer offered to MetalFX
+  because it has no documented spatial path; that frame stays on TAA/native. sRGB 8-bit
+  formats are recognised too.
+- A mismatched or too-small MetalFX descriptor is refused before `newSpatialScalerWithDevice`,
+  so a bad format falls back instead of reaching the encoder.
+
 ## 10.0.0 (2026-12-11)
 
 ### Added

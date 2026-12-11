@@ -14,8 +14,11 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   the frame into. The post pass then copies the output texture to the screen through the
   sharpening pass, so Upscaling Sharpness works with MetalFX too. Resolution Scale sets
   the output; Upscaling sets the internal render size (720p internal → 1080p output at
-  Quality), and the row stays usable while MetalFX is on. Formats: BGRA8/RGBA8
-  (perceptual), RGBA16Unorm (linear SDR wide frame) and RGBA16Float (HDR mode).
+  Quality), and the row stays usable while MetalFX is on. Formats: BGRA8/RGBA8 and their
+  sRGB variants (perceptual), and RGBA16Float (HDR mode). The input and output textures use
+  the same pixel format; the wide SDR RGBA16Unorm frame is not offered because MetalFX has no
+  documented spatial path for it and asking for one crashed on device. That frame keeps
+  TAA/native instead.
   While MetalFX is active the renderer does not allocate TAA's two output-size history
   pictures (they would never be read); a scaler that fails at creation leaves MetalFX off
   for that frame and the next frame returns to TAA or native resolution.

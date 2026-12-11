@@ -1,8 +1,20 @@
 > 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
 
-IZON 10.0.0: MetalFX Spatial upscaling, a shader view distance that keeps the whole world
-visible, a bounded living cache, 1K–100K chunk preloading, Bluetooth controllers, Discord
-account linking and the Liquid Glass launcher.
+IZON 10.0.1 fixes the MetalFX Spatial crash from 10.0.0. It keeps the 10.0.0 features:
+a shader view distance that keeps the whole world visible, a bounded living cache,
+1K–100K chunk preloading, Bluetooth controllers, Discord account linking and the Liquid
+Glass launcher.
+
+### Fixed in 10.0.1
+- **MetalFX Spatial no longer crashes when it is turned on.** The output texture was created
+  as `Rgba8Unorm` while the world colour was `Bgra8Unorm`, so the scaler descriptor and the
+  texture disagreed and MetalFX aborted inside `encodeToCommandBuffer`. The output now uses
+  the world's own pixel format and render-target usage, and the scaler's required texture
+  usage is checked before encoding.
+- `Rgba16Unorm` (the wide SDR frame) is no longer offered to MetalFX: it has no documented
+  spatial path. That frame keeps TAA/native. sRGB 8-bit formats are recognised.
+- A mismatched or too-small descriptor is refused before `newSpatialScalerWithDevice`, so a
+  bad format falls back instead of reaching the encoder.
 
 ### MetalFX Spatial
 - A real MetalFX spatial scaler on Apple Metal: the world renders smaller and MetalFX writes the

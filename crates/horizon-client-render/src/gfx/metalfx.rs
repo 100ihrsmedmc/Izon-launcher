@@ -169,7 +169,7 @@ mod imp {
     use objc2::available;
     use objc2::rc::Retained;
     use objc2::runtime::ProtocolObject;
-    use objc2_metal::MTLDevice;
+    use objc2_metal::{MTLDevice, MTLTexture};
     use objc2_metal_fx::{
         MTLFXFrameInterpolatorDescriptor, MTLFXSpatialScaler, MTLFXSpatialScalerBase,
         MTLFXSpatialScalerColorProcessingMode, MTLFXSpatialScalerDescriptor,
@@ -179,12 +179,13 @@ mod imp {
         use objc2_metal::MTLPixelFormat;
         Some(match format {
             wgpu::TextureFormat::Bgra8Unorm => MTLPixelFormat::BGRA8Unorm,
+            wgpu::TextureFormat::Bgra8UnormSrgb => MTLPixelFormat::BGRA8Unorm_sRGB,
             wgpu::TextureFormat::Rgba8Unorm => MTLPixelFormat::RGBA8Unorm,
+            wgpu::TextureFormat::Rgba8UnormSrgb => MTLPixelFormat::RGBA8Unorm_sRGB,
             wgpu::TextureFormat::Rgba16Float => MTLPixelFormat::RGBA16Float,
-            // The wide frame HDR draws into when Smooth Gradients is on. MetalFX either
-            // accepts it or `newSpatialScalerWithDevice` returns nil; the caller then keeps
-            // Horizon's copy path rather than presenting an unprocessed picture.
-            wgpu::TextureFormat::Rgba16Unorm => MTLPixelFormat::RGBA16Unorm,
+            // The wide SDR frame (Rgba16Unorm) is deliberately absent: MetalFX spatial has
+            // no documented 16-bit unorm path, and asking it to encode one is a crash on
+            // some drivers rather than a nil scaler. That frame keeps TAA/native instead.
             _ => return None,
         })
     }
@@ -238,6 +239,19 @@ mod imp {
             }
             let pixel_format = metal_format(color_format)?;
             let output_pixel_format = metal_format(output_format)?;
+            // Apple's spatial scaler requires the input and output textures to use the same
+            // pixel format. A mismatched descriptor can abort inside MetalFX instead of
+            // returning nil, so refuse it here and let the caller keep TAA/native.
+            if pixel_format != output_pixel_format {
+                return None;
+            }
+            if input[0] == 0
+                || input[1] == 0
+                || output_size[0] < input[0]
+                || output_size[1] < input[1]
+            {
+                return None;
+            }
             let raw_device = raw_device(device)?;
             if !unsafe { MTLFXSpatialScalerDescriptor::supportsDevice(&raw_device) } {
                 return None;
@@ -261,10 +275,30 @@ mod imp {
                 });
             }
             let raw = unsafe { descriptor.newSpatialScalerWithDevice(&raw_device) }?;
+            log::info!(
+                "Horizon renderer: MetalFX spatial {input:?} -> {output_size:?}, color {color_format:?}, output {output_format:?}"
+            );
             // Fail early if the textures wgpu made cannot carry the usages MetalFX needs;
             // the caller then keeps its own copy path instead of presenting a black frame.
             let color_hal = unsafe { color.as_hal::<wgpu::hal::api::Metal>() }?;
             let output_hal = unsafe { output.as_hal::<wgpu::hal::api::Metal>() }?;
+            // The scaler tells us the minimum usage bits its textures need. Check them
+            // before encoding: a texture without render-target or shader-read usage would
+            // otherwise fail inside MetalFX, where the error is a device abort.
+            let color_usage = unsafe { raw.colorTextureUsage() };
+            let output_usage = unsafe { raw.outputTextureUsage() };
+            if !unsafe { color_hal.raw_handle() }
+                .usage()
+                .contains(color_usage)
+                || !unsafe { output_hal.raw_handle() }
+                    .usage()
+                    .contains(output_usage)
+            {
+                log::warn!(
+                    "Horizon renderer: MetalFX textures lack the required usage (color {color_usage:?}, output {output_usage:?}); using Horizon's own path"
+                );
+                return None;
+            }
             unsafe {
                 raw.setInputContentWidth(input[0] as usize);
                 raw.setInputContentHeight(input[1] as usize);
