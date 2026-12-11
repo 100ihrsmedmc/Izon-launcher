@@ -61,7 +61,9 @@ fn percentile(hist: &[u32; BUCKETS], total: u32, q: f32) -> f32 {
     if total == 0 {
         return 0.0;
     }
-    let want = (f64::from(total) * f64::from(q)).ceil() as u32;
+    // `q` arrives as an `f32`: 0.99 × 100 is 99.00000095, which `ceil` would round up to the
+    // 100th frame. The nearest rank is the frame the percentile names.
+    let want = (f64::from(total) * f64::from(q)).round() as u32;
     let mut seen = 0;
     for (i, &count) in hist.iter().enumerate() {
         seen += count;
