@@ -60,13 +60,13 @@ preloading, Bluetooth controllers, Discord account linking and the Liquid Glass 
 - Liquid Glass on iOS 26, with the material fallback on iOS 17–25.
 
 ### Verified
-- The macOS iOS workflow built, linked and packaged this release from commit `0f2690c`
-  ([run 48859820483](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/48859820483)).
+- The macOS iOS workflow built, linked and packaged this release from commit `22552ed`
+  ([run 48875354930](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/48875354930)).
   Every workflow step passed, including the Swift harnesses, the Rust game library, the Xcode
   project, the unsigned app and the IPA.
-- The downloaded IPA passed a zip integrity check and its app bundle reports version `10.0.1`
-  (build `21`), minimum iOS 17.0, bundle id `dev.neosay.horizon`. SHA-256:
-  `1b4ae5c5aba132dc07917fd47d4feac509e64c4ce7fe28da6aea1768e4889275`.
+- The downloaded IPA passed a zip integrity check and its app bundle reports version `10.0.2`
+  (build `22`), minimum iOS 17.0, bundle id `dev.neosay.horizon`. SHA-256:
+  `9ec88c7ae4b94a589fa2aa0e9e449fffb644109d4acf6659feacb1b8278a1684`.
 - Rust formatting, clippy and the host test suites pass. The Foundation-only Swift harnesses
   compile and pass with Swift 6.0.3. See [CHANGELOG.md](CHANGELOG.md) for the exact counts.
 - This build has no built-in Horizon registry mods: the private registry clone available to CI
@@ -89,7 +89,7 @@ preloading, Bluetooth controllers, Discord account linking and the Liquid Glass 
 - Microsoft sign-in still uses the borrowed public client ID unless `HZ_MSA_CLIENT_ID` is set.
 
 ### Install
-1. Download `IZON-10.0.1.ipa` from this release (or use the `altstore.json` source beside it).
+1. Download `IZON-10.0.2.ipa` from this release (or use the `altstore.json` source beside it).
 2. Sideload it with AltStore, SideStore, Sideloadly or TrollStore (iOS/iPadOS 17+). The IPA is
    unsigned.
 3. Import the prepared `26.3` resources. Game files can be downloaded in the app, but
