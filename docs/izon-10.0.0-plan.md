@@ -73,10 +73,16 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   Whole-workspace `-D warnings` still trips pre-existing lints in `horizon-world` and
   `horizon-client` that this change does not touch (the newer toolchain flags patterns
   the pinned MSRV cannot rewrite).
+- Apple target: a probe crate that includes the real `gfx/metalfx.rs` and depends on
+  `objc2-metal-fx` 0.3.2 and `wgpu` 30 passes `cargo check --target aarch64-apple-ios`
+  and `cargo clippy -- -D warnings`; this caught and fixed a wrapper type error and two
+  warnings in the Apple-only code. The full game crate cannot be checked here because
+  `libmimalloc-sys` needs `xcrun` and the iPhoneOS SDK. Linking and runtime remain
+  unvalidated.
 - Swift/iOS: no Xcode, Apple SDK or Swift compiler here, so the Swift changes are
   syntax-reviewed only and must be built on a Mac. No Metal device here, so the Apple
-  `metalfx.rs` path is behind `cfg(target_vendor = "apple")` and is not compiled on this
-  host; the non-Apple fallback is compiled and tested.
+  `metalfx.rs` path's link step and runtime are not exercised; the non-Apple fallback is
+  compiled and tested.
 - `ios/project.yml`, `Contents.json`, `Info.plist` and the localization JSON are parsed
   here; the iOS workflow is the build check for Swift and MetalFX.
 - Not validated: physical iPhone/iPad MetalFX output, temporal or frame-interpolation
