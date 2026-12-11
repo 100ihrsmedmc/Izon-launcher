@@ -1184,6 +1184,10 @@ impl H {
                     if g.upscaling == Upscaling::Native {
                         g.upscaling = Upscaling::Quality;
                     }
+                } else if g.upscaling != Upscaling::Native {
+                    // Turning MetalFX off keeps the chosen ratio on TAA instead of
+                    // silently rendering at native size.
+                    (g.fxaa, g.taa) = (false, true);
                 }
             }
             H::NativeResolution => {
@@ -1202,10 +1206,13 @@ impl H {
                     g.upscaling = Upscaling::Native;
                 }
             }
-            // Upscaling is TAA's: picking a ratio turns it on.
+            // A ratio turns on whichever upscaler is chosen: MetalFX if it is on, else TAA.
             H::Upscaling => {
                 g.upscaling = step(&Upscaling::ALL, g.upscaling, back);
-                if g.upscaling != Upscaling::Native {
+                if g.upscaling == Upscaling::Native {
+                    g.taa = false;
+                    g.metal_fx = false;
+                } else if !g.metal_fx {
                     (g.fxaa, g.taa) = (false, true);
                 }
             }
@@ -1493,10 +1500,15 @@ impl Item {
     }
 }
 
-/// Whether a setting is on the screen now: Upscaling only while TAA is, which does it.
+/// Whether a setting is on the screen now: Upscaling only while an upscaler is chosen,
+/// TAA or MetalFX.
 fn shown(item: Item, s: &Settings) -> bool {
     match item {
-        Item::Horizon(H::Upscaling) => s.horizon.taa,
+        Item::Horizon(H::Upscaling) => upscaling_shown(
+            s.horizon.taa,
+            s.horizon.metal_fx,
+            crate::gfx::metalfx_offered(),
+        ),
         Item::Horizon(
             H::MetalFx | H::RenderResolution | H::NativeResolution | H::MetalFxTemporal,
         ) => crate::gfx::metalfx_offered(),
@@ -1504,6 +1516,10 @@ fn shown(item: Item, s: &Settings) -> bool {
         _ => true,
     }
 }
+fn upscaling_shown(taa: bool, metal_fx: bool, metalfx_offered: bool) -> bool {
+    taa || (metal_fx && metalfx_offered)
+}
+
 /// A control's label as its name and its value ("Render Distance" and "12 chunks").
 fn parts(item: Item, s: &Settings, out: &EffectiveOutput) -> (String, Option<String>) {
     shell::name_and_value(&item.label(s, out).plain())
@@ -2670,10 +2686,12 @@ mod tests {
         item.cycle(&mut s, false, [854, 480], &NONE);
         assert_eq!(s.horizon.upscaling, Upscaling::Native);
 
-        // The Upscaling row is only on the screen while TAA is on.
+        // The Upscaling row is only on the screen while TAA or MetalFX is chosen.
         assert!(!shown(upscaling, &s));
         s.horizon.taa = true;
         assert!(shown(upscaling, &s));
+        assert!(upscaling_shown(false, true, true));
+        assert!(!upscaling_shown(false, true, false));
     }
 
     #[test]
