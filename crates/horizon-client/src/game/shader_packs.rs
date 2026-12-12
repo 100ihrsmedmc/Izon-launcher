@@ -240,10 +240,11 @@ impl Game<'_> {
         }
         // The shadow distance is baked into the pack's `shadowDistance` as it loads: a change
         // drops the pack so the next frame loads it again with the new near tier. The shader
-        // view distance caps it too, because the plain tier past that line samples no shadow.
-        let shadow_blocks = horizon_client_render::graphics::shader_shadow_reach(
+        // view distance is not part of it: it chooses a pipeline, and rewriting the pack's
+        // `shadowDistance` to it would shrink the sky, clouds and fog that packs derive from
+        // that constant as well as the map.
+        let shadow_blocks = horizon_client_render::graphics::shader_shadow_blocks(
             self.settings.horizon.shader_render_distance,
-            self.settings.horizon.shader_view_distance,
         )
         .unwrap_or(0.0);
         if self.native_shaders.shadow_blocks != shadow_blocks {

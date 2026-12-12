@@ -562,22 +562,6 @@ pub fn shader_view_blocks(chunks: u32) -> Option<f32> {
     (chunks > 0).then_some(chunks as f32 * 16.0)
 }
 
-/// The shadow map's reach: the nearer of the shadow and view tiers, or `None` when both are
-/// Auto. The plain pipelines past the view tier sample no shadow, so the map need not cover
-/// them; capping the pack's own `shadowDistance` to the same reach keeps its samples inside
-/// the map.
-pub fn shader_shadow_reach(shadow_chunks: u32, view_chunks: u32) -> Option<f32> {
-    match (
-        shader_shadow_blocks(shadow_chunks),
-        shader_view_blocks(view_chunks),
-    ) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HdrMode {
     #[default]

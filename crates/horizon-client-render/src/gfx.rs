@@ -1210,6 +1210,14 @@ pub struct Renderer {
     /// `solid` split in two passes for the world pass (terrain.wgsl's `opaque_quad`).
     solid_opaque: SolidPipeline,
     solid_cutout: SolidPipeline,
+    /// The plain solid pipelines the far tier draws with, kept when `flat` replaces `solid`
+    /// with the pulled ones. Past the shader view distance a section is its own draw with its
+    /// origin in the instance buffer; the pulled pipelines read the origin from a flat page,
+    /// and `flat::Flat::prepare` takes the near and shadow tiers' draws and instances only, so
+    /// a far section there would draw at another section's place. `None` without `flat`.
+    far_solid: Option<SolidPipeline>,
+    far_solid_opaque: Option<SolidPipeline>,
+    far_solid_cutout: Option<SolidPipeline>,
     translucent: wgpu::RenderPipeline,
     translucent_mark: wgpu::RenderPipeline,
     /// A native mod's world warp (`world_warp`): nothing made until a mod gives one.
@@ -4795,7 +4803,15 @@ impl Renderer {
         // With flat draws' page groups the per-section solid draws read their vertices from
         // the page too (`Flat::page_group`), in either layout of the solid quads
         // (`mesher::packed`): only the origins stay a vertex buffer, at slot 1.
-        let (solid, solid_opaque, solid_cutout, solid_mirror) = match &flat {
+        let (
+            solid,
+            solid_opaque,
+            solid_cutout,
+            solid_mirror,
+            far_solid,
+            far_solid_opaque,
+            far_solid_cutout,
+        ) = match &flat {
             Some(f) => {
                 let pulled_layout = kept.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("Horizon terrain layout (pulled)"),
@@ -4803,13 +4819,13 @@ impl Renderer {
                     ..Default::default()
                 });
                 let origins = [None, terrain_buffers[1].clone()];
-                let solid = |label: &str, vertex: &str, fragment: &str| {
+                let pulled = |label: &str, vertex: &str, fragment: &str| {
                     solid_in(&pulled_layout, label, vertex, fragment, &origins)
                 };
                 (
-                    solid("Terrain solid", "vs_section", "fs_solid"),
-                    solid("Terrain solid opaque", "vs_section_opaque", "fs_opaque"),
-                    solid("Terrain solid cutout", "vs_section_cutout", "fs_solid"),
+                    pulled("Terrain solid", "vs_section", "fs_solid"),
+                    pulled("Terrain solid opaque", "vs_section_opaque", "fs_opaque"),
+                    pulled("Terrain solid cutout", "vs_section_cutout", "fs_solid"),
                     pipeline_in(
                         &pulled_layout,
                         "Terrain solid (mirrored)",
@@ -4822,9 +4838,22 @@ impl Renderer {
                         true,
                         None,
                     ),
+                    // The far tier's: the plain pipelines, whose origin is the draw's own
+                    // instance (`vs_section`'s `@location(5)`), not a flat page's.
+                    Some(solid),
+                    Some(solid_opaque),
+                    Some(solid_cutout),
                 )
             }
-            None => (solid, solid_opaque, solid_cutout, solid_mirror),
+            None => (
+                solid,
+                solid_opaque,
+                solid_cutout,
+                solid_mirror,
+                None,
+                None,
+                None,
+            ),
         };
         // The solid quads in the compact layout where every pass reads it; the first world
         // frames settle it for the picked pack (`follow_packed_layout`).
@@ -5044,6 +5073,9 @@ impl Renderer {
             solid,
             solid_opaque,
             solid_cutout,
+            far_solid,
+            far_solid_opaque,
+            far_solid_cutout,
             translucent,
             translucent_mark,
             world_warps,
@@ -8781,7 +8813,18 @@ impl Renderer {
         // chunk the render distance covers. Sections past it keep drawing, through the plain
         // pipelines below, while the near ones take the pack's terrain program and its
         // shadow pass.
-        let shader_blocks = if pack_terrain {
+        //
+        // Only where the pack's picture is the world's colour and depth (`plain_tier_matches`):
+        // a pack that reads its own gbuffer shades the pixels Horizon's plain pipelines draw
+        // from that buffer's clear value — a sky or a lit mess over the far terrain — so every
+        // section takes the pack's program there, and the setting is the shadow distance's.
+        let plain_tier = pack_terrain
+            && self
+                .pack_post
+                .as_ref()
+                .and_then(|p| p.1.as_ref())
+                .is_some_and(|p| p.plain_tier_matches());
+        let shader_blocks = if plain_tier {
             crate::graphics::shader_view_blocks(frame.shader_view_distance).unwrap_or(0.0)
         } else {
             0.0
@@ -8825,10 +8868,7 @@ impl Renderer {
             // samples a shadow, and past the shader view distance the plain pipelines draw
             // no shadow at all. The nearer of the two caps the map; Auto leaves both alone.
             let shadow_reach = if pack_terrain {
-                match crate::graphics::shader_shadow_reach(
-                    frame.shader_render_distance,
-                    frame.shader_view_distance,
-                ) {
+                match crate::graphics::shader_shadow_blocks(frame.shader_render_distance) {
                     Some(blocks) => Some(v.distance.map_or(blocks, |d| d.min(blocks))),
                     None => v.distance,
                 }
@@ -10732,10 +10772,10 @@ impl Renderer {
                     pass.set_vertex_buffer(1, self.instances.slice(..));
                     self.draw_solid_sections(&mut pass, &self.indirect, 0, 0, solid_draws);
                 }
-                // Outside the shader distance: the same faces, the plain mirrored pipeline.
+                // Outside the shader distance: the same faces, the plain mirrored pipeline
+                // (a flat frame's pages hold the near tier's sections, not these).
                 if self.vanilla_solid > 0 {
                     pass.set_pipeline(&self.solid_mirror);
-                    // A flat mirror frame sets no instance buffer (its pages carry them).
                     pass.set_vertex_buffer(1, self.instances.slice(..));
                     self.draw_list(
                         &mut pass,
@@ -10745,7 +10785,7 @@ impl Renderer {
                         self.vanilla_first,
                         self.vanilla_first,
                         self.vanilla_solid,
-                        self.flat.is_some(),
+                        false,
                     );
                 }
                 drop(pass);
@@ -11286,16 +11326,28 @@ impl Renderer {
                 pass.stage(self.own_timing.as_mut(), "vanilla solid terrain");
                 pass.set_bind_group(0, &self.group, &[]);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
-                // These are `self.solid`'s pipelines, built for the flat layout when it exists.
-                let pulled = self.flat.is_some();
+                // These are the plain pipelines, not the pulled ones a flat frame draws the
+                // near tier with: a far section's origin is its own instance, and the flat
+                // pages hold the near and shadow tiers' sections only.
+                let (plain_opaque, plain_cutout, plain_solid) = match (
+                    &self.far_solid_opaque,
+                    &self.far_solid_cutout,
+                    &self.far_solid,
+                ) {
+                    (Some(opaque), Some(cutout), Some(solid)) => {
+                        (opaque.get(hdr), cutout.get(hdr), solid.get(hdr))
+                    }
+                    _ => (
+                        self.solid_opaque.get(hdr),
+                        self.solid_cutout.get(hdr),
+                        self.solid.get(hdr),
+                    ),
+                };
                 let (opaque, cutout) = (self.vanilla_opaque, self.vanilla_solid);
                 let ranges: &[(&wgpu::RenderPipeline, u32, u32)] = if split_solid {
-                    &[
-                        (self.solid_opaque.get(hdr), 0, opaque),
-                        (self.solid_cutout.get(hdr), opaque, cutout),
-                    ]
+                    &[(plain_opaque, 0, opaque), (plain_cutout, opaque, cutout)]
                 } else {
-                    &[(self.solid.get(hdr), 0, cutout)]
+                    &[(plain_solid, 0, cutout)]
                 };
                 for &(pipeline, first, end) in ranges {
                     if end > first {
@@ -11308,7 +11360,7 @@ impl Renderer {
                             self.vanilla_first,
                             self.vanilla_first + first,
                             end - first,
-                            pulled,
+                            false,
                         );
                     }
                 }
@@ -11877,6 +11929,25 @@ impl Renderer {
                     // buffer, not the flat frames' bind group.
                     false,
                 );
+                // HDR lighting marks the far water too, as the near tier's is marked.
+                if light_marks(self.output.frame.format, self.hdr.is_some())
+                    && self.hdr.as_ref().is_some_and(|h| h.lighting)
+                {
+                    pass.set_pipeline(&self.translucent_mark);
+                    pass.set_bind_group(0, &self.group, &[]);
+                    pass.set_vertex_buffer(1, self.instances.slice(..));
+                    self.draw_list(
+                        &mut pass,
+                        &self.draws,
+                        &self.draw_pages,
+                        &self.vanilla_indirect,
+                        self.vanilla_first,
+                        self.vanilla_first + self.vanilla_solid,
+                        self.vanilla_translucent,
+                        false,
+                    );
+                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.split(self.own_timing.as_mut(), "after vanilla");
             }
 

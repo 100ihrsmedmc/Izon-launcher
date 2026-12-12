@@ -68,8 +68,10 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   visible and draw through Horizon's plain terrain pipelines. The world's render distance and
   fog are unchanged. `shaderRenderDistance` remains the separate **Shader Shadow Distance**
   (its UI label): it caps only the shadow pass, and both are independent of Chunk Detail
-  Distance. The shadow map is capped by the nearer of the two, because the plain tier samples
-  no shadow.
+  Distance. The shadow map follows the shadow distance alone. The plain tier writes the
+  world's colour and depth only, so the split runs only where that is the pack's whole
+  picture (`PackPost::plain_tier_matches`): a pack whose programs read or write a g-buffer
+  keeps every chunk on its own terrain program.
 - [x] **Chunk Detail Distance / far-terrain LOD.** Existing `detail_distance` + LOD path
   preserved; `detail_distance` remains its own setting (not merged into shader distance).
 - [x] **Living World Cache.** Bounded resident-chunk cache with a memory budget, LRU

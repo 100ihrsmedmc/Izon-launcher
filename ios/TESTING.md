@@ -95,7 +95,7 @@ Record: the file before and after, and any setting the game failed to keep.
 | 3.8 | Turn MetalFX off, then on again | The game returns to TAA/native and back without a black frame; the choice (spatial or temporal) survives a restart |
 | 3.9 | On a device that does not offer MetalFX | No MetalFX switch or group; no crash; TAA/native runs |
 | 3.10 | Read the MetalFX Temporal row on a device or OS without the temporal scaler | It says Unavailable with the reason and cannot be selected |
-| 3.11 | With a shader pack: Shader Render Distance 8, Shader Shadow Distance 4, Chunk Detail Distance 6, world render distance 16 | Chunks 0–8 use the pack's terrain and shadows; chunks 8–16 stay visible on Horizon's plain path; changing one distance does not change the others; fog and the world edge are unchanged |
+| 3.11 | With a g-buffer pack (Mellow, Complementary, BSL): Shader Render Distance 1, world render distance 8 | The whole world draws with the pack's program and its sky, sun and fog are unchanged: no sky, disc or lit mess where the far terrain is. With a pack that keeps no g-buffer, the same settings leave chunks past 1 on Horizon's plain path, all still visible |
 | 3.12 | In a hosted world, set Preload Chunks 1,000 and turn preloading on | The status row counts up; pause, resume and cancel work; no cheats are required; the world stays playable |
 | 3.13 | Set Preload Chunks above 10,000 | A warning shows the estimated disk and time; the game does not keep every pregenerated column in RAM |
 | 3.14 | Join someone else's LAN world and open Preloading | The switch is blocked with “Only in a world you host…” |
@@ -185,8 +185,8 @@ Use a pack that casts shadows (Mellow or another), with render distance 16.
 | 9.3 | Change it while in a world | The pack reloads once; no crash; the value survives a restart |
 | 9.4 | Record frame time at 8 and 16 in the same place | A repeatable difference. Do not report an fps number without the device, pack and scene |
 | 9.5 | Turn far terrain (LOD) on and look at the far tiles | Optional far LOD tiles still use the plain pipelines; regular chunks use the pack. This is the known exception |
-| 9.6 | Set **Shader Render Distance** to 8 chunks with render distance 16 | Chunks inside 8 use the pack's full program and shadows; chunks from 8 to 16 stay visible on Horizon's plain path. The world is not cut off and the fog is unchanged |
-| 9.7 | Set Shader Render Distance to Auto, then 16 | Auto returns every chunk to the pack; 16 leaves the whole 16-chunk world on the pack, with only Shader Shadow Distance capping shadows |
+| 9.6 | Set **Shader Render Distance** to 8 chunks with render distance 16, first with a g-buffer pack then with one that keeps none | The g-buffer pack draws every chunk with its own program: the world is whole and its sky, sun and fog are unchanged. The plain pack's chunks 8–16 stay visible on Horizon's plain path, and neither the world edge nor the fog moves |
+| 9.7 | Set Shader Render Distance to Auto, then 16, then 1 | Auto and 16 leave the picture as it was; 1 changes nothing on a g-buffer pack (the split is off for it) and no setting shrinks the shadow map or the pack's `shadowDistance` |
 | 9.8 | Load Mellow v3.5 and look at the horizon at day and night | The black polygon/horizon is gone; the sky and fog look as the pack intends. If it is still black, record `HORIZON_PACK_DIAG=1`'s report and a screenshot |
 
 Record: pack name and version, render distance, both shader distances, the two frame-time samples and

@@ -54,6 +54,9 @@ mod sky_disc_blend_tests;
 #[cfg(test)]
 mod undrawn_terrain_tests;
 
+#[cfg(test)]
+mod plain_tier_tests;
+
 mod image_formats;
 use image_formats::{image_format, storage_formats_of};
 #[cfg(test)]
@@ -316,6 +319,14 @@ fn image_buffers(images: &[(u32, Image)]) -> u16 {
 
 /// The format of the sink of passes that write only images.
 const SINK: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+
+/// Whether Horizon's plain terrain pipelines can stand in for a pack's: `reads` are the
+/// buffers its post programs sample and `writes` the buffers its terrain program writes, one
+/// bit each (colortex0's is bit 0). The plain tier draws the world's colour and depth only, so
+/// any other buffer a program needs makes it unable to stand in.
+pub(super) fn plain_tier_matches(reads: u16, writes: u16) -> bool {
+    (reads | writes) & !1 == 0
+}
 
 /// What packs use of the device beyond drawing. OpenGL ES and older drivers lack some of it: a
 /// program that needs what is missing is skipped with a note, and the game runs on without it.
@@ -4777,6 +4788,25 @@ impl PackPost {
         let mut sizes = pass.writes.iter().map(|&(_, b)| targets.sizes[b]);
         let first = sizes.next();
         !pass.group.shadow() && pass.group != Group::Final && sizes.any(|s| Some(s) != first)
+    }
+
+    /// Whether Horizon's plain terrain pipelines can stand in for the pack's past the shader
+    /// view distance: they write the world's colour (colortex0) and its depth (`depthtex0`)
+    /// only. A pack whose programs read any other buffer, or whose terrain program writes one,
+    /// would shade those pixels from that buffer's clear value instead — a gbuffer pack's
+    /// `deferred` and `composite` read normals and light from there — so the split is off for
+    /// it and every section takes the pack's own terrain program.
+    pub fn plain_tier_matches(&self) -> bool {
+        let reads = self.passes.iter().fold(0u16, |r, p| r | p.reads);
+        let writes = [
+            self.terrain.as_ref(),
+            self.terrain_cutout.as_ref(),
+            self.water.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(0u16, |w, p| w | p.written);
+        plain_tier_matches(reads, writes)
     }
 
     /// Whether the pack draws terrain itself, or has nothing draw it.

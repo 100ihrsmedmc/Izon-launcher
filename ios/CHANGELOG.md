@@ -29,6 +29,20 @@ Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/rele
 - `world_motion.wgsl` validates and translates to MSL in a host test, since the motion pass
   only runs on Metal.
 
+### Fixed
+- **A small Shader Render Distance broke the picture.** Past the line, sections drew through
+  Horizon's plain terrain pipelines, which write the world's colour and depth only. A pack
+  with a g-buffer reads the rest of its picture from colortex1 and up, so those sections were
+  shaded from the clear values there: sky, a huge sun or a lit mess where the terrain should
+  be. The split now runs only where the pack's programs read and write nothing but the
+  world's colour (`PackPost::plain_tier_matches`); a g-buffer pack keeps every chunk on its
+  own terrain program. The far sections also draw with the plain per-section pipelines
+  instead of the flat page ones, whose pages hold the near tier.
+- **Shader Render Distance no longer rewrites the pack's `shadowDistance`.** It was folded
+  into the shadow reach, so a 1-chunk value baked `shadowDistance = 16` into every shader a
+  pack has, shrinking the sky, clouds and fog that packs derive from that constant as well as
+  the map. The shadow map follows Shader Shadow Distance alone again.
+
 ## 10.0.3 (2026-12-11)
 
 ### Fixed
