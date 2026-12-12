@@ -427,8 +427,8 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         ),
                         h(
                             H::MetalFxTemporal,
-                            None,
-                            "Temporal upscaling needs motion vectors, which this renderer does not write.",
+                            High,
+                            "Renders the world smaller and rebuilds it with MetalFX over time.",
                         ),
                         h(
                             H::Upscaling,
@@ -1023,7 +1023,13 @@ impl H {
             H::MetalFx => labelled("MetalFX Spatial", on_off(g.metal_fx)),
             H::RenderResolution => Text::literal(lang::get("Render Resolution")),
             H::NativeResolution => Text::literal(lang::get("Native Resolution")),
-            H::MetalFxTemporal => labelled("MetalFX Temporal", "Unavailable"),
+            H::MetalFxTemporal => {
+                if crate::gfx::metalfx_temporal_offered() {
+                    labelled("MetalFX Temporal", on_off(g.metal_fx_temporal))
+                } else {
+                    labelled("MetalFX Temporal", "Unavailable")
+                }
+            }
             H::Upscaling => labelled("Upscaling", g.upscaling.label()),
             H::UpscalingSharpness => {
                 labelled("Upscaling Sharpness", format!("{}%", g.upscaling_sharpness))
@@ -1179,8 +1185,10 @@ impl H {
             H::MetalFx => {
                 g.metal_fx = !g.metal_fx;
                 if g.metal_fx {
-                    // MetalFX does the upscale; TAA's jitter would only blur it.
+                    // MetalFX does the upscale; TAA's jitter would only blur it, and the
+                    // temporal scaler would fight it for the same history.
                     g.taa = false;
+                    g.metal_fx_temporal = false;
                     if g.upscaling == Upscaling::Native {
                         g.upscaling = Upscaling::Quality;
                     }
@@ -1190,10 +1198,25 @@ impl H {
                     (g.fxaa, g.taa) = (false, true);
                 }
             }
+            H::MetalFxTemporal => {
+                g.metal_fx_temporal = !g.metal_fx_temporal;
+                if g.metal_fx_temporal {
+                    // One upscaler at a time: the temporal scaler needs the jitter TAA
+                    // would also consume, and the spatial one reads a single picture.
+                    g.taa = false;
+                    g.metal_fx = false;
+                    if g.upscaling == Upscaling::Native {
+                        g.upscaling = Upscaling::Quality;
+                    }
+                } else if g.upscaling != Upscaling::Native {
+                    (g.fxaa, g.taa) = (false, true);
+                }
+            }
             H::NativeResolution => {
                 g.resolution_scale = 100;
                 g.upscaling = Upscaling::Native;
                 g.metal_fx = false;
+                g.metal_fx_temporal = false;
                 g.dynamic_resolution = false;
             }
             H::PresentMode => g.present_mode = step(&PresentMode::ALL, g.present_mode, back),
@@ -1202,7 +1225,8 @@ impl H {
                 let i = if g.taa { 2 } else { usize::from(g.fxaa) };
                 let i = (i + if back { 2 } else { 1 }) % 3;
                 (g.fxaa, g.taa) = (i == 1, i == 2);
-                if !g.taa {
+                // Only TAA's own ratio is tied to it: an upscaler keeps its ratio.
+                if !g.taa && !g.metal_fx && !g.metal_fx_temporal {
                     g.upscaling = Upscaling::Native;
                 }
             }
@@ -1212,7 +1236,8 @@ impl H {
                 if g.upscaling == Upscaling::Native {
                     g.taa = false;
                     g.metal_fx = false;
-                } else if !g.metal_fx {
+                    g.metal_fx_temporal = false;
+                } else if !g.metal_fx && !g.metal_fx_temporal {
                     (g.fxaa, g.taa) = (false, true);
                 }
             }
@@ -1339,7 +1364,6 @@ impl Item {
                         | H::ShaderPacks
                         | H::RenderResolution
                         | H::NativeResolution
-                        | H::MetalFxTemporal
                         | H::PreloadStatus
                         | H::PreloadPause
                         | H::PreloadCancel
@@ -1349,6 +1373,10 @@ impl Item {
     /// On/off settings and their value.
     pub fn switch(self, s: &Settings, out: &EffectiveOutput) -> Option<bool> {
         let g = &s.horizon;
+        // A device without the temporal scaler shows the row as a note, not a switch.
+        if self == Item::Horizon(H::MetalFxTemporal) && !crate::gfx::metalfx_temporal_offered() {
+            return None;
+        }
         Some(match self {
             Item::Horizon(H::BlueMapAutoDetect) => g.blue_map.auto_detect,
             Item::Horizon(H::CaveCulling) => g.cave_culling,
@@ -1367,6 +1395,9 @@ impl Item {
             Item::Horizon(H::DynamicResolution) => g.dynamic_resolution,
             Item::Horizon(H::DitherCutoutMips) => g.dither_cutout_mips,
             Item::Horizon(H::MetalFx) => g.metal_fx && crate::gfx::metalfx_offered(),
+            Item::Horizon(H::MetalFxTemporal) => {
+                g.metal_fx_temporal && crate::gfx::metalfx_temporal_offered()
+            }
             Item::Horizon(H::HdrLighting) => g.hdr_lighting,
             Item::Horizon(H::BatteryMode) => g.battery,
             Item::Horizon(H::ShadowCache) => g.shadow_cache,
@@ -1504,9 +1535,12 @@ impl Item {
 /// TAA or MetalFX.
 fn shown(item: Item, s: &Settings, metalfx_offered: bool) -> bool {
     match item {
-        Item::Horizon(H::Upscaling) => {
-            upscaling_shown(s.horizon.taa, s.horizon.metal_fx, metalfx_offered)
-        }
+        Item::Horizon(H::Upscaling) => upscaling_shown(
+            s.horizon.taa,
+            s.horizon.metal_fx,
+            s.horizon.metal_fx_temporal,
+            metalfx_offered,
+        ),
         Item::Horizon(
             H::MetalFx | H::RenderResolution | H::NativeResolution | H::MetalFxTemporal,
         ) => metalfx_offered,
@@ -1523,8 +1557,13 @@ fn in_metal_fx_group(item: Item) -> bool {
         Item::Horizon(H::RenderResolution | H::MetalFxTemporal)
     )
 }
-fn upscaling_shown(taa: bool, metal_fx: bool, metalfx_offered: bool) -> bool {
-    taa || (metal_fx && metalfx_offered)
+fn upscaling_shown(
+    taa: bool,
+    metal_fx: bool,
+    metal_fx_temporal: bool,
+    metalfx_offered: bool,
+) -> bool {
+    taa || (metalfx_offered && (metal_fx || metal_fx_temporal))
 }
 
 /// A control's label as its name and its value ("Render Distance" and "12 chunks").
@@ -1675,9 +1714,19 @@ impl GraphicsScreen {
                     Row::new(
                         Item::Horizon(H::MetalFxTemporal),
                         lang::get("MetalFX Temporal"),
-                        Value::Read(lang::get("Unavailable")),
+                        if crate::gfx::metalfx_temporal_offered() {
+                            Value::Switch(s.horizon.metal_fx_temporal)
+                        } else {
+                            Value::Read(lang::get("Unavailable"))
+                        },
                     )
-                    .about(lang::get(crate::gfx::METALFX_TEMPORAL_MISSING)),
+                    .about(lang::get(
+                        if crate::gfx::metalfx_temporal_offered() {
+                            "Renders the world smaller and rebuilds it with MetalFX over time."
+                        } else {
+                            crate::gfx::METALFX_TEMPORAL_MISSING
+                        },
+                    )),
                 ],
             });
         }
@@ -1768,7 +1817,7 @@ impl GraphicsScreen {
             self.framebuffer[0].max(1) as u32,
             self.framebuffer[1].max(1) as u32,
         ];
-        let ratio = if g.metal_fx || g.taa {
+        let ratio = if g.metal_fx || g.metal_fx_temporal || g.taa {
             g.upscaling.ratio()
         } else {
             1.0
@@ -2735,8 +2784,9 @@ mod tests {
         assert!(!shown(upscaling, &s, false));
         s.horizon.taa = true;
         assert!(shown(upscaling, &s, false));
-        assert!(upscaling_shown(false, true, true));
-        assert!(!upscaling_shown(false, true, false));
+        assert!(upscaling_shown(false, true, false, true));
+        assert!(upscaling_shown(false, false, true, true));
+        assert!(!upscaling_shown(false, true, false, false));
     }
 
     #[test]

@@ -71,7 +71,7 @@ wgpu = { version = "30.0.1", default-features = false, features = ["dx12"] }
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2 = "0.6.5"
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTL4Compiler", "MTLAllocation", "MTLCommandBuffer", "MTLDevice", "MTLFence", "MTLPixelFormat", "MTLResource", "MTLTexture"] }
-objc2-metal-fx = { version = "0.3.2", default-features = false, features = ["std", "MTLFXSpatialScaler", "MTLFXFrameInterpolator"] }
+objc2-metal-fx = { version = "0.3.2", default-features = false, features = ["std", "MTLFXSpatialScaler", "MTLFXTemporalScaler", "MTLFXFrameInterpolator"] }
 
 # Not on iOS either: Metal only there.
 [target.'cfg(not(any(target_os = "macos", target_os = "ios")))'.dependencies]

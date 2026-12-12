@@ -1,14 +1,14 @@
-//! MetalFX: Apple's own spatial upscaler, run on the world's rendered picture before the
-//! hand and HUD draw over it. The scaler reads the reduced-size world colour texture and
-//! writes the output-size one in the same Metal command buffer wgpu encodes the frame
-//! into; the post pass then copies that output to the screen.
+//! MetalFX: Apple's own upscalers, run on the world's rendered picture before the hand and
+//! HUD draw over it. A scaler reads the reduced-size world colour texture and writes the
+//! output-size one in the same Metal command buffer wgpu encodes the frame into; the post
+//! pass then copies that output to the screen.
 //!
-//! Only the spatial scaler is used. It needs the colour texture alone, so it is correct
-//! with everything Horizon renders today. The temporal scaler additionally needs a
-//! per-pixel motion texture and a depth texture at the render size; Horizon's world pass
-//! produces depth but no motion texture (its TAA reprojects the camera only), so the
-//! temporal path stays unavailable instead of being approximated. Frame interpolation is
-//! reported separately by [`frame_interpolator_supported`].
+//! Two scalers are used. Spatial needs the colour texture alone. Temporal additionally
+//! reads a depth texture and a per-pixel motion texture at the render size; Horizon's
+//! `gfx/world_motion.wgsl` writes the motion by reprojecting each pixel's world position
+//! through the camera's previous view-projection, so the vectors are the camera's motion
+//! (objects that move on their own still carry none). Frame interpolation is reported
+//! separately by [`frame_interpolator_supported`].
 //!
 //! Nothing here guesses from a chip name: `MTLFXSpatialScalerDescriptor.supportsDevice`
 //! answers whether the GPU has the scaler, and a scaler that cannot be created leaves the
@@ -67,6 +67,32 @@ pub fn offered() -> bool {
     OFFERED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Whether the renderer made this run found MetalFX Temporal usable.
+static TEMPORAL_OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records what the renderer's device offered for temporal scaling, once it has asked.
+pub fn record_temporal_offer(offered: bool) {
+    TEMPORAL_OFFERED.store(offered, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether MetalFX Temporal was offered by the renderer's device.
+pub fn temporal_offered() -> bool {
+    TEMPORAL_OFFERED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the device can run MetalFX temporal scaling for `format`. The answer comes from
+/// MetalFX itself; a device without the scaler keeps Horizon's own TAA/native path.
+pub fn temporal_supported(_device: &wgpu::Device, _format: wgpu::TextureFormat) -> bool {
+    #[cfg(target_vendor = "apple")]
+    {
+        imp::temporal_supported(_device, _format)
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        false
+    }
+}
+
 /// Whether the device can run MetalFX spatial scaling for `format` and these sizes. The
 /// answer comes from MetalFX itself; a device without the scaler, or a frame format it does
 /// not accept, keeps Horizon's own path.
@@ -97,8 +123,8 @@ pub fn frame_interpolator_supported(_device: &wgpu::Device) -> bool {
 
 /// Why the temporal scaler is not offered, for the settings screen and the log.
 pub const TEMPORAL_MISSING: &str = "MetalFX temporal upscaling needs a per-pixel motion \
-    texture and depth at the render size. Horizon's world pass writes depth but no motion \
-    texture (its TAA reprojects the camera only), so temporal scaling stays unavailable.";
+    texture and depth at the render size, which Horizon's world pass writes and this device \
+    or system does not offer MetalFX temporal scaling for.";
 
 /// Why MetalFX frame interpolation is not enabled even where the OS and GPU offer it.
 pub const FRAME_INTERPOLATOR_MISSING: &str = "MetalFX frame interpolation needs a motion \
@@ -164,6 +190,84 @@ impl SpatialScaler {
     }
 }
 
+/// The temporal scaler for one pair of sizes. Dropping it releases the MetalFX object.
+///
+/// Unlike the spatial scaler it keeps history between frames, so the caller has to pass
+/// `reset` on the first frame, after a resize, and whenever the camera or the world was cut.
+pub struct TemporalScaler {
+    #[cfg(target_vendor = "apple")]
+    raw: objc2::rc::Retained<
+        objc2::runtime::ProtocolObject<dyn objc2_metal_fx::MTLFXTemporalScaler>,
+    >,
+}
+
+impl TemporalScaler {
+    /// A scaler from `color`, `depth` and `motion` at `input` to `output` at `output_size`,
+    /// or `None` when MetalFX does not support this device, format or size.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        _device: &wgpu::Device,
+        _color: &wgpu::Texture,
+        _depth: &wgpu::Texture,
+        _motion: &wgpu::Texture,
+        _output: &wgpu::Texture,
+        _color_format: wgpu::TextureFormat,
+        _depth_format: wgpu::TextureFormat,
+        _motion_format: wgpu::TextureFormat,
+        _output_format: wgpu::TextureFormat,
+        _input: [u32; 2],
+        _output_size: [u32; 2],
+    ) -> Option<Self> {
+        #[cfg(target_vendor = "apple")]
+        {
+            imp::TemporalScaler::new(
+                _device,
+                _color,
+                _depth,
+                _motion,
+                _output,
+                _color_format,
+                _depth_format,
+                _motion_format,
+                _output_format,
+                _input,
+                _output_size,
+            )
+            .map(|scaler| Self { raw: scaler.raw })
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            None
+        }
+    }
+
+    /// Encode this frame's upscale into the command buffer wgpu is recording. `jitter` is
+    /// the frame's jitter in rendered pixels, y down; `reset` drops the history (a cut, a
+    /// resize, or the first frame). Answers whether it was encoded.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode(
+        &self,
+        _encoder: &mut wgpu::CommandEncoder,
+        _color: &wgpu::Texture,
+        _depth: &wgpu::Texture,
+        _motion: &wgpu::Texture,
+        _output: &wgpu::Texture,
+        _jitter: [f32; 2],
+        _reset: bool,
+    ) -> bool {
+        #[cfg(target_vendor = "apple")]
+        {
+            imp::temporal_encode(
+                &self.raw, _encoder, _color, _depth, _motion, _output, _jitter, _reset,
+            )
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            false
+        }
+    }
+}
+
 #[cfg(target_vendor = "apple")]
 mod imp {
     use objc2::available;
@@ -172,7 +276,8 @@ mod imp {
     use objc2_metal::{MTLDevice, MTLTexture};
     use objc2_metal_fx::{
         MTLFXFrameInterpolatorDescriptor, MTLFXSpatialScaler, MTLFXSpatialScalerBase,
-        MTLFXSpatialScalerColorProcessingMode, MTLFXSpatialScalerDescriptor,
+        MTLFXSpatialScalerColorProcessingMode, MTLFXSpatialScalerDescriptor, MTLFXTemporalScaler,
+        MTLFXTemporalScalerBase, MTLFXTemporalScalerDescriptor,
     };
 
     pub(super) fn metal_format(format: wgpu::TextureFormat) -> Option<objc2_metal::MTLPixelFormat> {
@@ -218,6 +323,195 @@ mod imp {
             return false;
         };
         unsafe { MTLFXFrameInterpolatorDescriptor::supportsDevice(&raw) }
+    }
+
+    /// The temporal scaler's input formats. The colour frame must be one MetalFX can read
+    /// (the same list the spatial scaler accepts), the depth is Horizon's reversed
+    /// `Depth32Float`, and the motion texture is the `Rgba16Float` the motion pass writes.
+    fn temporal_formats(
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        motion_format: wgpu::TextureFormat,
+    ) -> Option<(
+        objc2_metal::MTLPixelFormat,
+        objc2_metal::MTLPixelFormat,
+        objc2_metal::MTLPixelFormat,
+    )> {
+        use objc2_metal::MTLPixelFormat;
+        let color = metal_format(color_format)?;
+        if depth_format != wgpu::TextureFormat::Depth32Float {
+            return None;
+        }
+        if motion_format != wgpu::TextureFormat::Rgba16Float {
+            return None;
+        }
+        Some((
+            color,
+            MTLPixelFormat::Depth32Float,
+            MTLPixelFormat::RGBA16Float,
+        ))
+    }
+
+    pub(super) fn temporal_supported(device: &wgpu::Device, format: wgpu::TextureFormat) -> bool {
+        if !available!(ios = 16.0, macos = 13.0) {
+            return false;
+        }
+        if temporal_formats(
+            format,
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureFormat::Rgba16Float,
+        )
+        .is_none()
+        {
+            return false;
+        }
+        let Some(raw) = raw_device(device) else {
+            return false;
+        };
+        unsafe { MTLFXTemporalScalerDescriptor::supportsDevice(&raw) }
+    }
+
+    pub(super) struct TemporalScaler {
+        pub(super) raw: Retained<ProtocolObject<dyn MTLFXTemporalScaler>>,
+    }
+
+    impl TemporalScaler {
+        #[allow(clippy::too_many_arguments)]
+        pub(super) fn new(
+            device: &wgpu::Device,
+            color: &wgpu::Texture,
+            depth: &wgpu::Texture,
+            motion: &wgpu::Texture,
+            output: &wgpu::Texture,
+            color_format: wgpu::TextureFormat,
+            depth_format: wgpu::TextureFormat,
+            motion_format: wgpu::TextureFormat,
+            output_format: wgpu::TextureFormat,
+            input: [u32; 2],
+            output_size: [u32; 2],
+        ) -> Option<Self> {
+            if !available!(ios = 16.0, macos = 13.0) {
+                return None;
+            }
+            let (color_pixel, depth_pixel, motion_pixel) =
+                temporal_formats(color_format, depth_format, motion_format)?;
+            let output_pixel = metal_format(output_format)?;
+            // As with the spatial scaler, the colour and output textures must share a pixel
+            // format; a mismatched descriptor can abort inside MetalFX instead of returning
+            // nil.
+            if color_pixel != output_pixel {
+                return None;
+            }
+            if input[0] == 0
+                || input[1] == 0
+                || output_size[0] < input[0]
+                || output_size[1] < input[1]
+            {
+                return None;
+            }
+            let raw_device = raw_device(device)?;
+            if !unsafe { MTLFXTemporalScalerDescriptor::supportsDevice(&raw_device) } {
+                return None;
+            }
+            let descriptor = unsafe { MTLFXTemporalScalerDescriptor::new() };
+            unsafe {
+                descriptor.setColorTextureFormat(color_pixel);
+                descriptor.setDepthTextureFormat(depth_pixel);
+                descriptor.setMotionTextureFormat(motion_pixel);
+                descriptor.setOutputTextureFormat(output_pixel);
+                descriptor.setInputWidth(input[0] as usize);
+                descriptor.setInputHeight(input[1] as usize);
+                descriptor.setOutputWidth(output_size[0] as usize);
+                descriptor.setOutputHeight(output_size[1] as usize);
+            }
+            let raw = unsafe { descriptor.newTemporalScalerWithDevice(&raw_device) }?;
+            let color_hal = unsafe { color.as_hal::<wgpu::hal::api::Metal>() }?;
+            let depth_hal = unsafe { depth.as_hal::<wgpu::hal::api::Metal>() }?;
+            let motion_hal = unsafe { motion.as_hal::<wgpu::hal::api::Metal>() }?;
+            let output_hal = unsafe { output.as_hal::<wgpu::hal::api::Metal>() }?;
+            let usages = unsafe {
+                (
+                    raw.colorTextureUsage(),
+                    raw.depthTextureUsage(),
+                    raw.motionTextureUsage(),
+                    raw.outputTextureUsage(),
+                )
+            };
+            log::info!(
+                "Horizon renderer: MetalFX temporal {input:?} -> {output_size:?}, color {color_format:?}, depth {depth_format:?}, motion {motion_format:?}, usage {usages:?}"
+            );
+            // A texture without a usage bit the scaler asks for fails inside MetalFX, where
+            // the error is a device abort rather than a nil scaler. Check first.
+            let color_ok = color_hal.raw_handle().usage().contains(usages.0);
+            let depth_ok = depth_hal.raw_handle().usage().contains(usages.1);
+            let motion_ok = motion_hal.raw_handle().usage().contains(usages.2);
+            let output_ok = output_hal.raw_handle().usage().contains(usages.3);
+            if !color_ok || !depth_ok || !motion_ok || !output_ok {
+                log::warn!(
+                    "Horizon renderer: MetalFX temporal textures lack the required usage ({usages:?}); using Horizon's own path"
+                );
+                return None;
+            }
+            unsafe {
+                raw.setInputContentWidth(input[0] as usize);
+                raw.setInputContentHeight(input[1] as usize);
+                raw.setColorTexture(Some(color_hal.raw_handle()));
+                raw.setDepthTexture(Some(depth_hal.raw_handle()));
+                raw.setMotionTexture(Some(motion_hal.raw_handle()));
+                raw.setOutputTexture(Some(output_hal.raw_handle()));
+                // The motion pass writes normalized texture-space vectors, so the scaler
+                // multiplies them back into the input texture's pixels.
+                raw.setMotionVectorScaleX(input[0] as f32);
+                raw.setMotionVectorScaleY(input[1] as f32);
+                // Horizon's projection is reversed (near plane at `far`), so zero is the
+                // farthest depth.
+                raw.setDepthReversed(true);
+            }
+            Some(Self { raw })
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn temporal_encode(
+        raw: &Retained<ProtocolObject<dyn MTLFXTemporalScaler>>,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::Texture,
+        depth: &wgpu::Texture,
+        motion: &wgpu::Texture,
+        output: &wgpu::Texture,
+        jitter: [f32; 2],
+        reset: bool,
+    ) -> bool {
+        let Some(color_hal) = (unsafe { color.as_hal::<wgpu::hal::api::Metal>() }) else {
+            return false;
+        };
+        let Some(depth_hal) = (unsafe { depth.as_hal::<wgpu::hal::api::Metal>() }) else {
+            return false;
+        };
+        let Some(motion_hal) = (unsafe { motion.as_hal::<wgpu::hal::api::Metal>() }) else {
+            return false;
+        };
+        let Some(output_hal) = (unsafe { output.as_hal::<wgpu::hal::api::Metal>() }) else {
+            return false;
+        };
+        unsafe {
+            raw.setColorTexture(Some(color_hal.raw_handle()));
+            raw.setDepthTexture(Some(depth_hal.raw_handle()));
+            raw.setMotionTexture(Some(motion_hal.raw_handle()));
+            raw.setOutputTexture(Some(output_hal.raw_handle()));
+            raw.setJitterOffsetX(jitter[0]);
+            raw.setJitterOffsetY(jitter[1]);
+            raw.setReset(reset);
+        }
+        unsafe {
+            encoder.as_hal_mut::<wgpu::hal::api::Metal, _, _>(|hal| {
+                let Some(command_buffer) = hal.and_then(|hal| hal.raw_command_buffer()) else {
+                    return false;
+                };
+                raw.encodeToCommandBuffer(command_buffer);
+                true
+            })
+        }
     }
 
     pub(super) struct SpatialScaler {

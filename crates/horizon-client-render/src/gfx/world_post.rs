@@ -24,10 +24,14 @@ struct WorldTarget {
     /// The same texture `color` views, kept for MetalFX, which reads the MTLTexture.
     color_texture: wgpu::Texture,
     depth: wgpu::TextureView,
+    /// The same texture `depth` views, kept for MetalFX temporal's depth input.
+    depth_texture: wgpu::Texture,
     group: wgpu::BindGroup,
     taa: Option<History>,
     /// MetalFX's output-size picture and the scaler that writes it (`None`: no MetalFX).
     metalfx: Option<MetalFxTarget>,
+    /// MetalFX temporal's output, the motion texture its shader fills, and its scaler.
+    metalfx_temporal: Option<MetalFxTemporalTarget>,
 }
 
 /// The spatial upscaler's output for one size, and the bindings that copy it to the screen.
@@ -35,6 +39,32 @@ struct MetalFxTarget {
     scaler: super::metalfx::SpatialScaler,
     output: wgpu::Texture,
     show: wgpu::BindGroup,
+}
+
+/// The temporal upscaler's per-size state: the motion texture `world_motion.wgsl` fills,
+/// the output it writes, and the bindings that show it.
+struct MetalFxTemporalTarget {
+    scaler: super::metalfx::TemporalScaler,
+    motion: wgpu::Texture,
+    motion_view: wgpu::TextureView,
+    motion_group: wgpu::BindGroup,
+    output: wgpu::Texture,
+    show: wgpu::BindGroup,
+}
+
+/// `world_motion.wgsl`'s `Motion`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct MotionUniform {
+    reproject: [[f32; 4]; 4],
+    jitter: [f32; 4],
+}
+
+/// The motion pass: its pipeline and the uniform buffer one frame's camera fills.
+struct MotionResources {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+    uniform: wgpu::Buffer,
 }
 
 /// TAA's two history textures at the output size (the world's, times the upscale), written
@@ -178,13 +208,23 @@ pub struct Post {
     pub upscale: f32,
     /// MetalFX Spatial, where the player picked it and the device offers it.
     pub metal_fx: bool,
+    /// MetalFX Temporal, where the player picked it and the device offers it.
+    pub metal_fx_temporal: bool,
     /// Whether this device can run MetalFX for the frame's format, asked once at creation.
     metal_fx_available: bool,
+    /// Whether this device can run MetalFX temporal for the frame's format, asked once at creation.
+    metal_fx_temporal_available: bool,
     /// A scaler that could not be made: the run keeps Horizon's own path, without retrying
     /// every resize.
     metalfx_failed: bool,
+    /// A temporal scaler that could not be made: the same fallback as `metalfx_failed`.
+    metalfx_temporal_failed: bool,
+    /// The motion pass's pipeline and uniform buffer, made when the device offers temporal.
+    motion: Option<MotionResources>,
     /// TAA runs this frame (`jitter`): not on the title screen or under a shader pack.
     taa_on: bool,
+    /// This frame jittered, through TAA or MetalFX temporal: `jitter_pixels` is this frame's.
+    jitter_on: bool,
     target: Option<WorldTarget>,
     taa_resources: Option<TaaResources>,
     /// Frames jittered so far (the Halton index), and which history the next resolve writes.
@@ -352,6 +392,10 @@ impl Post {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let metal_fx_temporal_available = super::metalfx::temporal_supported(device, format);
+        let motion = metal_fx_temporal_available
+            .then(|| motion_resources(device))
+            .flatten();
         Self {
             shader: shader.clone(),
             pipeline_layout: pipeline_layout.clone(),
@@ -367,9 +411,14 @@ impl Post {
             taa: false,
             upscale: 1.0,
             metal_fx: false,
+            metal_fx_temporal: false,
             metal_fx_available: super::metalfx::spatial_supported(device, format),
+            metal_fx_temporal_available,
             metalfx_failed: false,
+            metalfx_temporal_failed: false,
+            motion,
             taa_on: false,
+            jitter_on: false,
             target: None,
             taa_resources,
             taa_frame: 0,
@@ -411,10 +460,18 @@ impl Post {
         self.metal_fx && self.metal_fx_available && !self.metalfx_failed
     }
 
+    /// Whether MetalFX temporal is doing the upscale this frame, on the same terms.
+    fn metalfx_temporal_on(&self) -> bool {
+        self.metal_fx_temporal
+            && self.metal_fx_temporal_available
+            && !self.metalfx_temporal_failed
+            && self.motion.is_some()
+    }
+
     /// The world's rendered size and the size it is shown at (TAA's history or MetalFX's
     /// output).
     fn sizes(&self, window: [u32; 2]) -> ([u32; 2], [u32; 2]) {
-        let upscale = if self.metalfx_on() || self.taa_on {
+        let upscale = if self.metalfx_on() || self.metalfx_temporal_on() || self.taa_on {
             self.upscale
         } else {
             1.0
@@ -439,9 +496,13 @@ impl Post {
     /// world's projection (identity while `on` is false); `view_proj` is the unjittered
     /// projection, relative to `camera`. Call it before `prepare`, once per frame.
     pub fn jitter(&mut self, window: [u32; 2], on: bool, view_proj: Mat4, camera: DVec3) -> Mat4 {
-        // MetalFX's spatial scaler reads one picture: it has no jitter to undo.
-        self.taa_on = on && self.taa && self.taa_resources.is_some() && !self.metalfx_on();
-        if !self.taa_on {
+        // MetalFX temporal needs the same sub-pixel jitter TAA does: it is what the
+        // scaler undoes when it rebuilds the picture. The two never run together.
+        let temporal = on && self.metalfx_temporal_on();
+        self.taa_on =
+            on && self.taa && self.taa_resources.is_some() && !self.metalfx_on() && !temporal;
+        self.jitter_on = self.taa_on || temporal;
+        if !self.jitter_on {
             self.taa_previous = None;
             return Mat4::IDENTITY;
         }
@@ -469,10 +530,16 @@ impl Post {
         Mat4::from_translation(jitter.extend(0.0))
     }
 
+    /// Whether this frame's depth must outlive the world pass: TAA and MetalFX temporal
+    /// both read it afterwards.
+    pub fn reads_depth(&self) -> bool {
+        self.jitter_on
+    }
+
     /// This frame's jitter in rendered pixels, y down (FSR's `jitterOffset`); zero
-    /// without TAA.
+    /// without TAA or MetalFX temporal.
     pub fn jitter_pixels(&self) -> [f32; 2] {
-        let Some(size) = self.size().filter(|_| self.taa_on) else {
+        let Some(size) = self.size().filter(|_| self.jitter_on) else {
             return [0.0; 2];
         };
         let j = self.taa_this_frame.jitter;
@@ -488,7 +555,13 @@ impl Post {
         window: [u32; 2],
         always: bool,
     ) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
-        if self.scale == 1.0 && !self.antialias && !self.taa_on && !self.metalfx_on() && !always {
+        if self.scale == 1.0
+            && !self.antialias
+            && !self.taa_on
+            && !self.metalfx_on()
+            && !self.metalfx_temporal_on()
+            && !always
+        {
             self.target = None;
             return None;
         }
@@ -496,9 +569,13 @@ impl Post {
         // targets together, and the sum is what runs a small GPU out of memory.
         loop {
             let (size, output) = self.sizes(window);
-            let upscaled = (self.taa_on || self.metalfx_on()).then_some(output);
+            let upscaled =
+                (self.taa_on || self.metalfx_on() || self.metalfx_temporal_on()).then_some(output);
             if self.target.as_ref().is_some_and(|t| {
-                t.size == size && t.output == output && t.metalfx.is_some() == self.metalfx_on()
+                t.size == size
+                    && t.output == output
+                    && t.metalfx.is_some() == self.metalfx_on()
+                    && t.metalfx_temporal.is_some() == self.metalfx_temporal_on()
             }) {
                 break;
             }
@@ -573,18 +650,18 @@ impl Post {
                 | wgpu::TextureUsages::COPY_SRC;
             let color_texture = make_tex("Scaled world", size, self.format, sampled);
             let color = color_texture.create_view(&Default::default());
-            // TEXTURE_BINDING: occlusion culling and TAA read it.
-            let depth = make_tex(
+            // TEXTURE_BINDING: occlusion culling, TAA and the motion pass read it.
+            let depth_texture = make_tex(
                 "Scaled world depth",
                 size,
                 wgpu::TextureFormat::Depth32Float,
                 sampled | wgpu::TextureUsages::COPY_SRC,
-            )
-            .create_view(&Default::default());
+            );
+            let depth = depth_texture.create_view(&Default::default());
             let group = self.bind(device, &color);
             // MetalFX replaces TAA for this target: its history textures would never be read,
             // and two output-size pictures are what a small GPU notices.
-            let taa = if self.metalfx_on() {
+            let taa = if self.metalfx_on() || self.metalfx_temporal_on() {
                 None
             } else {
                 history_size.and_then(|output| {
@@ -684,17 +761,140 @@ impl Post {
             } else {
                 None
             };
+            // MetalFX temporal writes into an output texture of its own too, but reads a
+            // motion texture this renderer's motion pass fills and the depth above. Its
+            // scaler is made with all four; a device that refuses one leaves
+            // `metalfx_temporal_failed` set so the run keeps Horizon's own path.
+            let metalfx_temporal = if self.metalfx_temporal_on() {
+                match history_size {
+                    Some(output) => {
+                        match self.build_temporal(
+                            device,
+                            size,
+                            output,
+                            &color_texture,
+                            &depth_texture,
+                            &depth,
+                        ) {
+                            Some(target) => {
+                                // A new scaler has no history: make the next frame say so.
+                                self.taa_previous = None;
+                                Some(target)
+                            }
+                            None => {
+                                self.metalfx_temporal_failed = true;
+                                log::warn!(
+                                    "Horizon renderer: MetalFX temporal scaler unavailable at {size:?} -> {output:?}; using Horizon's own path"
+                                );
+                                None
+                            }
+                        }
+                    }
+                    None => None,
+                }
+            } else {
+                None
+            };
             WorldTarget {
                 size,
                 output: history_size.unwrap_or(size),
                 color,
                 color_texture,
                 depth,
+                depth_texture,
                 group,
                 taa,
                 metalfx,
+                metalfx_temporal,
             }
         }
+    }
+
+    /// MetalFX temporal's per-size state, made from the world's colour and depth at `size`.
+    /// `None` when the scaler cannot be made; the caller then records the failure.
+    fn build_temporal(
+        &self,
+        device: &wgpu::Device,
+        size: [u32; 2],
+        output: [u32; 2],
+        color: &wgpu::Texture,
+        depth_texture: &wgpu::Texture,
+        depth: &wgpu::TextureView,
+    ) -> Option<MetalFxTemporalTarget> {
+        let motion = self.motion.as_ref()?;
+        let make_tex = |label, size: [u32; 2], format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        // The motion pass renders into this every frame: it is a render target and a
+        // texture MetalFX reads.
+        let motion_texture = make_tex(
+            "MetalFX motion",
+            size,
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let motion_view = motion_texture.create_view(&Default::default());
+        let output_format = self.format;
+        // The temporal scaler's output is a render target it writes and a texture the copy
+        // pass reads, in the world's pixel format.
+        let texture = make_tex(
+            "MetalFX temporal output",
+            output,
+            output_format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+        );
+        let scaler = super::metalfx::TemporalScaler::new(
+            device,
+            color,
+            depth_texture,
+            &motion_texture,
+            &texture,
+            self.format,
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureFormat::Rgba16Float,
+            output_format,
+            size,
+            output,
+        )?;
+        let motion_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Horizon motion"),
+            layout: &motion.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: motion.uniform.as_entire_binding(),
+                },
+            ],
+        });
+        let view = texture.create_view(&Default::default());
+        let show = self.bind(device, &view);
+        Some(MetalFxTemporalTarget {
+            scaler,
+            motion: motion_texture,
+            motion_view,
+            motion_group,
+            output: texture,
+            show,
+        })
     }
 
     /// Whether this renderer's device offers MetalFX Spatial for the frame format.
@@ -702,11 +902,21 @@ impl Post {
         self.metal_fx_available
     }
 
+    /// Whether this renderer's device offers MetalFX Temporal for the frame format.
+    pub fn supports_metalfx_temporal(&self) -> bool {
+        self.metal_fx_temporal_available && self.motion.is_some()
+    }
+
     /// Lets the next frame try MetalFX again after an earlier scaler creation failed.
     /// The settings switch calls this when it is turned back on, so a transient failure
     /// (a resize, a memory spike) does not disable the feature for the rest of the run.
     pub fn retry_metalfx(&mut self) {
         self.metalfx_failed = false;
+    }
+
+    /// The same for the temporal scaler.
+    pub fn retry_metalfx_temporal(&mut self) {
+        self.metalfx_temporal_failed = false;
     }
 
     /// The Upscaling Sharpness setting, 0..=1: rebuilds the sharpen pipeline when it changed.
@@ -758,6 +968,71 @@ impl Post {
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(target) = &self.target else { return };
+        // MetalFX temporal: the motion pass is a wgpu pass, so it goes into this encoder
+        // before the world's commands are closed; the scaler then runs in an encoder that
+        // has never seen a wgpu pass, exactly as the spatial path does.
+        if let Some(mf) = &target.metalfx_temporal {
+            if let Some(motion) = &self.motion {
+                queue.write_buffer(
+                    &motion.uniform,
+                    0,
+                    bytemuck::bytes_of(&MotionUniform {
+                        reproject: self.taa_this_frame.reproject,
+                        jitter: self.taa_this_frame.jitter,
+                    }),
+                );
+                let attachments = [Some(wgpu::RenderPassColorAttachment {
+                    view: &mf.motion_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })];
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Horizon motion"),
+                    color_attachments: &attachments,
+                    ..Default::default()
+                });
+                pass.set_pipeline(&motion.pipeline);
+                pass.set_bind_group(0, &mf.motion_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            let world = std::mem::replace(
+                encoder,
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("Horizon after MetalFX"),
+                }),
+            );
+            let mut upscale = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Horizon MetalFX"),
+            });
+            let encoded = mf.scaler.encode(
+                &mut upscale,
+                &target.color_texture,
+                &target.depth_texture,
+                &mf.motion,
+                &mf.output,
+                self.jitter_pixels(),
+                self.taa_this_frame.jitter[2] > 0.5,
+            );
+            before.push(world.finish());
+            if encoded {
+                before.push(upscale.finish());
+                let pipeline = if self.upscale > 1.0 {
+                    &self.sharpen
+                } else {
+                    &self.copy
+                };
+                self.draw_onto(encoder, screen, &mf.show, pipeline, timing);
+            } else {
+                // The world's commands are in `before`: show the reduced picture as the
+                // fallback would, rather than a cleared screen.
+                self.finish_with(encoder, screen, &target.group, timing);
+            }
+            return;
+        }
         // MetalFX's encoder is raw Metal, and wgpu 30 refuses to mix its own encoding API
         // with the raw one on a single command encoder. Keep the world's commands, encode
         // MetalFX in an encoder that has never seen a wgpu pass, then continue the frame
@@ -866,6 +1141,81 @@ impl Post {
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// `world_motion.wgsl`: one full-screen triangle reading the world's depth and writing the
+/// per-pixel motion MetalFX temporal reprojects with.
+fn motion_resources(device: &wgpu::Device) -> Option<MotionResources> {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Horizon motion"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("world_motion.wgsl").into()),
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("Horizon motion"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Horizon motion"),
+        bind_group_layouts: &[Some(&layout)],
+        ..Default::default()
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Horizon motion"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_motion"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_motion"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba16Float,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Horizon motion"),
+        size: std::mem::size_of::<MotionUniform>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    Some(MotionResources {
+        layout,
+        pipeline,
+        uniform,
+    })
 }
 
 /// `fs_sharpen` at `sharpness` (its override), drawing onto `format`.
@@ -1041,6 +1391,37 @@ mod tests {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
+    }
+
+    /// The motion pass only runs on Metal, so the shader must validate and translate to
+    /// MSL here: a typo in it would otherwise only show on a device.
+    #[test]
+    fn the_motion_shader_validates_and_translates_to_metal() {
+        let module = naga::front::wgsl::parse_str(include_str!("world_motion.wgsl")).unwrap();
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+        for (entry, stage) in [
+            ("vs_motion", naga::ShaderStage::Vertex),
+            ("fs_motion", naga::ShaderStage::Fragment),
+        ] {
+            naga::back::msl::write_string(
+                &module,
+                &info,
+                &naga::back::msl::Options {
+                    fake_missing_bindings: true,
+                    ..Default::default()
+                },
+                &naga::back::msl::PipelineOptions {
+                    entry_point: Some((stage, entry.to_owned())),
+                    ..Default::default()
+                },
+            )
+            .unwrap_or_else(|e| panic!("{entry}: {e:?}"));
+        }
     }
 
     #[test]

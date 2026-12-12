@@ -1224,5 +1224,6 @@
   "One rendered pixel per output pixel: turns upscaling off.": "One rendered pixel per output pixel: turns upscaling off.",
   "MetalFX Temporal": "MetalFX Temporal",
   "Unavailable": "Unavailable",
-  "Temporal upscaling needs motion vectors, which this renderer does not write.": "Temporal upscaling needs motion vectors, which this renderer does not write."
+  "Renders the world smaller and rebuilds it with MetalFX over time.": "Renders the world smaller and rebuilds it with MetalFX over time.",
+  "MetalFX temporal upscaling needs a per-pixel motion texture and depth at the render size, which Horizon's world pass writes and this device or system does not offer MetalFX temporal scaling for.": "MetalFX temporal upscaling needs a per-pixel motion texture and depth at the render size, which Horizon's world pass writes and this device or system does not offer MetalFX temporal scaling for."
 }

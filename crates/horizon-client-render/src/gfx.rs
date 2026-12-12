@@ -298,7 +298,7 @@ pub use metalfx::{
     FRAME_INTERPOLATOR_MISSING as METALFX_FRAME_INTERPOLATOR_MISSING,
     ResolutionPlan as MetalFxPlan, TEMPORAL_MISSING as METALFX_TEMPORAL_MISSING,
     frame_interpolator_supported as metalfx_frame_interpolator_supported,
-    offered as metalfx_offered,
+    offered as metalfx_offered, temporal_offered as metalfx_temporal_offered,
 };
 
 /// Why FSR 3.1 frame generation is not offered on iOS. The present thread would have to
@@ -4953,9 +4953,15 @@ impl Renderer {
         let depth = Self::depth(&device, &config);
         let world_post = world_post::Post::new(&device, frame_format);
         metalfx::record_offer(world_post.supports_metalfx());
+        metalfx::record_temporal_offer(world_post.supports_metalfx_temporal());
         log::info!(
-            "Horizon renderer: MetalFX spatial {}, frame interpolation {} (not enabled: {}); FSR 3.1 frame generation {}",
+            "Horizon renderer: MetalFX spatial {}, temporal {}, frame interpolation {} (not enabled: {}); FSR 3.1 frame generation {}",
             if world_post.supports_metalfx() {
+                "offered"
+            } else {
+                "unavailable"
+            },
+            if world_post.supports_metalfx_temporal() {
                 "offered"
             } else {
                 "unavailable"
@@ -7154,6 +7160,8 @@ impl Renderer {
     /// `upscale`: output pixels per rendered pixel, for TAA or MetalFX to rebuild (1: native).
     /// `sharpness`: how much TAA's upscaled picture is sharpened, 0..=1.
     /// `metal_fx`: MetalFX Spatial instead of TAA, where the device offers it.
+    /// `metal_fx_temporal`: MetalFX Temporal instead of TAA, where the device offers it.
+    #[allow(clippy::too_many_arguments)]
     pub fn set_world_post(
         &mut self,
         scale: f32,
@@ -7162,12 +7170,15 @@ impl Renderer {
         upscale: f32,
         sharpness: f32,
         metal_fx: bool,
+        metal_fx_temporal: bool,
     ) {
         self.world_post.set_sharpness(&self.device, sharpness);
         let metal_fx = metal_fx && self.world_post.supports_metalfx();
-        let taa = taa && self.world_post.supports_taa() && !metal_fx;
+        let metal_fx_temporal =
+            metal_fx_temporal && self.world_post.supports_metalfx_temporal() && !metal_fx;
+        let taa = taa && self.world_post.supports_taa() && !metal_fx && !metal_fx_temporal;
         let scale = scale.clamp(0.25, 2.0);
-        let upscale = if taa || metal_fx {
+        let upscale = if taa || metal_fx || metal_fx_temporal {
             upscale.clamp(1.0, 4.0)
         } else {
             1.0
@@ -7178,10 +7189,14 @@ impl Renderer {
         if metal_fx && (!self.world_post.metal_fx || resized) {
             self.world_post.retry_metalfx();
         }
+        if metal_fx_temporal && (!self.world_post.metal_fx_temporal || resized) {
+            self.world_post.retry_metalfx_temporal();
+        }
         self.world_post.scale = scale;
-        self.world_post.antialias = antialias && !taa && !metal_fx;
+        self.world_post.antialias = antialias && !taa && !metal_fx && !metal_fx_temporal;
         self.world_post.taa = taa;
         self.world_post.metal_fx = metal_fx;
+        self.world_post.metal_fx_temporal = metal_fx_temporal;
         self.world_post.upscale = upscale;
     }
     /// Runs `post` over the world from now on (`None`: no pack), for the dimension `dimension`;
@@ -10314,7 +10329,7 @@ impl Renderer {
         let post_reads_depth = !frame.title && !frame.post_effects.effects.is_empty();
         let keep_depth = pack_reads_world
             || post_reads_depth
-            || (taa && self.world_post.taa)
+            || (taa && self.world_post.reads_depth())
             || oit_on
             || native_render::render_needs().world_depth
             || fg;

@@ -111,7 +111,10 @@ fn auto_tune(g: &mut Graphics, gpu_ms: Option<f32>) -> Option<Upscaling> {
         return None;
     }
     g.upscaling = pick;
-    g.taa = true;
+    // A MetalFX scaler is the player's choice and stays; TAA is only the default upscaler.
+    if !g.metal_fx && !g.metal_fx_temporal {
+        g.taa = true;
+    }
     Some(pick)
 }
 
@@ -134,5 +137,6 @@ pub(super) fn apply_world_post(r: &mut Renderer, g: &Graphics, scale: u32) {
         g.upscaling.ratio(),
         g.upscaling_sharpness as f32 / 100.0,
         g.metal_fx,
+        g.metal_fx_temporal,
     );
 }

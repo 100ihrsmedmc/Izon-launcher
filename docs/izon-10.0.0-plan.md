@@ -32,17 +32,33 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
 - [~] **Expose output/internal/native.** `MetalFX Spatial` switch, `Render Resolution`
   read-only row (internal → output at the window's Resolution Scale), and a
   `Native Resolution` button that returns Resolution Scale to 100% and Upscaling to Native.
-- [ ] **Temporal upscaling.** Not implemented. MetalFX temporal needs a per-pixel motion
-  texture at render size; Horizon's world pass writes depth but no motion vectors (its TAA
-  reprojects the camera only). Documented in `metalfx::TEMPORAL_MISSING`; never faked.
+- [~] **Temporal upscaling, real path.** `gfx/metalfx.rs::TemporalScaler` creates an
+  `MTLFXTemporalScaler` with `objc2-metal-fx` and feeds it four textures at the render size:
+  the world colour, the world depth (`Depth32Float`, reversed), a per-pixel motion texture
+  (`Rgba16Float`) and the output-size picture it writes. It is encoded like the spatial
+  scaler (raw Metal in an encoder that never used wgpu, the frame's one submission), and the
+  same copy/sharpen pass shows the result, so Upscaling Sharpness and Render Resolution
+  apply. Motion comes from `gfx/world_motion.wgsl`: each pixel's world position is rebuilt
+  through the camera's previous view-projection (`world_post::reprojection`), this frame's
+  jitter is removed first, and a vector longer than half the frame (a cut, a bad depth)
+  writes zero. Camera motion is exact; things that move on their own carry no motion of
+  their own, the same limit TAA's history has. `Post::jitter` now gives the Halton jitter to
+  TAA or the temporal scaler (never both), `Post::jitter_pixels` and `Post::reads_depth`
+  feed MetalFX and the depth store, `reset` is set on the first frame, a camera cut, a
+  baked-light change and a new scaler, and the scaler's `jitterOffset`, `motionVectorScale`
+  and `depthReversed` follow MetalFX's conventions (normalized current→previous motion,
+  scaled by the input size). Formats: the spatial scaler's colour list. A device or OS
+  without the scaler (iOS 16 / macOS 13) keeps TAA/native and the row reads Unavailable;
+  `metalFxTemporal` persists in the settings file, and the `MetalFX Temporal` switch turns
+  TAA and `MetalFX Spatial` off, as each of those turns it off.
 - [ ] **Frame generation / MetalFX frame interpolation.** Not enabled.
   `MTLFXFrameInterpolatorDescriptor.supportsDevice` is reported separately (iOS/macOS 26+)
   but the feature needs depth, motion, UI and a present loop that can insert a made frame.
-  Horizon has no motion texture, and the FSR 3.1 present thread showed that a second
-  presenter stalls iOS's CAMetalLayer; FSR 3.1 stays gated off on iOS and MetalFX
-  interpolation is not switched on. The exact reason is `metalfx::FRAME_INTERPOLATOR_MISSING`
-  and is logged at renderer start. Real rendered FPS and the generated share remain separate
-  in the F3 line (`frame_generation_share`).
+  The motion texture temporal scaling now writes could feed it, but the FSR 3.1 present
+  thread showed that a second presenter stalls iOS's CAMetalLayer; FSR 3.1 stays gated off
+  on iOS and MetalFX interpolation is not switched on. The exact reason is
+  `metalfx::FRAME_INTERPOLATOR_MISSING` and is logged at renderer start. Real rendered FPS
+  and the generated share remain separate in the F3 line (`frame_generation_share`).
 
 ## 2. Rendering features
 
@@ -101,9 +117,11 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   full game crate cannot be checked for `aarch64-apple-ios` here (`libmimalloc-sys` needs
   `xcrun` and the iPhoneOS SDK). The iOS CI job is the build check; a physical iPad is the
   runtime check.
-- **Temporal upscaling** and **MetalFX frame interpolation** stay off: the renderer writes no
-  per-pixel motion vectors, and iOS's present loop cannot safely show an interpolated frame.
-  The reasons are in `metalfx::TEMPORAL_MISSING` and `metalfx::FRAME_INTERPOLATOR_MISSING`.
+- **Temporal upscaling** is implemented and host-validated, but no Apple GPU has run it:
+  motion-vector accuracy, the jitter sign MetalFX expects and the scaler's output quality
+  are unverified until a device run. **MetalFX frame interpolation** stays off: iOS's
+  present loop cannot safely show an interpolated frame
+  (`metalfx::FRAME_INTERPOLATOR_MISSING`).
 - **Discord Rich Presence** is not published without the Discord Social SDK (see above).
 - **Mellow v3.5** has a targeted sky-geometry fix, but it is not confirmed on a device.
 - **No FPS promise**: 60/120 are caps and targets, not measured results for a given iPad,
@@ -111,10 +129,11 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
 
 ## 3. Validation in this environment
 
-- Rust: `cargo fmt --all --check`; `cargo test -p horizon-client-render --lib` — 2,326
-  passed, 0 failed, 69 ignored; `cargo test -p horizon-client --lib` — 1,423 passed,
-  0 failed, 636 ignored (after installing `libudev-dev` and `libasound2-dev`). Linux host,
-  Rust 1.100.1, debug profile.
+- Rust: `cargo fmt --all --check`; `cargo test -p horizon-client-render --lib` — 2,327
+  passed, 0 failed, 69 ignored (including `world_motion.wgsl`'s naga validation and MSL
+  translation, since the motion pass only runs on Metal); `cargo test -p horizon-client
+  --lib` — 1,423 passed, 0 failed, 636 ignored (after installing `libudev-dev` and
+  `libasound2-dev`). Linux host, Rust 1.100.1, debug profile.
 - `cargo test -p horizon-client-lib --lib` — 2,806 passed, 1 failed, 96 ignored. The failure is
   `no_resources::tests::without_a_hook_it_names_no_site_and_opens_no_page`, which needs the
   prepared `.local/horizon-client/26.3` resources that are absent in this workspace; it is a
@@ -122,9 +141,8 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
 - Python: `python3 -m unittest discover -s tests` — 1,026 tests, 0 failures, 11 skipped.
   The two upstream README checks skip on this fork because its README is the IZON launcher
   page, not Horizon's project-status/harness table.
-- `cargo clippy -p horizon-client-render --all-targets --no-deps -- -D warnings` and
-  `cargo clippy -p horizon-client --all-targets --no-deps -- -D warnings` pass on the
-  touched crates.
+- `cargo clippy --workspace --all-targets --exclude horizon-ios -- -D warnings` passes
+  (on Linux `horizon-ios` only builds for the iOS target, so it is excluded as before).
 - Apple target: a probe crate that includes the real `gfx/metalfx.rs` and `apple.rs` and
   depends on `objc2-metal-fx` 0.3.2 and `wgpu` 30 passes `cargo check --target
   aarch64-apple-ios` and `cargo clippy --target aarch64-apple-ios -- -D warnings`; this
@@ -147,6 +165,7 @@ Status legend: `[x]` implemented and checked here; `[~]` implemented but only ho
   `ios-v*` tags and pull requests into `ios-port`, `izon/**` or `openhands/**`; this branch
   (`feature/v3.0.0-enhancements`) is not in that list, so it needs a manual workflow run or
   a pull request from a matching branch before its Swift and MetalFX link are built in CI.
-- Not validated: physical iPhone/iPad MetalFX output, temporal or frame-interpolation
-  availability, frame pacing, latency, thermal behaviour, and the Mellow v3.5 black
-  polygon (no pack assets here). These need a device run with `HORIZON_PACK_DIAG=1`.
+- Not validated: physical iPhone/iPad MetalFX spatial and temporal output, temporal
+  availability and its motion-vector/jitter conventions on hardware, frame-interpolation
+  availability, frame pacing, latency, thermal behaviour, and the Mellow v3.5 black polygon
+  (no pack assets here). These need a device run with `HORIZON_PACK_DIAG=1`.

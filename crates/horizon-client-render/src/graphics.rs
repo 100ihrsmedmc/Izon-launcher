@@ -951,6 +951,9 @@ pub struct Graphics {
     /// MetalFX Spatial instead of TAA for the upscale, where the device offers it. Only
     /// shown on a device whose renderer made a scaler; otherwise TAA/native.
     pub metal_fx: bool,
+    /// MetalFX Temporal instead of TAA for the upscale, where the device offers it. Only
+    /// shown on a device whose renderer made a temporal scaler; otherwise TAA/native.
+    pub metal_fx_temporal: bool,
     /// TAA upscaling; anything but `Native` comes with `taa` on.
     pub upscaling: Upscaling,
     /// Whether the first seconds in a world pick the upscaler for the player, from the GPU time
@@ -1071,6 +1074,7 @@ impl Default for Graphics {
             fxaa: false,
             taa: false,
             metal_fx: false,
+            metal_fx_temporal: false,
             auto_tune: false,
             upscaling: Upscaling::Native,
             upscaling_sharpness: 85,
@@ -1270,6 +1274,7 @@ impl Graphics {
                         .unwrap_or(1)
                 }
                 "metalFx" => g.metal_fx = flag(g.metal_fx),
+                "metalFxTemporal" => g.metal_fx_temporal = flag(g.metal_fx_temporal),
                 "frameGeneration" => g.frame_generation = FrameGeneration::parse(value),
                 "hdr" => g.hdr = HdrMode::parse(value, g.hdr),
                 "hdrLighting" => g.hdr_lighting = flag(g.hdr_lighting),
@@ -1322,7 +1327,7 @@ impl Graphics {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "preset:{}\nlodDistance:{}\ndetailDistance:{}\npreload:{}\npreloadChunks:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nmetalFx:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nshaderViewDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
+            "preset:{}\nlodDistance:{}\ndetailDistance:{}\npreload:{}\npreloadChunks:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nmetalFx:{}\nmetalFxTemporal:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nshaderViewDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
             self.preset.name(),
             self.lod_distance,
             self.detail_distance,
@@ -1367,6 +1372,7 @@ impl Graphics {
             bool_text(self.fxaa),
             bool_text(self.taa),
             bool_text(self.metal_fx),
+            bool_text(self.metal_fx_temporal),
             self.upscaling.name(),
             self.upscaling_sharpness,
             self.screenshot_quality,
@@ -1758,6 +1764,7 @@ mod tests {
             fxaa: true,
             taa: true,
             metal_fx: true,
+            metal_fx_temporal: true,
             upscaling: Upscaling::Balanced,
             upscaling_sharpness: 40,
             screenshot_quality: 4,
