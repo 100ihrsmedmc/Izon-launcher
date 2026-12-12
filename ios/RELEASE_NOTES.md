@@ -1,9 +1,28 @@
 > 🤖 Published by 100ihrsmedmc's AI agent (OpenHands), not by 100ihrsmedmc personally.
 
-IZON 10.0.3 fixes the MetalFX submission crash that followed 10.0.2: submitting the world
-mid-frame hit wgpu's staging belt. It keeps the 10.0.0 features: a shader view distance that
-keeps the whole world visible, a bounded living cache, 1K–100K chunk preloading, Bluetooth
-controllers, Discord account linking and the Liquid Glass launcher.
+IZON 10.0.4 adds MetalFX Temporal upscaling: the world renders smaller and Apple's temporal
+scaler rebuilds it with the previous frame, using a per-pixel motion texture the renderer now
+writes from its depth. It keeps every 10.0.0 feature (shader view distance, the living cache,
+1K–100K chunk preloading, Bluetooth controllers, Discord account linking, the Liquid Glass
+launcher) and the MetalFX submission fixes from 10.0.1–10.0.3.
+
+### New in 10.0.4
+- **MetalFX Temporal upscaling.** The temporal scaler needs three inputs besides the colour:
+  depth, a per-pixel motion texture and the frame's jitter. `gfx/world_motion.wgsl` rebuilds
+  each pixel's world position from the depth through the camera's previous
+  view-projection, removes this frame's jitter and writes normalized current-to-previous
+  motion; a vector longer than half the frame (a cut, a bad depth) writes zero. The scaler
+  is made per size, encoded in a raw-Metal encoder exactly as the spatial one is, and its
+  output goes through the same copy/sharpen pass, so **Upscaling Sharpness** and
+  **Render Resolution** apply. Camera motion is exact; things that move on their own carry
+  no motion of their own, the same limit TAA's history has.
+- **`MetalFX Temporal` switch** beside `MetalFX Spatial` in the MetalFX group, saved as
+  `metalFxTemporal`. Each switch turns the other and TAA off, and turning one off hands the
+  chosen ratio back to TAA. The row reads **Unavailable** on a device or OS without the
+  scaler (iOS 16 / macOS 13 and newer), with the reason in the log at renderer start.
+- The world depth is now kept when a temporal scaler reads it, and a new scaler, a camera
+  cut, a baked-light change or the first frame resets the scaler's history.
+- Auto-Tune sets the upscaling ratio but no longer turns TAA on over a MetalFX scaler.
 
 ### Fixed in 10.0.3
 - **MetalFX Spatial no longer panics with `StagingBelt staging buffer is still mapped`.**
@@ -29,16 +48,14 @@ controllers, Discord account linking and the Liquid Glass launcher.
 - A mismatched or too-small descriptor is refused before `newSpatialScalerWithDevice`, so a
   bad format falls back instead of reaching the encoder.
 
-### MetalFX Spatial
-- A real MetalFX spatial scaler on Apple Metal: the world renders smaller and MetalFX writes the
-  output-size picture in the same command buffer. Render Resolution, Native Resolution and
-  Upscaling Sharpness apply to it.
-- Offered only where MetalFX says the device supports it; unsupported devices, formats and sizes
-  fall back to TAA or native rendering. MetalFX Temporal is shown as unavailable with the reason
-  (no per-pixel motion texture) instead of being approximated.
-- While MetalFX is active, TAA's two output-size history pictures are not allocated. If a scaler
-  cannot be created, that frame uses Horizon's copy path and the next frame returns to TAA or
-  native resolution.
+### MetalFX
+- Real spatial and temporal scalers on Apple Metal: the world renders smaller and MetalFX
+  writes the output-size picture in a command buffer submitted with the frame. Render
+  Resolution, Native Resolution and Upscaling Sharpness apply to both.
+- Offered only where MetalFX says the device supports it; unsupported devices, formats and
+  sizes fall back to TAA or native rendering. While a MetalFX scaler is active, TAA's two
+  output-size history pictures are not allocated. If a scaler cannot be created, that frame
+  uses Horizon's copy path and the next frame returns to TAA or native resolution.
 
 ### Shader View Distance
 - A new tier, separate from Shader Shadow Distance and Chunk Detail Distance. Chunks inside it take
@@ -66,36 +83,33 @@ controllers, Discord account linking and the Liquid Glass launcher.
 - Liquid Glass on iOS 26, with the material fallback on iOS 17–25.
 
 ### Verified
-- The macOS iOS workflow built, linked and packaged this release from commit `37dd2e0`
-  ([run 48884883293](https://github.com/100ihrsmedmc/Izon-launcher/actions/runs/48884883293)).
-  Every workflow step passed, including the Swift harnesses, the Rust game library, the Xcode
-  project, the unsigned app and the IPA.
-- The downloaded IPA passed a zip integrity check and its app bundle reports version `10.0.3`
-  (build `23`), minimum iOS 17.0, bundle id `dev.neosay.horizon`. SHA-256:
-  `124d493635afb437e6e8acac381561a77c686f408777242e09fc4baf424d2fd1`.
-- Rust formatting, clippy and the host test suites pass. The Foundation-only Swift harnesses
-  compile and pass with Swift 6.0.3. See [CHANGELOG.md](CHANGELOG.md) for the exact counts.
-- This build has no built-in Horizon registry mods: the private registry clone available to CI
-  carried only compiled Python scripts, so the workflow used its no-registry fallback. Content
-  mods, resource packs and shaders can still be installed from the Mods page.
+- Rust formatting and clippy pass on the workspace (`horizon-ios` is excluded on Linux because
+  it only builds for the iOS target), and the host suites pass: 2,327 render-crate tests and
+  1,423 client tests, 0 failures. The new motion shader is validated with naga and translated
+  to MSL in a host test, because the motion pass only runs on Metal.
+- The Apple-only code, including the temporal scaler, type-checks for `aarch64-apple-ios` in a
+  probe crate that includes the real `gfx/metalfx.rs`; the full game crate cannot be checked
+  here because `libmimalloc-sys` needs `xcrun` and the iPhoneOS SDK. The macOS iOS workflow
+  builds and packages the IPA; its run for this commit is the build check.
 
 ### Not verified
-- The MetalFX crash fix compiles and links, but MetalFX output itself has not been run on a
-  physical iPad here: confirm that turning MetalFX Spatial on no longer exits the app, then
-  record the internal/output sizes. Frame pacing, thermal behaviour, the 60/120 FPS targets,
-  Liquid Glass, the preloader and controllers also need the device pass in
-  [TESTING.md](TESTING.md).
+- MetalFX output has not been run on a physical iPad here. For temporal upscaling that means
+  the motion-vector accuracy, the jitter offset's sign and the scaler's picture quality are
+  unconfirmed: turn **MetalFX Temporal** on, look for ghosting behind the camera and at
+  silhouettes, and record the internal/output sizes from the log. Frame pacing, thermal
+  behaviour, the 60/120 FPS targets, Liquid Glass, the preloader and controllers also need the
+  device pass in [TESTING.md](TESTING.md).
 - Mellow v3.5 has a targeted fix: its `gbuffers_skybasic` hides the vanilla disc and writes
   transparent black, so Horizon no longer adds its own enclosing cube for a pack that has that
   program. The black horizon is **not confirmed gone** without a device; run with
   `HORIZON_PACK_DIAG=1`.
-- Temporal upscaling and frame generation stay off: the renderer writes no motion vectors, and
-  FSR 3.1 frame generation remains gated off on iOS.
+- MetalFX frame interpolation stays off: iOS's present loop cannot safely show an interpolated
+  frame, and FSR 3.1 frame generation remains gated off on iOS.
 - The IPA is unsigned. Sideload it with AltStore, SideStore, Sideloadly or TrollStore.
 - Microsoft sign-in still uses the borrowed public client ID unless `HZ_MSA_CLIENT_ID` is set.
 
 ### Install
-1. Download `IZON-10.0.3.ipa` from this release (or use the `altstore.json` source beside it).
+1. Download `IZON-10.0.4.ipa` from this release (or use the `altstore.json` source beside it).
 2. Sideload it with AltStore, SideStore, Sideloadly or TrollStore (iOS/iPadOS 17+). The IPA is
    unsigned.
 3. Import the prepared `26.3` resources. Game files can be downloaded in the app, but

@@ -89,19 +89,21 @@ Record: the file before and after, and any setting the game failed to keep.
 
 | # | Do | Expect |
 |---|---|---|
-| 3.5 | Open Quality on a device that offers MetalFX | The MetalFX Spatial switch and a MetalFX group (Render Resolution, MetalFX Temporal) appear once — no duplicated rows. Turn it on at Quality | The world renders smaller and the output fills the screen; Render Resolution reads the internal and output sizes. Record them |
-| 3.6 | Set Resolution Scale 75, then Upscaling Sharpness 0 and 100 | The output follows 75%; sharpness changes visibly; no black frame and no stall |
-| 3.7 | Turn MetalFX off, then on again | The game returns to TAA/native and back without a black frame; the choice survives a restart |
-| 3.8 | On a device that does not offer MetalFX | No MetalFX switch or group; no crash; TAA/native runs |
-| 3.9 | Read the MetalFX Temporal row | It says Unavailable with the motion-vector reason and cannot be selected |
-| 3.10 | With a shader pack: Shader Render Distance 8, Shader Shadow Distance 4, Chunk Detail Distance 6, world render distance 16 | Chunks 0–8 use the pack's terrain and shadows; chunks 8–16 stay visible on Horizon's plain path; changing one distance does not change the others; fog and the world edge are unchanged |
-| 3.11 | In a hosted world, set Preload Chunks 1,000 and turn preloading on | The status row counts up; pause, resume and cancel work; no cheats are required; the world stays playable |
-| 3.12 | Set Preload Chunks above 10,000 | A warning shows the estimated disk and time; the game does not keep every pregenerated column in RAM |
-| 3.13 | Join someone else's LAN world and open Preloading | The switch is blocked with “Only in a world you host…” |
-| 3.14 | Walk away from spawn, return, then enter a Nether portal and come back | The return is quicker than a cold load; the Nether never shows Overworld chunks; memory does not keep growing across repeated portal trips (the dimension left behind drops its cache) |
+| 3.5 | Open Quality on a device that offers MetalFX | The MetalFX Spatial and MetalFX Temporal switches and the MetalFX group (Render Resolution, Native Resolution) appear once — no duplicated rows. Turn MetalFX Spatial on at Quality | The world renders smaller and the output fills the screen; Render Resolution reads the internal and output sizes. Record them |
+| 3.6 | Turn MetalFX Temporal on (MetalFX Spatial turns off), then pan and walk | The world renders smaller and the temporal scaler rebuilds it; edges stay steady and the picture does not smear behind the camera or at silhouettes; Render Resolution reads the internal and output sizes. Record them and any ghosting |
+| 3.7 | Set Resolution Scale 75, then Upscaling Sharpness 0 and 100, with each MetalFX scaler | The output follows 75%; sharpness changes visibly; no black frame and no stall |
+| 3.8 | Turn MetalFX off, then on again | The game returns to TAA/native and back without a black frame; the choice (spatial or temporal) survives a restart |
+| 3.9 | On a device that does not offer MetalFX | No MetalFX switch or group; no crash; TAA/native runs |
+| 3.10 | Read the MetalFX Temporal row on a device or OS without the temporal scaler | It says Unavailable with the reason and cannot be selected |
+| 3.11 | With a shader pack: Shader Render Distance 8, Shader Shadow Distance 4, Chunk Detail Distance 6, world render distance 16 | Chunks 0–8 use the pack's terrain and shadows; chunks 8–16 stay visible on Horizon's plain path; changing one distance does not change the others; fog and the world edge are unchanged |
+| 3.12 | In a hosted world, set Preload Chunks 1,000 and turn preloading on | The status row counts up; pause, resume and cancel work; no cheats are required; the world stays playable |
+| 3.13 | Set Preload Chunks above 10,000 | A warning shows the estimated disk and time; the game does not keep every pregenerated column in RAM |
+| 3.14 | Join someone else's LAN world and open Preloading | The switch is blocked with “Only in a world you host…” |
+| 3.15 | Walk away from spawn, return, then enter a Nether portal and come back | The return is quicker than a cold load; the Nether never shows Overworld chunks; memory does not keep growing across repeated portal trips (the dimension left behind drops its cache) |
 
-Record: the internal/output sizes, whether 3.5 duplicated a row, the frame-time samples at the two
-shader tiers, and the preload counts reached before pause/cancel.
+Record: the internal/output sizes for both scalers, whether 3.5 duplicated a row, any ghosting
+with MetalFX Temporal, the frame-time samples at the two shader tiers, and the preload counts
+reached before pause/cancel.
 
 ### 4. Game startup and shutdown
 

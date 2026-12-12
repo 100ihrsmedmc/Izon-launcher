@@ -4,6 +4,31 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 10.0.4 (2026-12-12)
+
+### Added
+- **MetalFX Temporal upscaling.** The temporal scaler now has the three things it needs
+  besides the colour: the world's depth, a per-pixel motion texture and the frame's jitter.
+  `gfx/world_motion.wgsl` rebuilds each pixel's world position from the depth through the
+  camera's previous view-projection and writes normalized current-to-previous motion; a
+  vector longer than half the frame (a cut, a bad depth) writes zero. The scaler is created
+  per size, encoded in a raw-Metal encoder as the spatial one is, and its output goes
+  through the same copy/sharpen pass, so Upscaling Sharpness and Render Resolution apply.
+  Camera motion is exact; things that move on their own carry no motion of their own, the
+  same limit TAA's history has.
+- **`MetalFX Temporal` switch** beside `MetalFX Spatial` in the MetalFX group, with
+  `metalFxTemporal` persisted in the settings file. Each switch turns the other and TAA off;
+  the row reads Unavailable on a device or OS without the scaler (iOS 16 / macOS 13), with
+  the reason logged at renderer start.
+- The world depth is kept for the motion pass (`Post::reads_depth`), and a new scaler, a
+  camera cut, a baked-light change or the first frame resets the scaler's history.
+
+### Changed
+- Auto-Tune no longer turns TAA on over a MetalFX scaler: it sets the ratio and leaves the
+  player's chosen upscaler alone.
+- `world_motion.wgsl` validates and translates to MSL in a host test, since the motion pass
+  only runs on Metal.
+
 ## 10.0.3 (2026-12-11)
 
 ### Fixed
