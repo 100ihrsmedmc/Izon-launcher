@@ -11,6 +11,9 @@ device from what rests on CI, a unit test or source analysis. The last IPA recor
 the first real-device check. **10.0.0 has not been built as an IPA or run on a device in this
 environment.**
 
+A host without macOS can still record what the device presented: [the device harness](ios-device-harness.md)
+installs the IPA, runs it and records the presented frame rate, GPU samples and the log.
+
 ## 10.0.0: what this environment could check
 
 | Area | Evidence here | Still needs a device |
