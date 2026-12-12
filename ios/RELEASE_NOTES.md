@@ -24,6 +24,20 @@ launcher) and the MetalFX submission fixes from 10.0.1–10.0.3.
   cut, a baked-light change or the first frame resets the scaler's history.
 - Auto-Tune sets the upscaling ratio but no longer turns TAA on over a MetalFX scaler.
 
+### Fixed in 10.0.4
+- **A small Shader Render Distance no longer breaks the picture.** Past the line, sections
+  drew through Horizon's plain terrain pipelines, which write the world's colour and depth
+  only. A pack with a g-buffer reads the rest of its picture from colortex1 and up, so those
+  sections were shaded from the clear values there: sky, a huge sun or a lit mess where the
+  terrain should be. The split now runs only where the pack's programs read and write
+  nothing but the world's colour; a g-buffer pack keeps every chunk on its own terrain
+  program. The far sections also draw with the plain per-section pipelines instead of the
+  flat page ones, whose pages hold the near tier.
+- **Shader Render Distance no longer rewrites the pack's `shadowDistance`.** It was folded
+  into the shadow reach, so a 1-chunk value baked `shadowDistance = 16` into every shader a
+  pack has, shrinking the sky, clouds and fog that packs derive from that constant as well as
+  the map. The shadow map follows Shader Shadow Distance alone again.
+
 ### Fixed in 10.0.3
 - **MetalFX Spatial no longer panics with `StagingBelt staging buffer is still mapped`.**
   The world and MetalFX command buffers are kept until the rest of the frame is recorded and
@@ -84,9 +98,12 @@ launcher) and the MetalFX submission fixes from 10.0.1–10.0.3.
 
 ### Verified
 - Rust formatting and clippy pass on the workspace (`horizon-ios` is excluded on Linux because
-  it only builds for the iOS target), and the host suites pass: 2,327 render-crate tests and
-  1,423 client tests, 0 failures. The new motion shader is validated with naga and translated
-  to MSL in a host test, because the motion pass only runs on Metal.
+  it only builds for the iOS target), and the host suites pass: 2,331 render-crate tests and
+  1,423 client tests, 0 failures. The shader view distance split is covered by tests for the
+  plain-tier rule (a pack whose picture is the world's colour takes it; one that reads or
+  writes a g-buffer keeps every section on its own program) and for the shadow reach, and the
+  new motion shader is validated with naga and translated to MSL in a host test, because the
+  motion pass only runs on Metal.
 - The Apple-only code, including the temporal scaler, type-checks for `aarch64-apple-ios` in a
   probe crate that includes the real `gfx/metalfx.rs`; the full game crate cannot be checked
   here because `libmimalloc-sys` needs `xcrun` and the iPhoneOS SDK. The macOS iOS workflow
@@ -103,6 +120,10 @@ launcher) and the MetalFX submission fixes from 10.0.1–10.0.3.
   transparent black, so Horizon no longer adds its own enclosing cube for a pack that has that
   program. The black horizon is **not confirmed gone** without a device; run with
   `HORIZON_PACK_DIAG=1`.
+- The Shader Render Distance fix is host-tested only. On a device, set Shader Render Distance
+  to 1 with a g-buffer pack (Mellow, Complementary, BSL): the world should draw whole, with
+  the pack's sky, sun and fog unchanged (TESTING 3.11). With a pack that keeps no g-buffer,
+  chunks past 1 should stay visible on Horizon's plain path (TESTING 9.6, 9.7).
 - MetalFX frame interpolation stays off: iOS's present loop cannot safely show an interpolated
   frame, and FSR 3.1 frame generation remains gated off on iOS.
 - The IPA is unsigned. Sideload it with AltStore, SideStore, Sideloadly or TrollStore.
