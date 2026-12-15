@@ -11,6 +11,7 @@ const COLOUR: &str =
     "#version 120\n/* DRAWBUFFERS:0 */\nvoid main() { gl_FragData[0] = vec4(1.0); }\n";
 const COLOUR_AND_GBUFFER: &str = "#version 120\n/* DRAWBUFFERS:01 */\nvoid main() { gl_FragData[0] = vec4(1.0); gl_FragData[1] = vec4(0.5); }\n";
 const READS_GBUFFER: &str = "#version 120\nuniform sampler2D colortex1;\n/* DRAWBUFFERS:0 */\nvoid main() { gl_FragData[0] = texture2D(colortex1, vec2(0.5)); }\n";
+const TONEMAPS_COLOUR: &str = "#version 120\nuniform sampler2D colortex0;\n/* DRAWBUFFERS:0 */\nvoid main() { gl_FragData[0] = texture2D(colortex0, vec2(0.5)) * 0.5; }\n";
 
 /// Whether the split may draw the far sections with Horizon's plain pipelines for a pack of
 /// `programs` (`(name, fragment source)`), each with `VERTEX`.
@@ -85,14 +86,27 @@ fn a_pack_whose_picture_is_the_world_takes_the_plain_tier() {
     assert!(plain);
 }
 
-/// The rule on its own, without a device: colortex0's bit is the only one the plain tier fills.
+/// A composite that samples the world colour and writes it back tonemaps every pixel it
+/// covers: far sections drawn plain would be tonemapped a second time, or tinted by the
+/// pack's grading. The split stays off for it.
 #[test]
-fn only_the_world_colour_may_be_read_or_written() {
+fn a_pack_whose_composite_reads_the_world_colour_keeps_every_section_on_its_program() {
+    let Some(plain) = plain_tier(&[("gbuffers_terrain", COLOUR), ("composite", TONEMAPS_COLOUR)])
+    else {
+        return;
+    };
+    assert!(!plain);
+}
+
+/// The rule on its own, without a device: the plain tier writes colortex0 and reads nothing,
+/// so no post program may sample any buffer and the terrain program may write only colortex0.
+#[test]
+fn nothing_may_be_read_and_only_the_world_colour_written() {
     let plain = plain_tier_matches;
     assert!(plain(0, 0), "a pack with no buffer at all");
-    assert!(plain(1, 0), "the world colour read");
     assert!(plain(0, 1), "the world colour written");
-    assert!(plain(1, 1), "the world colour read and written");
+    assert!(!plain(1, 0), "the world colour read back by a composite");
+    assert!(!plain(1, 1), "the world colour read and written");
     assert!(!plain(0b10, 0), "colortex1 read");
     assert!(!plain(0, 0b100), "colortex2 written");
     assert!(!plain(0b1000, 0b10), "either way");

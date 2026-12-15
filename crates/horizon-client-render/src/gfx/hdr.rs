@@ -52,13 +52,28 @@ const NAMES: [(Output, &str); 2] = [(Output::Pq, "pq"), (Output::ScRgb, "scrgb")
 /// The HDR output `caps` can present: HDR10 where offered, else scRGB.
 /// `HORIZON_HDR_OUTPUT=pq` or `scrgb` allows only that one.
 pub fn output(caps: &wgpu::SurfaceCapabilities) -> Option<Output> {
-    // iOS: Metal lists the HDR colour spaces on every screen, HDR or not, and the game stopped
-    // right after switching its surface to one. SDR there until HDR is tested on a device.
-    if cfg!(target_os = "ios") {
+    if unavailable_reason().is_some() {
         return None;
     }
     pick(caps, std::env::var("HORIZON_HDR_OUTPUT").ok().as_deref())
 }
+
+/// Why HDR output is unavailable in this build whatever the display offers, for the settings
+/// screen and the log; `None` where it is available.
+pub fn unavailable_reason() -> Option<&'static str> {
+    unavailable_on(cfg!(target_os = "ios"))
+}
+/// The same answer for a platform, so a test can read both.
+fn unavailable_on(ios: bool) -> Option<&'static str> {
+    // iOS: Metal lists the HDR colour spaces on every screen, HDR or not, and the game stopped
+    // right after switching its surface to one. SDR there until HDR is tested on a device.
+    ios.then_some(IOS_MISSING)
+}
+
+/// What the HDR row says on iOS, where the surface has no HDR colour space Horizon can use.
+pub const IOS_MISSING: &str = "HDR output is unavailable on iOS: Metal lists HDR colour \
+    spaces on every screen, HDR or not, and switching the layer to one stopped the app on \
+    device. It stays off until it is tested there.";
 fn pick(caps: &wgpu::SurfaceCapabilities, only: Option<&str>) -> Option<Output> {
     NAMES
         .into_iter()
@@ -2286,3 +2301,18 @@ mod written_tests;
 #[cfg(test)]
 #[path = "hdr_dither_tests.rs"]
 mod dither_tests;
+
+#[cfg(test)]
+mod unavailable_tests {
+    use super::*;
+
+    /// HDR output is gated per platform, and the gate carries the reason the settings row
+    /// shows instead of a switch that cannot work.
+    #[test]
+    fn ios_has_no_hdr_output_and_says_why() {
+        assert_eq!(unavailable_on(true), Some(IOS_MISSING));
+        assert_eq!(unavailable_on(false), None);
+        assert!(IOS_MISSING.contains("iOS") && IOS_MISSING.contains("unavailable"));
+        assert_eq!(unavailable_reason().is_some(), cfg!(target_os = "ios"));
+    }
+}

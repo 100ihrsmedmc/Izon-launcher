@@ -38,7 +38,7 @@
 - **Touch controls.** A D-pad or a stick, plus jump, attack, use, sprint and sneak buttons. The layout is editable: move, resize and fade the buttons, and add your own for any key.
 - **A virtual mouse** for menus, the inventory and chests: a trackpad-like cursor with the left and right buttons and the wheel.
 - **Tuned for Apple GPUs.** MetalFX Spatial upscaling (where the GPU and iOS offer it, with a safe fallback), Auto-Tune, dynamic resolution and a memory-aware render-distance ceiling adapt to the device. There is no fixed fps guarantee: frame rate depends on the iPhone or iPad model, render distance, shader pack and world.
-- **Shader render distance that keeps the world.** A shader pack's full terrain program and shadows run near the player; farther chunks stay visible through Horizon's lighter terrain path. It is separate from Shader Shadow Distance and Chunk Detail Distance.
+- **Shader render distance that keeps the world.** A shader pack's full terrain program and shadows run near the player; farther chunks stay visible through Horizon's lighter terrain path. It is separate from Shader Shadow Distance.
 - **Chunk preloading and a living cache.** A hosted world can generate and save 1,000–100,000 chunks before you walk into them, with pause, resume and cancel. Clean unloaded columns stay in a byte-budgeted LRU cache instead of being read again.
 - **Controllers and hardware input.** Bluetooth game controllers are read through GameController.framework and feed the game's existing `pad.rs` bindings; hardware keyboards and pointing devices work too.
 - **Careful with your world.** The game pauses and saves when the app goes to the background. On low memory it lowers the render distance itself, so iOS does not close the game.

@@ -45,6 +45,12 @@ const STRIP_WIDTH: i32 = 256;
 /// How many chunks a band holds at least: enough to keep every worker busy
 /// while the rows before it finish.
 const BAND_CHUNKS: i32 = 1024;
+/// The most rows a band holds, however narrow its strip. A narrow target (the
+/// 33 x 33 the screen starts on) would otherwise be its whole area in flight,
+/// a thousand chunks with their light, which a phone cannot hold: the rows
+/// behind the band's first one would wait for memory instead of being
+/// generated as the sweep reaches them.
+const BAND_ROWS: i32 = 8;
 
 pub struct Pregen {
     /// The centre chunk and the radius in chunks.
@@ -123,7 +129,7 @@ impl Pregen {
     pub fn band(&self) -> Option<Band> {
         let &(x0, x1) = self.strips.get(self.strip)?;
         let (_, last) = self.rows()?;
-        let rows = (BAND_CHUNKS + (x1 - x0)) / (x1 - x0 + 1);
+        let rows = ((BAND_CHUNKS + (x1 - x0)) / (x1 - x0 + 1)).min(BAND_ROWS);
         Some(Band {
             x0,
             x1,
@@ -204,6 +210,29 @@ mod tests {
                     (area, area),
                     "{shape:?} {radius}"
                 );
+            }
+        }
+    }
+
+    /// A band holds a few rows, not a whole small area: the chunks behind it are
+    /// generated as the sweep reaches them, so a phone keeps only the band.
+    #[test]
+    fn a_band_holds_a_few_rows_of_a_small_area() {
+        for (radius, shape) in [
+            (16, Shape::Square),
+            (16, Shape::Circle),
+            (200, Shape::Square),
+        ] {
+            let p = Pregen::new((0, 0), radius, shape);
+            let band = p.band().unwrap();
+            let rows = band.z1 - band.z0 + 1;
+            assert!(rows <= BAND_ROWS, "{shape:?} {radius}: {rows} rows");
+            let chunks: i32 = (band.z0..=band.z1)
+                .map(|z| p.row_chunks(band.x0, band.x1, z) as i32)
+                .sum();
+            assert!(chunks <= BAND_CHUNKS.max(BAND_ROWS * (band.x1 - band.x0 + 1)));
+            if radius == 16 {
+                assert!(chunks < 300, "{shape:?}: {chunks} chunks in flight");
             }
         }
     }

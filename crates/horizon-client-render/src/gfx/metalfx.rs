@@ -80,6 +80,39 @@ pub fn temporal_offered() -> bool {
     TEMPORAL_OFFERED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// What the temporal scaler did on the last frame that drew the world, for the settings row:
+/// the switch can be on while the scaler is not running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemporalState {
+    /// The world has not been drawn with the switch on yet.
+    Unknown,
+    /// The scaler ran: the picture is the device's temporal upscale.
+    Running,
+    /// The switch is on and the scaler could not be made: Horizon's own path draws instead.
+    Failed,
+}
+
+static TEMPORAL_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Records what the temporal scaler did this frame (`TemporalState` as a number).
+pub fn record_temporal_state(state: TemporalState) {
+    let value = match state {
+        TemporalState::Unknown => 0,
+        TemporalState::Running => 1,
+        TemporalState::Failed => 2,
+    };
+    TEMPORAL_STATE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// What the temporal scaler did on the last drawn frame.
+pub fn temporal_state() -> TemporalState {
+    match TEMPORAL_STATE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => TemporalState::Running,
+        2 => TemporalState::Failed,
+        _ => TemporalState::Unknown,
+    }
+}
+
 /// Whether the device can run MetalFX temporal scaling for `format`. The answer comes from
 /// MetalFX itself; a device without the scaler keeps Horizon's own TAA/native path.
 pub fn temporal_supported(_device: &wgpu::Device, _format: wgpu::TextureFormat) -> bool {

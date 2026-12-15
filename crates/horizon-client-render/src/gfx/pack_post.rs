@@ -323,9 +323,11 @@ const SINK: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// Whether Horizon's plain terrain pipelines can stand in for a pack's: `reads` are the
 /// buffers its post programs sample and `writes` the buffers its terrain program writes, one
 /// bit each (colortex0's is bit 0). The plain tier draws the world's colour and depth only, so
-/// any other buffer a program needs makes it unable to stand in.
+/// any other buffer a program needs makes it unable to stand in, and so does reading the world
+/// colour back: a composite that samples colortex0 tints the far sections along with the near
+/// ones, which is the picture the split exists to keep them out of.
 pub(super) fn plain_tier_matches(reads: u16, writes: u16) -> bool {
-    (reads | writes) & !1 == 0
+    reads == 0 && writes & !1 == 0
 }
 
 /// What packs use of the device beyond drawing. OpenGL ES and older drivers lack some of it: a

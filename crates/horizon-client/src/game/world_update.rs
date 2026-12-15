@@ -336,8 +336,8 @@ impl Game<'_> {
             .map(|p| [p.position.x, p.position.y, p.position.z])
             .and_then(|camera| self.lod_aim(camera));
         // Far terrain's finest tiles stand where full-detail terrain ends: the
-        // player's Chunk Detail Distance, or on a server where it stops sending
-        // chunks, often well inside the render distance.
+        // render distance, or on a server where it stops sending chunks, often
+        // well inside it.
         let lod_detail = self
             .full_detail_chunks()
             .min(self.remote.as_ref().map_or(i32::MAX, |r| r.sent_radius()));

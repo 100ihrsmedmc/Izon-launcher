@@ -798,14 +798,6 @@ impl Graphics {
     pub fn lod_distance_on(&self, info: &wgpu::AdapterInfo) -> u32 {
         lod_distance_capped(self.lod_distance, info)
     }
-    /// The full-detail mesh radius for a render distance: the player's choice,
-    /// never past the render distance. 0 means the whole render distance.
-    pub fn full_detail_distance(&self, render_distance: u32) -> u32 {
-        match self.detail_distance {
-            0 => render_distance,
-            chosen => chosen.min(render_distance),
-        }
-    }
     /// Whether the selected packs leave vanilla's block models in place.
     /// Horizon's occlusion assumptions (entity and leaf culling) hold only
     /// for those: a pack can replace an opaque cube's model or a leaf's.
@@ -852,10 +844,6 @@ pub struct Graphics {
     pub preset: Preset,
     /// Distant surface terrain range, in chunks; 0 disables LODs.
     pub lod_distance: u32,
-    /// Full-detail mesh radius, in chunks; 0 follows the render distance. Chunks
-    /// beyond it stay loaded and simulated, and are drawn by the reduced-detail
-    /// far terrain path.
-    pub detail_distance: u32,
     /// Preload the world ahead of the player (the game's own pregeneration,
     /// `/pregen`) when a world this window hosts opens. Only a world we host
     /// can preload: a server decides its own chunk distance.
@@ -1017,7 +1005,6 @@ impl Default for Graphics {
         Self {
             preset: Preset::Custom,
             lod_distance: 0,
-            detail_distance: 0,
             preload: false,
             preload_chunks: crate::preload::DEFAULT_CHUNKS,
             far_detail: FarDetail::Full,
@@ -1177,9 +1164,6 @@ impl Graphics {
                 "lodDistance" => {
                     g.lod_distance = number(g.lod_distance).min(crate::lod::MAX_CHUNKS)
                 }
-                "detailDistance" => {
-                    g.detail_distance = number(g.detail_distance).min(crate::lod::MAX_CHUNKS)
-                }
                 "preload" => g.preload = flag(g.preload),
                 "preloadChunks" => {
                     g.preload_chunks = crate::preload::clamp_chunks(number(g.preload_chunks))
@@ -1311,10 +1295,9 @@ impl Graphics {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "preset:{}\nlodDistance:{}\ndetailDistance:{}\npreload:{}\npreloadChunks:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nmetalFx:{}\nmetalFxTemporal:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nshaderViewDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
+            "preset:{}\nlodDistance:{}\npreload:{}\npreloadChunks:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nentityCullingPrecheck:{}\nparticleCulling:{}\nleafCulling:{}\nopaqueIce:{}\nblockEntityCacheShulkerBoxes:{}\nblockEntityCacheSigns:{}\nblockEntityCacheDecoratedPots:{}\nblockEntityCacheBells:{}\nblockEntityCacheChests:{}\nblockEntityCacheBanners:{}\nblockEntityCacheCopperGolemStatues:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\ndynamicResolution:{}\ntargetFps:{}\nfxaa:{}\ntaa:{}\nmetalFx:{}\nmetalFxTemporal:{}\nupscaling:{}\nupscalingSharpness:{}\nscreenshotQuality:{}\nframeGeneration:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiNits:{}\nhdrLighting:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\nshaderRenderDistance:{}\nshaderViewDistance:{}\nbatchTranslucent:{}\nhdrSmoothGradients:{}\ngpuCulling:{}\n",
             self.preset.name(),
             self.lod_distance,
-            self.detail_distance,
             bool_text(self.preload),
             crate::preload::clamp_chunks(self.preload_chunks),
             self.far_detail.name(),
@@ -1706,7 +1689,6 @@ mod tests {
         let g = Graphics {
             preset: Preset::Balanced,
             lod_distance: 256,
-            detail_distance: 6,
             preload: true,
             preload_chunks: 25_000,
             far_detail: FarDetail::Reduced,
@@ -2099,20 +2081,14 @@ mod tests {
         assert_eq!(Graphics::parse("lodDistance:invalid\n").lod_distance, 0);
     }
 
+    /// A file written by a build that had Chunk Detail Distance opens without it: the
+    /// key is one more line the parser doesn't know, and nothing else moves.
     #[test]
-    fn chunk_detail_distance_follows_render_distance_unless_set() {
-        let g = Graphics::default();
-        assert_eq!(g.full_detail_distance(12), 12);
-        assert_eq!(g.full_detail_distance(0), 0);
-        let g = Graphics::parse("detailDistance:6\n");
-        assert_eq!(g.full_detail_distance(12), 6);
-        assert_eq!(g.full_detail_distance(4), 4);
-        assert_eq!(Graphics::parse(&g.serialize()), g);
-        assert_eq!(
-            Graphics::parse("detailDistance:99999999\n").full_detail_distance(12),
-            12
-        );
-        assert_eq!(Graphics::parse("detailDistance:-1\n").detail_distance, 0);
+    fn a_saved_chunk_detail_distance_is_ignored() {
+        let g = Graphics::parse("renderDistance:12\ndetailDistance:6\ndetailDistance:99999\n");
+        assert_eq!(g, Graphics::parse("renderDistance:12\n"));
+        assert_eq!(Graphics::parse("detailDistance:-1\n"), Graphics::default());
+        assert!(!g.serialize().contains("detailDistance"));
     }
 
     #[test]

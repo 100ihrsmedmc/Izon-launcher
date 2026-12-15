@@ -62,9 +62,12 @@ dimension the player is in; leaving that dimension or the world leaves the task 
 ## How it works
 
 - `horizon_client::pregen::Pregen` cuts the area into strips at most 256 chunks wide and sweeps each
-  north to south with a band of rows (`streaming::Band`) holding about a thousand chunks.
+  north to south with a band of rows (`streaming::Band`) holding about a thousand chunks, and at most
+  eight rows: a small target is not its whole area in flight, which a phone cannot hold.
 - Streaming treats the band like a player's area: it generates its chunks and the rings around them that
-  decoration and light need, and lights its own chunks. Once every chunk of the band's first row is lit
+  decoration and light need, and lights its own chunks. Its chunks rank after the players' own view and
+  then row by row (`Ranges::priority`, `Band::priority`), because nothing counts as done until the
+  band's first row is whole. Once every chunk of the band's first row is lit
   and post-processed (`LevelChunk.postProcessGeneration`, which vanilla runs before a chunk is FULL), the
   band moves down a row; the rows that fall out of its reach unload and are saved like any chunk the
   players leave, so memory holds only the rows in flight.

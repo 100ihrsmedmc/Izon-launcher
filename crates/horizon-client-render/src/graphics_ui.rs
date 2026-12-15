@@ -71,7 +71,6 @@ impl Page {
 pub enum H {
     Preset,
     LodDistance,
-    DetailDistance,
     FarDetail,
     BlueMapAutoDetect,
     BlueMapRadius,
@@ -218,11 +217,6 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                             Opt::RenderDistance,
                             High,
                             "Full-detail terrain range. LOD Distance can extend local worlds farther.",
-                        ),
-                        h(
-                            H::DetailDistance,
-                            Medium,
-                            "Full-detail mesh radius. Beyond it loaded chunks draw at reduced detail.",
                         ),
                         h(
                             H::LodDistance,
@@ -744,9 +738,24 @@ const LOD_STEPS: [u32; 24] = [
     2097152,
     crate::lod::MAX_CHUNKS,
 ];
-/// Chunk Detail Distance steps, in chunks: Auto (the render distance), then
-/// radii that leave a useful reduced-detail ring without unloading the world.
-const DETAIL_STEPS: [u32; 13] = [0, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64, 128];
+/// What the MetalFX Temporal row reads: the switch, and what the scaler actually did on the
+/// last drawn frame, so a switch that is on while the device refused the scaler does not read
+/// as if it were running.
+fn temporal_value(
+    setting: bool,
+    offered: bool,
+    state: crate::gfx::MetalFxTemporalState,
+) -> &'static str {
+    use crate::gfx::MetalFxTemporalState as TemporalState;
+    if !offered {
+        return "Unavailable";
+    }
+    match (setting, state) {
+        (false, _) => "Off",
+        (true, TemporalState::Running) | (true, TemporalState::Unknown) => "On",
+        (true, TemporalState::Failed) => "On (fallback: TAA)",
+    }
+}
 
 /// `out`: the output of the renderer the settings are shown for, with what its display reports.
 fn setup(s: &Settings, out: &EffectiveOutput) -> Setup {
@@ -765,6 +774,9 @@ fn description(
 ) -> &'static str {
     match (item, setup(s, out)) {
         (Item::Horizon(H::Hdr), _) if out.held => HDR_HELD,
+        (Item::Horizon(H::Hdr), _) if crate::gfx::hdr::unavailable_reason().is_some() => {
+            crate::gfx::hdr::IOS_MISSING
+        }
         (Item::Horizon(H::HdrCalibrate), Setup::Unknown) => {
             "Your display didn't say how bright it gets: calibrate to set it up."
         }
@@ -865,13 +877,6 @@ impl H {
                     .unwrap_or(LOD_STEPS.len() - 1);
                 Some(i as f32 / (LOD_STEPS.len() - 1) as f32)
             }
-            H::DetailDistance => {
-                let i = DETAIL_STEPS
-                    .iter()
-                    .position(|&d| d >= g.detail_distance)
-                    .unwrap_or(DETAIL_STEPS.len() - 1);
-                Some(i as f32 / (DETAIL_STEPS.len() - 1) as f32)
-            }
             H::ShaderRenderDistance => Some(g.shader_render_distance as f32 / 128.0),
             H::ShaderViewDistance => Some(g.shader_view_distance as f32 / 128.0),
             H::Workers => Some(g.workers as f32 / max_workers() as f32),
@@ -898,7 +903,6 @@ impl H {
     pub fn slider_steps(self) -> Option<u32> {
         match self {
             H::ChunkUpdates => Some(64),
-            H::DetailDistance => Some((DETAIL_STEPS.len() - 1) as u32),
             H::EntityCullingPrecheck => Some(32),
             H::UploadBudget => Some((UPLOAD_STEPS.len() - 1) as u32),
             H::Workers => Some(max_workers()),
@@ -935,10 +939,6 @@ impl H {
             H::LodDistance => match g.lod_distance {
                 0 => labelled("LOD Distance", "Off"),
                 n => labelled("LOD Distance", lang::tr("%s chunks", &[&n])),
-            },
-            H::DetailDistance => match g.detail_distance {
-                0 => labelled("Chunk Detail Distance", "Auto"),
-                n => labelled("Chunk Detail Distance", lang::tr("%s chunks", &[&n])),
             },
             H::FarDetail => labelled("Far Detail", g.far_detail.label()),
             H::BlueMapAutoDetect => labelled("Find BlueMap", on_off(g.blue_map.auto_detect)),
@@ -1023,13 +1023,14 @@ impl H {
             H::MetalFx => labelled("MetalFX Spatial", on_off(g.metal_fx)),
             H::RenderResolution => Text::literal(lang::get("Render Resolution")),
             H::NativeResolution => Text::literal(lang::get("Native Resolution")),
-            H::MetalFxTemporal => {
-                if crate::gfx::metalfx_temporal_offered() {
-                    labelled("MetalFX Temporal", on_off(g.metal_fx_temporal))
-                } else {
-                    labelled("MetalFX Temporal", "Unavailable")
-                }
-            }
+            H::MetalFxTemporal => labelled(
+                "MetalFX Temporal",
+                temporal_value(
+                    g.metal_fx_temporal,
+                    crate::gfx::metalfx_temporal_offered(),
+                    crate::gfx::metalfx_temporal_state(),
+                ),
+            ),
             H::Upscaling => labelled("Upscaling", g.upscaling.label()),
             H::UpscalingSharpness => {
                 labelled("Upscaling Sharpness", format!("{}%", g.upscaling_sharpness))
@@ -1038,7 +1039,10 @@ impl H {
                 labelled("Screenshot Quality", format!("{}x", g.screenshot_quality))
             }
             H::FrameGeneration => labelled("Frame Generation", g.frame_generation.label()),
-            H::Hdr => labelled("HDR", g.hdr.label()),
+            H::Hdr => match crate::gfx::hdr::unavailable_reason() {
+                Some(_) => labelled("HDR", "Unavailable"),
+                None => labelled("HDR", g.hdr.label()),
+            },
             H::HdrCalibrate => Text::literal(lang::get(match setup(s, out) {
                 Setup::Unknown | Setup::Guessed => "Calibrate...",
                 Setup::Automatic => "Calibrate Anyway...",
@@ -1104,10 +1108,6 @@ impl H {
             }
             H::LodDistance => {
                 g.lod_distance = LOD_STEPS[(v * (LOD_STEPS.len() - 1) as f32).round() as usize]
-            }
-            H::DetailDistance => {
-                g.detail_distance =
-                    DETAIL_STEPS[(v * (DETAIL_STEPS.len() - 1) as f32).round() as usize]
             }
             H::ShaderRenderDistance => g.shader_render_distance = (v * 128.0).round() as u32,
             H::ShaderViewDistance => g.shader_view_distance = (v * 128.0).round() as u32,
@@ -1253,6 +1253,9 @@ impl H {
             }
             // Any choice tries HDR output again on a driver a start failed on.
             H::Hdr => {
+                if crate::gfx::hdr::unavailable_reason().is_some() {
+                    return;
+                }
                 g.hdr_failed_start = None;
                 g.hdr = step(&HdrMode::ALL, g.hdr, back);
                 if g.hdr == HdrMode::On && !out.hdr_offered() {
@@ -2575,19 +2578,26 @@ mod tests {
         assert!(!name.is_empty() && value.is_none());
     }
 
+    /// The switch reads the scaler's own state, not just the setting: a device that refused
+    /// it says so instead of showing "On" over Horizon's fallback path.
     #[test]
-    fn chunk_detail_distance_slides_without_changing_render_distance() {
-        let mut s = Settings::default();
-        let item = Item::Horizon(H::DetailDistance);
-        let render = s.render_distance;
-        assert_eq!(item.label(&s, &NONE).plain(), "Chunk Detail Distance: Auto");
-        for (i, &distance) in DETAIL_STEPS.iter().enumerate() {
-            let at = i as f32 / (DETAIL_STEPS.len() - 1) as f32;
-            item.set_slider(&mut s, at, &NONE);
-            assert_eq!(s.horizon.detail_distance, distance);
-            assert_eq!(item.slider(&s), Some(at));
-            assert_eq!(s.render_distance, render);
-        }
+    fn the_temporal_row_reads_what_the_scaler_did() {
+        use crate::gfx::MetalFxTemporalState as TemporalState;
+        assert_eq!(
+            temporal_value(false, false, TemporalState::Unknown),
+            "Unavailable"
+        );
+        assert_eq!(
+            temporal_value(true, false, TemporalState::Running),
+            "Unavailable"
+        );
+        assert_eq!(temporal_value(false, true, TemporalState::Running), "Off");
+        assert_eq!(temporal_value(true, true, TemporalState::Unknown), "On");
+        assert_eq!(temporal_value(true, true, TemporalState::Running), "On");
+        assert_eq!(
+            temporal_value(true, true, TemporalState::Failed),
+            "On (fallback: TAA)"
+        );
     }
 
     #[test]
@@ -2602,8 +2612,7 @@ mod tests {
             .iter()
             .position(|i| *i == Item::Vanilla(Opt::RenderDistance))
             .unwrap();
-        assert_eq!(items[render + 1], Item::Horizon(H::DetailDistance));
-        assert_eq!(items[render + 2], item);
+        assert_eq!(items[render + 1], item);
         // Every stop is reachable and reads back as the same position.
         for (i, &distance) in LOD_STEPS.iter().enumerate() {
             let at = i as f32 / (LOD_STEPS.len() - 1) as f32;

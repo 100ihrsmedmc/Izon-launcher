@@ -297,8 +297,10 @@ mod metalfx;
 pub use metalfx::{
     FRAME_INTERPOLATOR_MISSING as METALFX_FRAME_INTERPOLATOR_MISSING,
     ResolutionPlan as MetalFxPlan, TEMPORAL_MISSING as METALFX_TEMPORAL_MISSING,
+    TemporalState as MetalFxTemporalState,
     frame_interpolator_supported as metalfx_frame_interpolator_supported,
     offered as metalfx_offered, temporal_offered as metalfx_temporal_offered,
+    temporal_state as metalfx_temporal_state,
 };
 
 /// Why FSR 3.1 frame generation is not offered on iOS. The present thread would have to
@@ -314,7 +316,7 @@ pub const FRAME_GENERATION_IOS_MISSING: &str = "FSR 3.1 frame generation needs i
 pub fn frame_generation_offered() -> bool {
     !cfg!(target_os = "ios")
 }
-mod hdr;
+pub mod hdr;
 mod hdr_icc;
 mod hdr_start;
 mod hdr_stats;
@@ -2753,10 +2755,15 @@ impl Renderer {
         let (config, present_modes, hdr_output) = if let Some((config, caps)) = configured {
             let hdr_output = hdr::output(&caps);
             if previous.is_none() {
-                log::info!(
-                    "Horizon renderer: HDR output {}",
-                    hdr_output.map_or("not offered by this display", hdr::Output::name)
-                );
+                match (hdr_output, hdr::unavailable_reason()) {
+                    (Some(output), _) => {
+                        log::info!("Horizon renderer: HDR output {}", output.name())
+                    }
+                    (None, Some(reason)) => log::info!("Horizon renderer: {reason}"),
+                    (None, None) => {
+                        log::info!("Horizon renderer: HDR output not offered by this display")
+                    }
+                }
             }
             (config, caps.present_modes, hdr_output)
         } else {
@@ -8365,9 +8372,12 @@ impl Renderer {
         let view_proj = views.primary().view_proj(pose);
         laps.lap("r_acquire");
         // TAA runs where the world post pass does, not under a shader pack's own.
+        // MetalFX temporal jitters too, and it jitters under a shader pack as well: the pack
+        // turns TAA off, and the scaler is the one that undoes the jitter.
         let taa = !frame.title
-            && self.pack_post.as_ref().is_none_or(|p| p.1.is_none())
-            && self.native.as_ref().is_none_or(|n| n.post.is_none());
+            && (self.world_post.metalfx_temporal_wants_jitter()
+                || (self.pack_post.as_ref().is_none_or(|p| p.1.is_none())
+                    && self.native.as_ref().is_none_or(|n| n.post.is_none())));
         let hdr_lighting = self.shader_pack_kind().is_none();
         if let Some(hdr) = &mut self.hdr {
             hdr.lighting = hdr_lighting && hdr.look;
@@ -8860,18 +8870,23 @@ impl Renderer {
         let mut shadow_visible = std::mem::take(&mut self.shadow_visible);
         shadow_visible.clear();
         if let Some(v) = &shadow_view {
-            // Shadow casters follow the render distance, not Chunk Detail
-            // Distance: lowering mesh detail must not shorten shadows.
+            // Shadow casters follow the render distance.
             let radius = (frame.distance / 16.0) as i32;
 
             // The shadow pass reaches only the near tier: past the shadow distance nothing
             // samples a shadow, and past the shader view distance the plain pipelines draw
-            // no shadow at all. The nearer of the two caps the map; Auto leaves both alone.
+            // no shadow at all (they write colour and depth only), so a caster there would
+            // be in the map without a lit section to show it. The nearer of the two caps the
+            // map; Auto leaves both alone.
+            let shadow_cap = [
+                crate::graphics::shader_shadow_blocks(frame.shader_render_distance),
+                (shader_blocks > 0.0).then_some(shader_blocks),
+            ]
+            .into_iter()
+            .flatten()
+            .reduce(f32::min);
             let shadow_reach = if pack_terrain {
-                match crate::graphics::shader_shadow_blocks(frame.shader_render_distance) {
-                    Some(blocks) => Some(v.distance.map_or(blocks, |d| d.min(blocks))),
-                    None => v.distance,
-                }
+                shadow_cap.map(|blocks| v.distance.map_or(blocks, |d| d.min(blocks)))
             } else {
                 v.distance
             };

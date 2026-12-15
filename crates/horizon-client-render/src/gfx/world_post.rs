@@ -468,6 +468,13 @@ impl Post {
             && self.motion.is_some()
     }
 
+    /// Whether this frame's world pass jitters for MetalFX temporal. It jitters for the
+    /// scaler whatever draws the world: a shader pack turns TAA off, but the temporal scaler
+    /// undoes its own jitter, and without it the history smears a still picture.
+    pub fn metalfx_temporal_wants_jitter(&self) -> bool {
+        self.metalfx_temporal_on()
+    }
+
     /// The world's rendered size and the size it is shown at (TAA's history or MetalFX's
     /// output).
     fn sizes(&self, window: [u32; 2]) -> ([u32; 2], [u32; 2]) {
@@ -612,6 +619,17 @@ impl Post {
             if self.scale == 1.0 && !self.antialias && !self.taa_on && !always {
                 return None;
             }
+        }
+        // What the scaler did this frame, for the settings row: a switch that is on while
+        // the device refused the scaler must not read as if it were running.
+        if let Some(target) = &self.target {
+            super::metalfx::record_temporal_state(if target.metalfx_temporal.is_some() {
+                super::metalfx::TemporalState::Running
+            } else if self.metal_fx_temporal {
+                super::metalfx::TemporalState::Failed
+            } else {
+                super::metalfx::TemporalState::Unknown
+            });
         }
         self.target
             .as_ref()

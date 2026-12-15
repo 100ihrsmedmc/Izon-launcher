@@ -2854,11 +2854,19 @@ impl CoverGrid {
     }
 }
 impl Ranges<'_> {
-    /// `distance`, or the band's nearer priority close to it.
+    /// The order jobs around the player run in. The players' own areas come first,
+    /// nearest column first; the pregeneration band's chunks come after them, row by
+    /// row, because a task can only pass a row once every chunk of it is lit.
+    ///
+    /// The band's rows were once ranked by `own.min(band.priority(x, z))`, and a
+    /// band's priority (`Band::priority`) is always the larger of the two: the sweep's
+    /// order never applied, so the leading row of a band was generated last, nothing
+    /// counted as done until nearly the whole band was lit, and the whole band stayed
+    /// loaded while it waited.
     fn priority(&self, x: i32, z: i32) -> i64 {
         let own = self.distance(x, z);
         match self.band {
-            Some(band) if band.within(x, z, 4) => own.min(band.priority(x, z)),
+            Some(band) if band.within(x, z, 4) && !self.in_view(x, z) => band.priority(x, z),
             _ => own,
         }
     }
@@ -3466,6 +3474,52 @@ mod tests {
         // Negative coordinates floor to their column.
         let (west, _) = whole_relight_columns(vec![(-1, 64, -17)], |_, _| true);
         assert!(west.contains(&(-2, -3)) && west.contains(&(0, -1)) && west.len() == 9);
+    }
+
+    /// A pregeneration band is swept row by row: the row it waits for is generated
+    /// before the rows behind it, and only after the players' own view, whatever the
+    /// distances say.
+    #[test]
+    fn a_bands_rows_are_generated_in_sweep_order() {
+        let forced = HashSet::new();
+        let band = Band {
+            x0: -16,
+            x1: 16,
+            z0: -16,
+            z1: 15,
+            circle: None,
+        };
+        let ranges = Ranges {
+            center: (0, 0),
+            radius: 8,
+            extra: &[],
+            forced: &forced,
+            mod_forced: &NO_CHUNKS,
+            cover: None,
+            forced_cover: None,
+            band: Some(&band),
+        };
+        // The row the sweep waits for comes before the rows behind it, though it is
+        // farther from the player.
+        let leading = ranges.priority(0, -16);
+        // Rows behind it, outside the player's view, keep the sweep's order.
+        assert!(leading < ranges.priority(0, 12), "{leading}");
+        assert!(leading < ranges.priority(0, 15), "{leading}");
+        // West to east inside a row.
+        assert!(ranges.priority(-16, -16) < ranges.priority(16, -16));
+        // The player's own view keeps nearest-first, ahead of the band's rows.
+        let near = ranges.priority(0, 0);
+        assert!(near < leading, "{near} {leading}");
+        assert!(near < ranges.priority(2, 0));
+        // A column outside both the view and the band keeps its own distance.
+        assert_eq!(
+            ranges.priority(64, 64),
+            Ranges {
+                band: None,
+                ..ranges
+            }
+            .priority(64, 64)
+        );
     }
 
     #[test]
