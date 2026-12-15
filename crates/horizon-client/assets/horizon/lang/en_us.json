@@ -352,6 +352,7 @@
   "Full Detail Distance": "Full Detail Distance",
   "On": "On",
   "Off": "Off",
+  "On (fallback: TAA)": "On (fallback: TAA)",
   "Unlimited": "Unlimited",
   "Auto": "Auto",
   "Custom": "Custom",
