@@ -294,6 +294,7 @@ mod flat;
 mod frame_gen;
 mod gpu_culling;
 mod metalfx;
+pub use hdr::{IOS_MISSING as HDR_IOS_MISSING, unavailable_reason as hdr_unavailable_reason};
 pub use metalfx::{
     FRAME_INTERPOLATOR_MISSING as METALFX_FRAME_INTERPOLATOR_MISSING,
     ResolutionPlan as MetalFxPlan, TEMPORAL_MISSING as METALFX_TEMPORAL_MISSING,
@@ -316,7 +317,7 @@ pub const FRAME_GENERATION_IOS_MISSING: &str = "FSR 3.1 frame generation needs i
 pub fn frame_generation_offered() -> bool {
     !cfg!(target_os = "ios")
 }
-pub mod hdr;
+mod hdr;
 mod hdr_icc;
 mod hdr_start;
 mod hdr_stats;
