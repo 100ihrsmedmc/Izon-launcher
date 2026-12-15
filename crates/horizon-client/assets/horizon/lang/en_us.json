@@ -693,6 +693,7 @@
   "Shadows this far; farther chunks keep the pack's light without shadow work.": "Shadows this far; farther chunks keep the pack's light without shadow work.",
   "Shader Render Distance": "Shader Render Distance",
   "Chunks this far use the pack's full program; farther ones draw plain.": "Chunks this far use the pack's full program; farther ones draw plain, in packs that keep no g-buffer.",
+  "Chunks this far use the pack's program; past it, plain. Auto: every chunk.": "Chunks this far use the pack's program; past it, plain, in packs that keep no g-buffer. Auto keeps every chunk on the pack.",
   "Shadow Cache": "Shadow Cache",
   "Shaders": "Shaders",
   "Shader packs, Horizon's and shaders/ folder ones, and their options.": "Shader packs, Horizon's and shaders/ folder ones, and their options.",

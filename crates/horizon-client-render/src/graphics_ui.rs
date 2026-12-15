@@ -584,7 +584,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                     h(
                         H::ShaderViewDistance,
                         Saves,
-                        "Chunks this far use the pack's full program; farther ones draw plain.",
+                        "Chunks this far use the pack's program; past it, plain. Auto: every chunk.",
                     ),
                     h(
                         H::ShadowCache,
