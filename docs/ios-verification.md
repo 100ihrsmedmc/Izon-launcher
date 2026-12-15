@@ -27,6 +27,16 @@ installs the IPA, runs it and records the presented frame rate, GPU samples and 
 | Discord | OAuth2/PKCE, SHA-256 and activity filtering (version, the game's mode, session time, privacy switches) have Swift tests; tokens are Keychain-backed. Rich Presence has a publisher seam only. | A live link, avatar, game mode, privacy switches and unlink (TESTING 11.3–11.5). |
 | Mellow v3.5 black polygon | The pack probe shows `gbuffers_skybasic` hides the disc and writes transparent black; Horizon now gives a pack that program vanilla's disc without its own enclosing cube. Not reproducible without a Metal device. | `HORIZON_PACK_DIAG=1` with Mellow v3.5 on a device. |
 
+## 11.0.0: what this environment could check
+
+| Area | Evidence here | Still needs a device |
+| --- | --- | --- |
+| Chunk Detail Distance removed | The setting, its row, its key and its language string are gone; a saved `detailDistance` parses as an unknown line and changes nothing (`a_saved_chunk_detail_distance_is_ignored`). The full-detail radius is the render distance (`full_detail_chunks`), and far terrain no longer turns itself on to cover a ring that no longer exists. | A world opened with a 10.0.x `horizon-graphics.txt`: the picture matches the same settings chosen by hand. |
+| Preload band order | `Ranges::priority` ranks the band's chunks after the players' view and then row by row (`a_bands_rows_are_generated_in_sweep_order`); a band holds at most eight rows (`a_band_holds_a_few_rows_of_a_small_area`), and the sweep still visits every chunk once (`sweeps_every_chunk_of_the_area_once`). | A hosted world on a phone: `/pregen start` progress moves within the first band, and memory does not grow with the target's area. |
+| Plain tier rule | `plain_tier_matches` refuses a pack whose post programs sample any buffer, the world colour included, which is what docs/graphics.md already described; the pack's shadow reach stops at the shader view distance. | A pack with a tonemapping composite: no far section is tinted twice, and shadows end where the split does. |
+| MetalFX Temporal | The world pass jitters for the scaler under a shader pack too (`metalfx_temporal_wants_jitter`); the settings row reads the scaler's own state and says `On (fallback: TAA)` when the device refused it. | iOS 26 on a MetalFX-capable device: the switch reads `On`, a still camera keeps its detail, and a pack on the same scene does not smear. |
+| HDR | `hdr::unavailable_reason` gates the surface and the row; the row reads `Unavailable` with the reason in its description, and the renderer logs it. | Nothing to check until the iOS colour space is tested on a device: see `hdr::IOS_MISSING`. |
+
 ## Verified on a device
 
 | Change | How it was checked |
