@@ -6,6 +6,10 @@
 #[cfg(target_os = "linux")]
 pub mod wayland;
 
+/// `UIScreen`'s EDR headroom, which wgpu reports only on macOS.
+#[cfg(any(target_os = "ios", test))]
+pub mod apple;
+
 /// Opens a Vulkan device with `VK_EXT_hdr_metadata` too, when the GPU offers
 /// it, so [`set_metadata`] can tell the compositor the real peak brightness.
 /// `None` leaves opening to wgpu.

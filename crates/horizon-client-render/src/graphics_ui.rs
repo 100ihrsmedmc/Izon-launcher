@@ -774,9 +774,6 @@ fn description(
 ) -> &'static str {
     match (item, setup(s, out)) {
         (Item::Horizon(H::Hdr), _) if out.held => HDR_HELD,
-        (Item::Horizon(H::Hdr), _) if crate::gfx::hdr_unavailable_reason().is_some() => {
-            crate::gfx::HDR_IOS_MISSING
-        }
         (Item::Horizon(H::HdrCalibrate), Setup::Unknown) => {
             "Your display didn't say how bright it gets: calibrate to set it up."
         }
@@ -1039,10 +1036,7 @@ impl H {
                 labelled("Screenshot Quality", format!("{}x", g.screenshot_quality))
             }
             H::FrameGeneration => labelled("Frame Generation", g.frame_generation.label()),
-            H::Hdr => match crate::gfx::hdr_unavailable_reason() {
-                Some(_) => labelled("HDR", "Unavailable"),
-                None => labelled("HDR", g.hdr.label()),
-            },
+            H::Hdr => labelled("HDR", g.hdr.label()),
             H::HdrCalibrate => Text::literal(lang::get(match setup(s, out) {
                 Setup::Unknown | Setup::Guessed => "Calibrate...",
                 Setup::Automatic => "Calibrate Anyway...",
@@ -1253,9 +1247,6 @@ impl H {
             }
             // Any choice tries HDR output again on a driver a start failed on.
             H::Hdr => {
-                if crate::gfx::hdr_unavailable_reason().is_some() {
-                    return;
-                }
                 g.hdr_failed_start = None;
                 g.hdr = step(&HdrMode::ALL, g.hdr, back);
                 if g.hdr == HdrMode::On && !out.hdr_offered() {

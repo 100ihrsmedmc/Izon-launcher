@@ -4,6 +4,16 @@
 
 Source for AltStore / SideStore: `https://github.com/neosay-dev/horizon-ios/releases/latest/download/altstore.json`
 
+## 11.0.0 (unreleased)
+
+### Added
+- **HDR output on iOS.** The game presents EDR through an scRGB layer
+  (`Rgba16Float`, extended linear sRGB) instead of the HDR10 one that stopped the app
+  in 0.1.0, and reads the screen's EDR headroom from `UIScreen` on the main thread, so
+  Auto follows potential headroom above 1 as macOS does. The HDR page, its calibration
+  and the HDR screenshot work as on the desktop. `UIScreen` reports no absolute nits, so
+  Auto keeps 203/1000 nits until the player calibrates.
+
 ## 10.0.4 (2026-12-12)
 
 ### Added

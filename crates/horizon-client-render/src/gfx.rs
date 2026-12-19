@@ -294,7 +294,7 @@ mod flat;
 mod frame_gen;
 mod gpu_culling;
 mod metalfx;
-pub use hdr::{IOS_MISSING as HDR_IOS_MISSING, unavailable_reason as hdr_unavailable_reason};
+pub use hdr::{Calibration as HdrCalibration, Output as HdrOutput};
 pub use metalfx::{
     FRAME_INTERPOLATOR_MISSING as METALFX_FRAME_INTERPOLATOR_MISSING,
     ResolutionPlan as MetalFxPlan, TEMPORAL_MISSING as METALFX_TEMPORAL_MISSING,
@@ -321,10 +321,9 @@ mod hdr;
 mod hdr_icc;
 mod hdr_start;
 mod hdr_stats;
+mod hold;
 pub(crate) mod hud_coverage;
 mod in_flight;
-pub use hdr::{Calibration as HdrCalibration, Output as HdrOutput};
-mod hold;
 pub use hold::WorldHold;
 pub use output::{DisplayReading, EffectiveOutput, FrameConfiguration, FrameRequest};
 pub use screenshot_save::Saved as SavedScreenshot;
@@ -2756,12 +2755,11 @@ impl Renderer {
         let (config, present_modes, hdr_output) = if let Some((config, caps)) = configured {
             let hdr_output = hdr::output(&caps);
             if previous.is_none() {
-                match (hdr_output, hdr::unavailable_reason()) {
-                    (Some(output), _) => {
+                match hdr_output {
+                    Some(output) => {
                         log::info!("Horizon renderer: HDR output {}", output.name())
                     }
-                    (None, Some(reason)) => log::info!("Horizon renderer: {reason}"),
-                    (None, None) => {
+                    None => {
                         log::info!("Horizon renderer: HDR output not offered by this display")
                     }
                 }
@@ -13767,7 +13765,7 @@ mod tests {
         assert_ne!(off, unknown);
     }
     #[test]
-    fn macos_hdr_uses_potential_instead_of_brightness_dependent_current() {
+    fn apple_hdr_uses_potential_instead_of_brightness_dependent_current() {
         let info = |current, potential| wgpu::DisplayHdrInfo {
             headroom: Some(wgpu::DisplayHeadroom {
                 current: Some(current),
@@ -13781,8 +13779,8 @@ mod tests {
             ..Default::default()
         };
         for current in [1.0, 2.0, 4.0] {
-            assert_eq!(super::macos_hdr(&info(current, Some(2.0))), Some(true));
-            assert_eq!(super::macos_hdr(&info(current, Some(1.0))), Some(false));
+            assert_eq!(super::apple_hdr(&info(current, Some(2.0))), Some(true));
+            assert_eq!(super::apple_hdr(&info(current, Some(1.0))), Some(false));
         }
         for potential in [
             None,
@@ -13791,7 +13789,7 @@ mod tests {
             Some(f32::NAN),
             Some(f32::INFINITY),
         ] {
-            assert_eq!(super::macos_hdr(&info(4.0, potential)), None);
+            assert_eq!(super::apple_hdr(&info(4.0, potential)), None);
         }
     }
     #[test]
@@ -15308,14 +15306,25 @@ struct DisplayWatch {
 }
 
 impl DisplayReading {
-    /// What wgpu reads from the OS for `surface`'s display; nothing without one.
+    /// What the OS says for `surface`'s display; nothing without one. iOS reads `UIScreen`'s
+    /// EDR headroom (`horizon_hdr::apple`), which wgpu reports only on macOS.
     fn read(surface: Option<&wgpu::Surface>, adapter: &wgpu::Adapter) -> Self {
-        surface.map_or_else(Self::default, |s| Self::os(&s.display_hdr_info(adapter)))
+        let Some(surface) = surface else {
+            return Self::default();
+        };
+        #[cfg(target_os = "ios")]
+        let info = {
+            let _ = (surface, adapter);
+            horizon_hdr::apple::display_hdr_info()
+        };
+        #[cfg(not(target_os = "ios"))]
+        let info = Some(surface.display_hdr_info(adapter));
+        info.map_or_else(Self::default, |info| Self::os(&info))
     }
     fn os(info: &wgpu::DisplayHdrInfo) -> Self {
-        #[cfg(target_os = "macos")]
-        let hdr = macos_hdr(info);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let hdr = apple_hdr(info);
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let hdr = info.coarse.and_then(|coarse| coarse.high_dynamic_range);
         Self {
             luminance: os_reported(info),
@@ -15324,9 +15333,10 @@ impl DisplayReading {
     }
 }
 /// Potential EDR is fixed for a screen; current EDR follows brightness and must not
-/// repeatedly switch HDR output as the player adjusts the desktop's brightness.
-#[cfg(any(target_os = "macos", test))]
-fn macos_hdr(info: &wgpu::DisplayHdrInfo) -> Option<bool> {
+/// repeatedly switch HDR output as the player adjusts the display's brightness. macOS and
+/// iOS report it as a multiplier over SDR white (`UIScreen` on iOS), and no absolute nits.
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
+fn apple_hdr(info: &wgpu::DisplayHdrInfo) -> Option<bool> {
     info.headroom?
         .potential
         .filter(|n| n.is_finite() && *n > 0.0)

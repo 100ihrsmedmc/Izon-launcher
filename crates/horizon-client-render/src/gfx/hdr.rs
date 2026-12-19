@@ -9,6 +9,9 @@
 //! On the float frame Horizon's world light is the same on every display (`TIERS`,
 //! `SUNLIT_GAIN`, up to `SCENE_PEAK`), and the tone curve alone fits it to the display's
 //! peak (docs/design/hdr-linear-light.md, step 6a).
+//!
+//! iOS presents scRGB only: Metal there takes EDR content from a 16-bit float layer, and its
+//! HDR10 (10-bit) path stopped the app on device (ios/CHANGELOG.md, 0.1.0).
 
 /// The swapchain HDR output presents to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,37 +51,28 @@ impl Output {
 
 /// `HORIZON_HDR_OUTPUT`'s names, in order of preference.
 const NAMES: [(Output, &str); 2] = [(Output::Pq, "pq"), (Output::ScRgb, "scrgb")];
+/// iOS's names: scRGB only. Metal presents EDR content there from a 16-bit float layer, and
+/// an HDR10 (10-bit) layer stopped the app on device (ios/CHANGELOG.md, 0.1.0).
+const IOS_NAMES: [(Output, &str); 1] = [(Output::ScRgb, "scrgb")];
 
 /// The HDR output `caps` can present: HDR10 where offered, else scRGB.
 /// `HORIZON_HDR_OUTPUT=pq` or `scrgb` allows only that one.
 pub fn output(caps: &wgpu::SurfaceCapabilities) -> Option<Output> {
-    if unavailable_reason().is_some() {
-        return None;
-    }
-    pick(caps, std::env::var("HORIZON_HDR_OUTPUT").ok().as_deref())
+    pick(
+        caps,
+        std::env::var("HORIZON_HDR_OUTPUT").ok().as_deref(),
+        cfg!(target_os = "ios"),
+    )
 }
 
-/// Why HDR output is unavailable in this build whatever the display offers, for the settings
-/// screen and the log; `None` where it is available.
-pub fn unavailable_reason() -> Option<&'static str> {
-    unavailable_on(cfg!(target_os = "ios"))
-}
-/// The same answer for a platform, so a test can read both.
-fn unavailable_on(ios: bool) -> Option<&'static str> {
-    // iOS: Metal lists the HDR colour spaces on every screen, HDR or not, and the game stopped
-    // right after switching its surface to one. SDR there until HDR is tested on a device.
-    ios.then_some(IOS_MISSING)
-}
-
-/// What the HDR row says on iOS, where the surface has no HDR colour space Horizon can use.
-pub const IOS_MISSING: &str = "HDR output is unavailable on iOS: Metal lists HDR colour \
-    spaces on every screen, HDR or not, and switching the layer to one stopped the app on \
-    device. It stays off until it is tested there.";
-fn pick(caps: &wgpu::SurfaceCapabilities, only: Option<&str>) -> Option<Output> {
-    NAMES
-        .into_iter()
+/// The HDR output `caps` offers on `ios` (scRGB only there) or elsewhere (HDR10 first).
+/// `only`, `HORIZON_HDR_OUTPUT`'s name, keeps that one encoding alone.
+fn pick(caps: &wgpu::SurfaceCapabilities, only: Option<&str>, ios: bool) -> Option<Output> {
+    let names = if ios { &IOS_NAMES[..] } else { &NAMES[..] };
+    names
+        .iter()
         .filter(|(_, name)| only.is_none_or(|o| o == *name))
-        .map(|(output, _)| output)
+        .map(|(output, _)| *output)
         .find(|o| caps.color_spaces(o.format()).contains(o.space()))
 }
 /// The HDR output an offscreen renderer (`--offscreen`) offers: it has no display to ask, so
@@ -2262,12 +2256,30 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
             (F::Rgb10a2Unorm, S::BT2100_PQ | S::BT2100_HLG),
             (F::Rgba16Float, S::EXTENDED_SRGB_LINEAR),
         ]);
-        assert_eq!(pick(&both, None), Some(Output::Pq));
-        assert_eq!(pick(&both, Some("scrgb")), Some(Output::ScRgb));
+        assert_eq!(pick(&both, None, false), Some(Output::Pq));
+        assert_eq!(pick(&both, Some("scrgb"), false), Some(Output::ScRgb));
         let scrgb = caps(&[(F::Rgba16Float, S::EXTENDED_SRGB_LINEAR)]);
-        assert_eq!(pick(&scrgb, None), Some(Output::ScRgb));
-        assert_eq!(pick(&scrgb, Some("pq")), None);
-        assert_eq!(pick(&caps(&[(F::Bgra8UnormSrgb, S::SRGB)]), None), None);
+        assert_eq!(pick(&scrgb, None, false), Some(Output::ScRgb));
+        assert_eq!(pick(&scrgb, Some("pq"), false), None);
+        assert_eq!(
+            pick(&caps(&[(F::Bgra8UnormSrgb, S::SRGB)]), None, false),
+            None
+        );
+    }
+
+    /// iOS presents scRGB from its 16-bit float layer and nothing else: HDR10 there is the
+    /// path that stopped the app on device, so even asking for it by name offers none.
+    #[test]
+    fn ios_offers_scrgb_only() {
+        let both = caps(&[
+            (F::Rgb10a2Unorm, S::BT2100_PQ | S::BT2100_HLG),
+            (F::Rgba16Float, S::EXTENDED_SRGB_LINEAR),
+        ]);
+        assert_eq!(pick(&both, None, true), Some(Output::ScRgb));
+        assert_eq!(pick(&both, Some("scrgb"), true), Some(Output::ScRgb));
+        assert_eq!(pick(&both, Some("pq"), true), None);
+        let hdr10 = caps(&[(F::Rgb10a2Unorm, S::BT2100_PQ)]);
+        assert_eq!(pick(&hdr10, None, true), None);
     }
 
     #[test]
@@ -2301,18 +2313,3 @@ mod written_tests;
 #[cfg(test)]
 #[path = "hdr_dither_tests.rs"]
 mod dither_tests;
-
-#[cfg(test)]
-mod unavailable_tests {
-    use super::*;
-
-    /// HDR output is gated per platform, and the gate carries the reason the settings row
-    /// shows instead of a switch that cannot work.
-    #[test]
-    fn ios_has_no_hdr_output_and_says_why() {
-        assert_eq!(unavailable_on(true), Some(IOS_MISSING));
-        assert_eq!(unavailable_on(false), None);
-        assert!(IOS_MISSING.contains("iOS") && IOS_MISSING.contains("unavailable"));
-        assert_eq!(unavailable_reason().is_some(), cfg!(target_os = "ios"));
-    }
-}

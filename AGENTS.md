@@ -291,4 +291,8 @@ with `swiftc` plus a `FoundationNetworking` import and a SHA-1 stand-in for Cryp
   screen: `ios/check_text.py` (a CI step) fails the build on a Cyrillic string in `ios/Horizon/**`,
   `ios/project.yml`'s permission prompts or `ios/altstore_source.py`. The *game's* own text keeps
   Horizon's ~85 language packs, which is a different thing.
+- HDR on iOS is scRGB only (`Rgba16Float`, `gfx::hdr::pick` on iOS): Metal takes EDR content from a
+  16-bit float layer there, and its HDR10 (10-bit) path stopped the app in 0.1.0. The screen's EDR
+  headroom comes from `UIScreen` in `crates/horizon-hdr/src/apple.rs` (main thread only; wgpu reports
+  it only on macOS), and Auto uses potential headroom as on macOS.
 - What the built app proves and what still rests on Linux measurements: [docs/ios-verification.md](docs/ios-verification.md).

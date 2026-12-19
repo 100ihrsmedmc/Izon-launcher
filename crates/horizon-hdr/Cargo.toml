@@ -8,6 +8,11 @@ description = "HDR metadata for the swapchain: the Vulkan calls the crates that 
 
 [dependencies]
 wgpu = { version = "30.0.1", default-features = false, features = ["vulkan"] }
+log = "0.4"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# The version wgpu-hal already uses, for `UIScreen`'s EDR headroom.
+objc2 = "0.6"
 
 [target.'cfg(not(any(target_os = "macos", target_os = "ios")))'.dependencies]
 # The version wgpu-hal already uses.
