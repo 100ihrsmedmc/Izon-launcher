@@ -1193,6 +1193,12 @@ impl H {
                 }
             }
             H::MetalFxTemporal => {
+                // The row reads "Unavailable" where the device did not offer the scaler, and a
+                // tap there must not turn on a scaler that cannot run: the setting would then be
+                // on while nothing used it.
+                if !crate::gfx::metalfx_temporal_offered() {
+                    return;
+                }
                 g.metal_fx_temporal = !g.metal_fx_temporal;
                 if g.metal_fx_temporal {
                     // One upscaler at a time: the temporal scaler needs the jitter TAA
@@ -1868,7 +1874,14 @@ impl Screen for GraphicsScreen {
                     Output::Push(OptionsPage::ShaderPacks),
                 ]
             }
-            Item::Horizon(H::RenderResolution | H::MetalFxTemporal) => Vec::new(),
+            // Render Resolution only reads out the sizes. MetalFX Temporal is a switch and takes
+            // the ordinary path below, except where the device did not offer the scaler: the row
+            // reads "Unavailable" there, so a tap changes nothing and reports nothing rather
+            // than saving settings that did not move.
+            Item::Horizon(H::RenderResolution) => Vec::new(),
+            Item::Horizon(H::MetalFxTemporal) if !crate::gfx::metalfx_temporal_offered() => {
+                Vec::new()
+            }
             // The switch starts or stops the pregeneration; the two presses pause, resume and
             // cancel the task the world's own server runs (`preload::request` carries the ask
             // to the game, which hands it to that server).
@@ -1992,6 +2005,66 @@ mod tests {
         let mut ui = Ui::default();
         ui.screen.framebuffer = FB;
         ui
+    }
+
+    /// MetalFX Temporal is a switch, and the screen used to swallow the press on it: the row
+    /// drew a tick box, the tap went nowhere, so the tick never appeared and the renderer was
+    /// never told. It is refused where the device did not offer the scaler, so a tap there
+    /// cannot leave the setting on while nothing uses it.
+    #[test]
+    fn tapping_metalfx_temporal_turns_it_on_only_where_the_device_offers_it() {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let item = Item::Horizon(H::MetalFxTemporal);
+        let mut s = Settings::default();
+        let mut screen_ui = ui();
+
+        crate::gfx::record_metalfx_temporal_offer(true);
+        let out = screen_ui.screen.press(&mut s, item, false);
+        assert!(s.horizon.metal_fx_temporal, "the tap turns the switch on");
+        assert!(
+            out.iter()
+                .any(|o| matches!(o, Output::Event(Event::Changed))),
+            "the change has to be applied to the renderer, not only stored"
+        );
+        assert!(
+            !s.horizon.taa && !s.horizon.metal_fx,
+            "one upscaler at a time"
+        );
+        assert_eq!(
+            temporal_value(
+                s.horizon.metal_fx_temporal,
+                crate::gfx::metalfx_temporal_offered(),
+                crate::gfx::metalfx_temporal_state(),
+            ),
+            "On",
+            "the row reads the switch it just flipped"
+        );
+
+        screen_ui.screen.press(&mut s, item, false);
+        assert!(
+            !s.horizon.metal_fx_temporal,
+            "a second tap turns it off again"
+        );
+
+        // A device that did not offer the scaler: the row reads Unavailable, and the tap is
+        // refused rather than turning on a scaler that cannot run.
+        crate::gfx::record_metalfx_temporal_offer(false);
+        let out = screen_ui.screen.press(&mut s, item, false);
+        assert!(
+            !s.horizon.metal_fx_temporal,
+            "an unavailable scaler cannot be switched on"
+        );
+        assert!(out.is_empty(), "nothing to apply");
+        assert_eq!(
+            temporal_value(
+                true,
+                crate::gfx::metalfx_temporal_offered(),
+                crate::gfx::metalfx_temporal_state()
+            ),
+            "Unavailable",
+            "a saved switch on an unsupported device does not read as on"
+        );
     }
     /// What a window's renderer shows the screen when its display offers HDR output (`hdr`)
     /// and reports `system` HDR, at 400/1000 nits.

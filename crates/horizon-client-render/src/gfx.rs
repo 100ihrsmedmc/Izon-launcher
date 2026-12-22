@@ -309,6 +309,10 @@ mod frame_gen;
 mod gpu_culling;
 mod metalfx;
 pub use hdr::{Calibration as HdrCalibration, Output as HdrOutput};
+/// The settings screen's tests stand in for a device that offers the temporal scaler, and for
+/// one that does not.
+#[cfg(test)]
+pub(crate) use metalfx::record_temporal_offer as record_metalfx_temporal_offer;
 pub use metalfx::{
     FRAME_INTERPOLATOR_MISSING as METALFX_FRAME_INTERPOLATOR_MISSING,
     ResolutionPlan as MetalFxPlan, TEMPORAL_MISSING as METALFX_TEMPORAL_MISSING,
@@ -13390,8 +13394,8 @@ mod tests {
         // A player at the centre of their own section, in a world 16 chunks either way (the
         // render distance is not this: it still covers all 33 x 33 columns).
         let partition = |shader_chunks: u32| {
-            let blocks = crate::graphics::shader_view_blocks(shader_chunks)
-                .unwrap_or(f32::INFINITY);
+            let blocks =
+                crate::graphics::shader_view_blocks(shader_chunks).unwrap_or(f32::INFINITY);
             let (mut shader, mut plain) = (0u32, 0u32);
             for dz in -16i32..=16 {
                 for dx in -16i32..=16 {
@@ -13406,13 +13410,29 @@ mod tests {
             (shader, plain)
         };
 
-        assert_eq!(partition(1), (5, 1084), "1 chunk: the player's column and its 4 neighbours");
+        assert_eq!(
+            partition(1),
+            (5, 1084),
+            "1 chunk: the player's column and its 4 neighbours"
+        );
         assert_eq!(partition(8), (197, 892), "8 chunks");
-        assert_eq!(partition(16), (797, 292), "16 chunks: the corners of the square fall out");
-        assert_eq!(partition(0), (1089, 0), "Auto: every column takes the pack's program");
+        assert_eq!(
+            partition(16),
+            (797, 292),
+            "16 chunks: the corners of the square fall out"
+        );
+        assert_eq!(
+            partition(0),
+            (1089, 0),
+            "Auto: every column takes the pack's program"
+        );
         for shader_chunks in [0, 1, 8, 16] {
             let (shader, plain) = partition(shader_chunks);
-            assert_eq!(shader + plain, 1089, "no column of the world is dropped at {shader_chunks}");
+            assert_eq!(
+                shader + plain,
+                1089,
+                "no column of the world is dropped at {shader_chunks}"
+            );
         }
     }
 
@@ -13430,7 +13450,13 @@ mod tests {
         // z and differ only in y. A player at the centre of their own column puts that
         // column's corner at -8 and its four neighbours' at +/-8, which is the 5 columns the
         // partition test above counts; every section of those, at any height, is inside.
-        for (dx, dz) in [(-8.0f32, -8.0f32), (8.0, -8.0), (-24.0, -8.0), (-8.0, 8.0), (-8.0, -24.0)] {
+        for (dx, dz) in [
+            (-8.0f32, -8.0f32),
+            (8.0, -8.0),
+            (-24.0, -8.0),
+            (-8.0, 8.0),
+            (-8.0, -24.0),
+        ] {
             for y in [-64.0f32, -8.0, 0.0, 24.0, 232.0] {
                 assert!(
                     !column_beyond_shader_distance([dx, y, dz], blocks),
@@ -13447,7 +13473,10 @@ mod tests {
         }
         // Auto leaves every section on the pack's program, as the partition test says.
         for origin in [[0.0f32, 0.0, 0.0], [4096.0, 0.0, -4096.0]] {
-            assert!(!column_beyond_shader_distance(origin, 0.0), "Auto is never past");
+            assert!(
+                !column_beyond_shader_distance(origin, 0.0),
+                "Auto is never past"
+            );
         }
     }
 
