@@ -13436,6 +13436,41 @@ mod tests {
         }
     }
 
+    /// The line is inclusive: a chunk whose centre is exactly N chunks away is inside. That is
+    /// what makes 1 chunk the player's column and its four neighbours, whose centres are one
+    /// chunk away, rather than a single column, and it is the same rule the world's render
+    /// distance uses. Auto is not a line at all: every chunk keeps the pack's program, as
+    /// 3fcd342 says in the row and in `docs/graphics.md`.
+    #[test]
+    fn the_shader_distance_boundary_is_inclusive() {
+        use super::*;
+
+        let blocks = crate::graphics::shader_view_blocks(1).expect("1 chunk is not Auto");
+        assert_eq!(blocks, 16.0);
+        let at = |away: f64| (away * away).to_bits();
+        assert!(
+            !beyond_shader_distance(at(15.99), blocks),
+            "inside the line"
+        );
+        assert!(
+            !beyond_shader_distance(at(16.0), blocks),
+            "exactly on the line is inside"
+        );
+        assert!(beyond_shader_distance(at(16.01), blocks), "past the line");
+        // The same rule on a column: the axis neighbour's centre is exactly on the line.
+        assert!(!column_beyond_shader_distance([8.0, 0.0, -8.0], blocks));
+        assert!(
+            column_beyond_shader_distance([8.0, 0.0, 8.0], blocks),
+            "the diagonal is past it"
+        );
+        // Auto: 0 blocks is not a distance, so nothing is ever past it.
+        assert!(!beyond_shader_distance(at(10_000.0), 0.0));
+        assert!(!column_beyond_shader_distance(
+            [10_000.0, 0.0, 10_000.0],
+            0.0
+        ));
+    }
+
     /// The tier is a property of the chunk, so every section of a column takes the same
     /// program. The renderer used to decide it per section from the section's own centre,
     /// which split a column on the line: with the world at 16 chunks and the shader
