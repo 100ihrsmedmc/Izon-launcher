@@ -401,7 +401,6 @@
   "%s KiB/frame": "%s KiB/frame",
   "Auto (%s)": "Auto (%s)",
   "Full-detail terrain range. LOD Distance can extend local worlds farther.": "Full-detail terrain range. LOD Distance can extend local worlds farther.",
-  "Full-detail mesh radius. Beyond it loaded chunks draw at reduced detail.": "Full-detail mesh radius. Beyond it loaded chunks draw at reduced detail.",
   "Coarse distant terrain in local worlds. Integrated GPUs stop at 128 chunks.": "Coarse distant terrain in local worlds. Integrated GPUs stop at 128 chunks.",
   "Reduced draws far terrain coarser: faster on this integrated GPU.": "Reduced draws far terrain coarser: faster on this integrated GPU.",
   "Reduced draws far terrain coarser, for GPUs it slows down.": "Reduced draws far terrain coarser, for GPUs it slows down.",
@@ -692,7 +691,6 @@
   "Shader Shadow Distance": "Shader Shadow Distance",
   "Shadows this far; farther chunks keep the pack's light without shadow work.": "Shadows this far; farther chunks keep the pack's light without shadow work.",
   "Shader Render Distance": "Shader Render Distance",
-  "Chunks this far use the pack's full program; farther ones draw plain.": "Chunks this far use the pack's full program; farther ones draw plain, in packs that keep no g-buffer.",
   "Chunks this far use the pack's program; past it, plain. Auto: every chunk.": "Chunks this far use the pack's program; past it, plain, in packs that keep no g-buffer. Auto keeps every chunk on the pack.",
   "Shadow Cache": "Shadow Cache",
   "Shaders": "Shaders",
@@ -1225,6 +1223,5 @@
   "One rendered pixel per output pixel: turns upscaling off.": "One rendered pixel per output pixel: turns upscaling off.",
   "MetalFX Temporal": "MetalFX Temporal",
   "Unavailable": "Unavailable",
-  "Renders the world smaller and rebuilds it with MetalFX over time.": "Renders the world smaller and rebuilds it with MetalFX over time.",
-  "MetalFX temporal upscaling needs a per-pixel motion texture and depth at the render size, which Horizon's world pass writes and this device or system does not offer MetalFX temporal scaling for.": "MetalFX temporal upscaling needs a per-pixel motion texture and depth at the render size, which Horizon's world pass writes and this device or system does not offer MetalFX temporal scaling for."
+  "Renders the world smaller and rebuilds it with MetalFX over time.": "Renders the world smaller and rebuilds it with MetalFX over time."
 }
