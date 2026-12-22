@@ -160,11 +160,20 @@ pub const TEMPORAL_MISSING: &str = "MetalFX temporal upscaling needs a per-pixel
     or system does not offer MetalFX temporal scaling for.";
 
 /// Why MetalFX frame interpolation is not enabled even where the OS and GPU offer it.
-pub const FRAME_INTERPOLATOR_MISSING: &str = "MetalFX frame interpolation needs a motion \
-    texture, depth, and a present loop that can show a made frame between two real ones. \
-    Horizon's world pass has no motion texture, and iOS's CAMetalLayer is owned by the \
-    UIApplicationMain frame loop; the FSR 3.1 present thread already showed that presenting \
-    from a second thread stalls the surface. It stays off instead of risking the frame loop.";
+///
+/// The inputs are not the problem: the colour, depth and motion textures temporal scaling
+/// already hands its scaler are the ones `MTLFXFrameInterpolator` reads. What is missing is a
+/// present loop that can put a second drawable on screen inside one display refresh. On iOS
+/// winit's `UIApplicationMain` callback owns the `CAMetalLayer` and presents once per callback,
+/// and the FSR 3.1 present thread already showed that presenting from another thread stalls the
+/// surface and produces black frames.
+pub const FRAME_INTERPOLATOR_MISSING: &str = "MetalFX frame interpolation shows a made frame \
+    between two real ones, which needs a present loop that can put a second drawable on screen \
+    within one display refresh. On iOS the game's UIApplicationMain frame loop owns the \
+    CAMetalLayer and presents once per callback; the FSR 3.1 present thread already showed that \
+    presenting from another thread stalls the surface and produces black frames. The colour, \
+    depth and motion inputs the interpolator reads are the ones MetalFX temporal scaling already \
+    writes, so only the present loop blocks it. It stays off instead of risking the frame loop.";
 
 /// The spatial scaler for one output size. Dropping it releases the MetalFX object.
 pub struct SpatialScaler {

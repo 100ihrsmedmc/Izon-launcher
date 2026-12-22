@@ -13360,6 +13360,48 @@ mod tests {
         );
     }
 
+    /// The row the settings call "Shader Render Distance" splits the world's chunks: sections
+    /// within it take the pack's terrain program, the rest keep drawing through the plain
+    /// pipelines. Every chunk of the render distance is on one side or the other, whatever the
+    /// shader distance is, so no terrain goes missing when the two settings differ.
+    ///
+    /// The measure is a section's centre (as `resident::Visible::distance` is), so a section
+    /// one chunk away diagonally is 22.6 blocks out: at 1 chunk the player's section and its
+    /// four neighbours take the pack's program. Pinned here so a change to either setting or to
+    /// the measure shows up as a test failure rather than as terrain that changes tier.
+    #[test]
+    fn the_shader_render_distance_partitions_the_worlds_chunks() {
+        use super::*;
+
+        // A player at the centre of their own section, in a world 16 chunks either way (the
+        // render distance is not this: it still covers all 33 x 33 columns).
+        let partition = |shader_chunks: u32| {
+            let blocks = crate::graphics::shader_view_blocks(shader_chunks)
+                .unwrap_or(f32::INFINITY);
+            let (mut shader, mut plain) = (0u32, 0u32);
+            for dz in -16i32..=16 {
+                for dx in -16i32..=16 {
+                    let squared = 256.0 * f64::from(dx * dx + dz * dz);
+                    if beyond_shader_distance(squared.to_bits(), blocks) {
+                        plain += 1;
+                    } else {
+                        shader += 1;
+                    }
+                }
+            }
+            (shader, plain)
+        };
+
+        assert_eq!(partition(1), (5, 1084), "1 chunk: the player's column and its 4 neighbours");
+        assert_eq!(partition(8), (197, 892), "8 chunks");
+        assert_eq!(partition(16), (797, 292), "16 chunks: the corners of the square fall out");
+        assert_eq!(partition(0), (1089, 0), "Auto: every column takes the pack's program");
+        for shader_chunks in [0, 1, 8, 16] {
+            let (shader, plain) = partition(shader_chunks);
+            assert_eq!(shader + plain, 1089, "no column of the world is dropped at {shader_chunks}");
+        }
+    }
+
     /// The shadow distance caps only the shadow pass, in blocks (16 to a chunk), and Auto
     /// (0) leaves the pack's own. It is not the view distance that chooses a pipeline.
     #[test]
