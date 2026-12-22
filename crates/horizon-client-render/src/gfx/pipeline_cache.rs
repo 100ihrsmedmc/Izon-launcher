@@ -201,8 +201,14 @@ mod tests {
         let dir = scratch("roundtrip");
         let path = file(&dir);
         write_atomic(&path, b"compiled pipelines").unwrap();
-        assert_eq!(read_capped(&path).as_deref(), Some(&b"compiled pipelines"[..]));
-        assert!(!path.with_extension("tmp").exists(), "the temporary is renamed, not left");
+        assert_eq!(
+            read_capped(&path).as_deref(),
+            Some(&b"compiled pipelines"[..])
+        );
+        assert!(
+            !path.with_extension("tmp").exists(),
+            "the temporary is renamed, not left"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
