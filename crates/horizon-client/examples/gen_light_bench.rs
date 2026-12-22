@@ -18,6 +18,11 @@
 //! `--period-ms` is how long the coordinator sleeps between updates (the
 //! server thread runs one per 50 ms tick and pumps between ticks).
 //!
+//! `--mesh` turns the streamer's meshing on, which is off by default so the numbers
+//! stay comparable to earlier runs: it adds the stage that makes exploring stall, its
+//! jobs appear in the worker breakdown as `mesh`, and the time the queue needs to
+//! drain after the last column is lit is reported as `mesh drain`.
+//!
 //! `--simulate PROTO,DECORATE,FINISH` (milliseconds) swaps the generator for
 //! one whose jobs sleep that long and make empty columns: what is left is the
 //! pipeline itself (the coordinator, the in-flight limits, decoration order,
@@ -106,6 +111,9 @@ struct Run {
     jobs: Vec<(&'static str, u64, u64)>,
     checksum: u64,
     half: f64,
+    /// Seconds spent after the last column was lit waiting for the mesh queue to
+    /// drain; zero without `--mesh`.
+    mesh_drain: f64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -116,9 +124,10 @@ fn run<G: ChunkGenerator>(
     radius: i32,
     threads: usize,
     period: Duration,
+    mesh: bool,
 ) -> Result<Run, Error> {
     let mut streaming = Streaming::new(Arc::new(generator), context.clone(), threads);
-    streaming.mesh = false;
+    streaming.mesh = mesh;
     streaming.center = center;
     streaming.radius = radius;
     let mut world = World::new(BlockStateId(0), 0);
@@ -175,6 +184,23 @@ fn run<G: ChunkGenerator>(
         streaming.wait(period);
     }
     let wall = started.elapsed().as_secs_f64();
+    // Meshing runs past the last lit column (the sections of every column the
+    // streamer finishes, and their neighbours' faces), so the wall time above does
+    // not cover it. Pump until the queues are empty, bounded so a chunk that keeps
+    // dirtying its neighbours cannot hold the run open, and let its jobs land in the
+    // worker stats taken below.
+    let mut mesh_drain = 0.0;
+    if mesh {
+        let draining = Instant::now();
+        while draining.elapsed() < Duration::from_secs(5) {
+            if streaming.stages().iter().all(|&(_, left)| left == 0) {
+                break;
+            }
+            let _ = streaming.update(&mut world);
+            streaming.wait(period);
+        }
+        mesh_drain = draining.elapsed().as_secs_f64();
+    }
     let cpu = (process_cpu() - cpu0).as_secs_f64();
     let jobs = job_stats::take();
     job_stats::enable(false);
@@ -202,6 +228,7 @@ fn run<G: ChunkGenerator>(
         jobs,
         checksum: hash.finish(),
         half: half.unwrap_or(wall),
+        mesh_drain,
     })
 }
 
@@ -213,6 +240,9 @@ fn main() -> Result<(), Error> {
     let repeat: usize = flag(&args, "--repeat", 1);
     let period = Duration::from_millis(flag(&args, "--period-ms", 2));
     let json = args.iter().any(|a| a == "--json");
+    // Meshing is off by default so a run stays comparable to the numbers this tool
+    // has printed before; `--mesh` adds the stage that stalls an exploration.
+    let mesh = args.iter().any(|a| a == "--mesh");
     let simulate: Option<Vec<f64>> = args
         .iter()
         .position(|a| a == "--simulate")
@@ -296,9 +326,9 @@ fn main() -> Result<(), Error> {
                     decorate: ms(1),
                     finish: ms(2),
                 };
-                run(generator, &context, center, radius, n, period)
+                run(generator, &context, center, radius, n, period, mesh)
             }
-            None => run(terrain()?, &context, center, radius, n, period),
+            None => run(terrain()?, &context, center, radius, n, period, mesh),
         }
     };
     // Warm the shared generator data and the code away from the measured area.
@@ -311,7 +341,8 @@ fn main() -> Result<(), Error> {
     let busy: f64 = r.jobs.iter().map(|j| j.1 as f64).sum::<f64>() / 1e9;
     println!(
         "workers {n:2}: {:.2} s ({:.2} s to half), {} columns ({} lit), {:.1} columns/s, {:.1} lit/s, \
-         {:.1} ms CPU/column, coordinator {:.2} s CPU in {} updates, workers busy {:.0}%, checksum {:016x}",
+         {:.1} ms CPU/column, coordinator {:.2} s CPU in {} updates, workers busy {:.0}%, checksum {:016x}, \
+         mesh drain {:.2} s",
         r.wall,
         r.half,
         r.columns,
@@ -323,6 +354,7 @@ fn main() -> Result<(), Error> {
         r.updates,
         busy * 100.0 / (r.wall * n as f64),
         r.checksum,
+        r.mesh_drain,
     );
     let line: Vec<String> = r
         .jobs
@@ -343,7 +375,7 @@ fn main() -> Result<(), Error> {
             serde_json::json!({
                 "workers": n, "wall_s": r.wall, "half_s": r.half, "columns": r.columns,
                 "lit": r.lit, "cpu_s": r.cpu, "coordinator_s": r.coordinator,
-                "updates": r.updates, "checksum": format!("{:016x}", r.checksum),
+                "updates": r.updates, "checksum": format!("{:016x}", r.checksum), "mesh_drain_s": r.mesh_drain,
                 "jobs": r.jobs.iter().map(|(k, ns, c)| serde_json::json!({"kind": k, "s": *ns as f64 / 1e9, "count": c})).collect::<Vec<_>>(),
             })
         );
