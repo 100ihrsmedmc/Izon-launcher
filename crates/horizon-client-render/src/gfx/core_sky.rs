@@ -142,7 +142,7 @@ impl Part {
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let internal = pollster::block_on(internal.pop());
         if let Some(e) = internal.or(pollster::block_on(validation.pop())) {

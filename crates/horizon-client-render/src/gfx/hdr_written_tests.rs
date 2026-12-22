@@ -278,7 +278,7 @@ impl<'a> Draw<'a> {
                         targets: &targets,
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: crate::gfx::pipeline_cache::current(),
                 });
             let outputs = match stage {
                 0 => vec![&bounds],
@@ -589,7 +589,7 @@ impl<'a> Draw<'a> {
                         })],
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: crate::gfx::pipeline_cache::current(),
                 })
         };
         let color = pipeline(entry, false);
@@ -797,7 +797,7 @@ fn float_stars_keep_the_original_rgb_with_brightness_as_coverage() {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             });
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,

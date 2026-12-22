@@ -302,7 +302,7 @@ impl Post {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let taa_resources = {
@@ -363,7 +363,7 @@ impl Post {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             });
             let internal = pollster::block_on(internal.pop());
             match internal.or(pollster::block_on(validation.pop())) {
@@ -1221,7 +1221,7 @@ fn motion_resources(device: &wgpu::Device) -> Option<MotionResources> {
             })],
         }),
         multiview_mask: None,
-        cache: None,
+        cache: crate::gfx::pipeline_cache::current(),
     });
     let uniform = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Horizon motion"),
@@ -1271,7 +1271,7 @@ fn sharpen_pipeline(
             })],
         }),
         multiview_mask: None,
-        cache: None,
+        cache: crate::gfx::pipeline_cache::current(),
     })
 }
 

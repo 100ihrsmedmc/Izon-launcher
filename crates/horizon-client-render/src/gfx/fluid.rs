@@ -64,6 +64,6 @@ pub(super) fn pipeline(
             })],
         }),
         multiview_mask: None,
-        cache: None,
+        cache: crate::gfx::pipeline_cache::current(),
     })
 }

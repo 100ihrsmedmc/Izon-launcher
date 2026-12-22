@@ -150,7 +150,7 @@ fn terrain_source_ownership_gpu() {
         module: &shader,
         entry_point: Some("main"),
         compilation_options: Default::default(),
-        cache: None,
+        cache: crate::gfx::pipeline_cache::current(),
     });
     let storage = |bytes: &[u8]| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -288,7 +288,7 @@ fn terrain_source_ownership_gpu() {
         depth_stencil: None,
         multisample: Default::default(),
         multiview_mask: None,
-        cache: None,
+        cache: crate::gfx::pipeline_cache::current(),
     });
     let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,

@@ -292,7 +292,7 @@ impl CustomSky {
                         })],
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: crate::gfx::pipeline_cache::current(),
                 })
             })
             .collect();
@@ -753,7 +753,7 @@ mod tests {
                         })],
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: crate::gfx::pipeline_cache::current(),
                 })
             };
             let pipeline = pipeline_for(

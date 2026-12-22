@@ -366,6 +366,9 @@ mod pass_timing_api;
 use pass_timing_api::{after_culling_pass, pixel_count, world_pass_after_culling};
 mod page_runs;
 pub mod panorama;
+/// The GPU pipeline cache kept across launches (`gfx/pipeline_cache.rs`); public so the
+/// launcher can report whether it exists and how big it is.
+pub mod pipeline_cache;
 mod readback;
 mod resident;
 mod reuse;
@@ -3026,7 +3029,7 @@ impl Renderer {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             };
             if hud == Some(true) {
                 hud_coverage::pipeline(
@@ -3269,7 +3272,7 @@ impl Renderer {
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let lines = pipeline(
             "Block outline",
@@ -4013,7 +4016,7 @@ impl Renderer {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         #[allow(clippy::too_many_arguments)]
@@ -4242,7 +4245,7 @@ impl Renderer {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             });
         // RenderPipelines.ENERGY_SWIRL: BlendFunction.ADDITIVE (one, one), no culling; no depth
         // writes either: vanilla sorts the quads far to near, so every face passes the test.
@@ -4359,7 +4362,7 @@ impl Renderer {
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         };
         let additive_pipeline = kept.create_render_pipeline(&additive_descriptor);
         // `RenderPipelines.DRAGON_RAYS` uses DepthStencilState.DEFAULT:
@@ -4458,7 +4461,7 @@ impl Renderer {
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         drop(entity_step);
         // WorldBorderRenderer: misc/forcefield.png as a MipmappedTexture
@@ -4631,7 +4634,7 @@ impl Renderer {
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let screen_shader = kept.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon screen effects"),
@@ -4703,7 +4706,7 @@ impl Renderer {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         });
         let screen_capacity = 64;
@@ -5047,6 +5050,11 @@ impl Renderer {
         let world_primitives =
             world_primitives::WorldPrimitives::new(&device, (frame_format, linear_light));
         let screenshot_saves = screenshot_save::Saves::new(&device);
+        // Every start-up pipeline exists by now, and none is created inside the literal below:
+        // write what the driver compiled to the game folder's cache for the next launch to
+        // load (gfx/pipeline_cache.rs). Pipelines a shader pack adds later are not saved; the
+        // next start-up still reads back everything this one compiled.
+        pipeline_cache::save();
         Ok(Self {
             display: None,
             reading: display,

@@ -354,7 +354,7 @@ impl Hdr {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let layout_bindings: &[u32] = if coverage { &[0, 3, 4, 5] } else { &[0, 1, 3] };
@@ -414,7 +414,7 @@ impl Hdr {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let clear_alpha = alpha_pass("Horizon HDR UI mask", None);
@@ -643,7 +643,7 @@ impl Hdr {
                     targets: &[Some(format.into())],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             });
             l.screenshot = Some((format, world_only, shoulder, pipeline));
         }
@@ -1159,7 +1159,7 @@ var<private> params: ReferenceParams;
             module: &shader,
             entry_point: Some("check"),
             compilation_options: Default::default(),
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let count = 256 * 128;
         let output = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1417,7 +1417,7 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
                 targets: &[Some(F::Rgba16Float.into())],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,

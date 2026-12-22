@@ -590,7 +590,7 @@ impl Displacement {
             module: &module,
             entry_point: Some("pick"),
             compilation_options: Default::default(),
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         Self {
             distance,

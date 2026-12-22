@@ -306,7 +306,7 @@ impl Oit {
                     targets,
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let terrain_pipeline = |label, fragment, stage| {
@@ -478,7 +478,7 @@ impl Oit {
                     targets: &stage_targets(stage),
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let cloud_pipelines = [

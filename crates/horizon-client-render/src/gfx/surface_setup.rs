@@ -150,6 +150,7 @@ pub(super) async fn open_adapter(
                 | wgpu::Features::VERTEX_WRITABLE_STORAGE
                 | wgpu::Features::CLEAR_TEXTURE
                 | wgpu::Features::TEXTURE_ATOMIC
+                | wgpu::Features::PIPELINE_CACHE
                 | wgpu::Features::FLOAT32_FILTERABLE));
     let driver = format!("{} {}", info.driver, info.driver_info);
     startup_step(format_args!(
@@ -199,6 +200,9 @@ pub(super) async fn open_adapter(
         log::warn!("Horizon renderer: the graphics device was lost ({reason:?}: {message})");
         lost.store(true, std::sync::atomic::Ordering::Relaxed);
     });
+    // Before any pipeline exists: the cache is what those pipelines are created with, and
+    // what the next launch reads back (gfx/pipeline_cache.rs).
+    super::pipeline_cache::open(&device, adapter, &crate::logging::game_home());
     let configured = match (surface, caps) {
         (Some(surface), Some(caps)) => Some(
             set_up_surface(

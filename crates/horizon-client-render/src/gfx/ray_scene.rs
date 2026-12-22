@@ -309,7 +309,7 @@ impl Unpacker {
             module: &module,
             entry_point: Some("cs_rt_unpack"),
             compilation_options: Default::default(),
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         Self {
             pipeline,

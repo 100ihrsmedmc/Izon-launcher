@@ -145,7 +145,7 @@ fn fullscreen_pipeline(
             })],
         }),
         multiview_mask: None,
-        cache: None,
+        cache: crate::gfx::pipeline_cache::current(),
     })
 }
 
@@ -1087,7 +1087,7 @@ impl NativePost {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             });
             if let Some(e) = pollster::block_on(scope.pop()) {
                 return Err(format!("{}: {e}", stage.file));
@@ -2320,7 +2320,7 @@ file = \"b.wgsl\"
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let mut read = |depth_of_world: f64| {
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -2461,7 +2461,7 @@ file = \"b.wgsl\"
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,

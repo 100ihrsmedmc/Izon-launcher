@@ -108,7 +108,7 @@ fn stage_input(
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -327,7 +327,7 @@ fn a_fading_section_mixes_toward_the_fog_in_gamma() {
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,

@@ -376,7 +376,7 @@ impl WorldWarps {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         // The per-section solid draws read the arena page with flat draws (`vs_section`), and
@@ -465,7 +465,7 @@ impl WorldWarps {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let pipelines = Pipelines {

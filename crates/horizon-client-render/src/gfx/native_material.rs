@@ -533,7 +533,7 @@ impl NativeMaterial {
                     },
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
@@ -869,7 +869,7 @@ mod tests {
                     targets: &[Some(format.into())],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             });
             let size = wgpu::Extent3d {
                 width: 16,

@@ -159,7 +159,7 @@ fn ftransform(
             })],
         }),
         multiview_mask: None,
-        cache: None,
+        cache: crate::gfx::pipeline_cache::current(),
     });
     let output = device.create_texture(&wgpu::TextureDescriptor {
         label: None,

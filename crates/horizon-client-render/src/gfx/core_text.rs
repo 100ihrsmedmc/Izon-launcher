@@ -268,7 +268,7 @@ impl CoreText {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         };
         let depth = |write, compare, bias| wgpu::DepthStencilState {

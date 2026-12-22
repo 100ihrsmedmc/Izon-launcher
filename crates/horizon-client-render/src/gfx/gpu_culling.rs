@@ -929,7 +929,7 @@ impl BoxTest {
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let compute_layouts = [Some(compute)];
         let compute_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -944,7 +944,7 @@ impl BoxTest {
                 module: &module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         });
         let internal = pollster::block_on(internal.pop());
@@ -1083,7 +1083,7 @@ impl GpuCulling {
                 module: &module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
-                cache: None,
+                cache: crate::gfx::pipeline_cache::current(),
             })
         });
         let internal = pollster::block_on(internal.pop());
@@ -3483,7 +3483,7 @@ struct Quad {
                 targets: &[Some(format.into())],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: crate::gfx::pipeline_cache::current(),
         });
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
