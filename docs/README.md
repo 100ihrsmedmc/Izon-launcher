@@ -31,6 +31,7 @@ To play, use [the launcher](../launcher/README.md); the project site is [playhor
 - [The pipeline cache](pipeline-cache.md): the compiled pipelines kept in `cache/pipelines.bin` between launches, the `MTLBinaryArchive` behind them, the key that rejects a blob from another GPU or system, and what is still to be measured on a device.
 - [Memory](memory.md): what holds the game's memory (`horizon-ctl memory`, the `alloc-census` heap census and its measured cost, resident memory in benchmark reports, heap profilers on probes).
 - [Frame generation](frame-generation.md): the FSR 3.1 path and MetalFX's `MTLFXFrameInterpolator`, what each needs, why neither presents on iOS yet, and the single-threaded design that would.
+- [Foveated rendering](foveated-rendering.md): what a rate map needs, that wgpu 30 has no API for one while the Metal bindings and the patched backend here do, and the fixed-foveation prototype that would answer whether it pays.
 - [HDR and render passes](hdr-passes.md): what a pass on the world's picture (upscaling, anti-aliasing, frame generation, post effects, captures) keeps so HDR works, and how to check it.
 - [Realms availability](realms-availability.md): vanilla's check that this client may use Realms, the five results, how a screen reads it (one `Pending`, kept), its caching, and how to test a consumer.
 - [Server against Pumpkin](performance/server-vs-pumpkin.md): Horizon's server and Pumpkin (Rust) under the same bots at 0, 20, 60 and 100 players: tick time, CPU, memory, chunks, join; where Horizon loses, and how to run it again.
