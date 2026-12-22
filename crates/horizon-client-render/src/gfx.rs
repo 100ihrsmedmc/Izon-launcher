@@ -231,11 +231,25 @@ fn plain_lod(v: &lod::Visible, shader_blocks: f32) -> bool {
     beyond_shader_distance(v.distance, shader_blocks)
 }
 
-/// Whether a section's squared distance puts it past the shader distance. The world's
-/// render distance is separate: past this line a section still draws, just through the
-/// plain pipelines instead of the pack's terrain program.
+/// Whether a squared distance puts something past the shader distance. The world's
+/// render distance is separate: past this line a chunk still draws, just through the plain
+/// pipelines instead of the pack's terrain program. `distance_sq` is `f64` bits, as
+/// [`resident::Visible`] and [`lod::Visible`] carry it.
 fn beyond_shader_distance(distance_sq: u64, shader_blocks: f32) -> bool {
     shader_blocks > 0.0 && f64::from_bits(distance_sq).sqrt() > f64::from(shader_blocks)
+}
+
+/// Whether a section's *column* lies past the shader distance.
+///
+/// The tier belongs to the chunk: the setting is "Shader Render Distance, N chunks", and
+/// `docs/graphics.md` says chunks inside it take the pack's program. Deciding it per
+/// 16-block section instead split a column that straddled the line, its lower sections on
+/// the pack's program and its upper ones on the plain pipeline, which is a lighting seam
+/// across that column. `origin` is the section's camera-relative corner, so its x and z are
+/// the column's; the vertical component is deliberately not read.
+fn column_beyond_shader_distance(origin: [f32; 3], shader_blocks: f32) -> bool {
+    let (x, z) = (f64::from(origin[0]) + 8.0, f64::from(origin[2]) + 8.0);
+    beyond_shader_distance((x * x + z * z).to_bits(), shader_blocks)
 }
 /// The vertices flat draws bind for a call's page key: a page of the section arena, or of
 /// the translucent arena up to its last range in use (`flat::TRANSLUCENT_KEYS`).
@@ -8849,7 +8863,7 @@ impl Renderer {
         let mut vanilla_visible: Vec<resident::Visible> = Vec::new();
         if shader_blocks > 0.0 {
             visible.retain(|v| {
-                if beyond_shader_distance(v.distance, shader_blocks) {
+                if column_beyond_shader_distance(v.origin, shader_blocks) {
                     vanilla_visible.push(*v);
                     false
                 } else {
@@ -13399,6 +13413,41 @@ mod tests {
         for shader_chunks in [0, 1, 8, 16] {
             let (shader, plain) = partition(shader_chunks);
             assert_eq!(shader + plain, 1089, "no column of the world is dropped at {shader_chunks}");
+        }
+    }
+
+    /// The tier is a property of the chunk, so every section of a column takes the same
+    /// program. The renderer used to decide it per section from the section's own centre,
+    /// which split a column on the line: with the world at 16 chunks and the shader
+    /// distance at 1, the player's own column took the pack's program near the player and
+    /// the plain pipeline for the sections above, a lighting seam straight across it.
+    #[test]
+    fn a_columns_sections_all_take_the_same_tier() {
+        use super::*;
+
+        let blocks = crate::graphics::shader_view_blocks(1).expect("1 chunk is not Auto");
+        // `origin` is a section's camera-relative corner, so a column's sections share x and
+        // z and differ only in y. A player at the centre of their own column puts that
+        // column's corner at -8 and its four neighbours' at +/-8, which is the 5 columns the
+        // partition test above counts; every section of those, at any height, is inside.
+        for (dx, dz) in [(-8.0f32, -8.0f32), (8.0, -8.0), (-24.0, -8.0), (-8.0, 8.0), (-8.0, -24.0)] {
+            for y in [-64.0f32, -8.0, 0.0, 24.0, 232.0] {
+                assert!(
+                    !column_beyond_shader_distance([dx, y, dz], blocks),
+                    "column corner ({dx}, {dz}) at y {y} is inside 1 chunk and takes the pack's program",
+                );
+            }
+        }
+        // The diagonal neighbour's centre is 22.6 blocks away, past the line at every height.
+        for y in [-64.0f32, 0.0, 232.0] {
+            assert!(
+                column_beyond_shader_distance([8.0, y, 8.0], blocks),
+                "the diagonal neighbour at y {y} is past 1 chunk",
+            );
+        }
+        // Auto leaves every section on the pack's program, as the partition test says.
+        for origin in [[0.0f32, 0.0, 0.0], [4096.0, 0.0, -4096.0]] {
+            assert!(!column_beyond_shader_distance(origin, 0.0), "Auto is never past");
         }
     }
 
