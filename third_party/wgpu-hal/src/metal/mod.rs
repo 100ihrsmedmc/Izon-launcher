@@ -47,9 +47,9 @@ use objc2::{
 use objc2_foundation::ns_string;
 use objc2_metal::{
     MTLAccelerationStructure, MTLAccelerationStructureCommandEncoder, MTLArgumentBuffersTier,
-    MTLBlitCommandEncoder, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue,
-    MTLComputeCommandEncoder, MTLComputePipelineState, MTLCounterSampleBuffer, MTLCullMode,
-    MTLDepthClipMode, MTLDepthStencilState, MTLDevice, MTLDrawable, MTLIndexType,
+    MTLBinaryArchive, MTLBlitCommandEncoder, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus,
+    MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState, MTLCounterSampleBuffer,
+    MTLCullMode, MTLDepthClipMode, MTLDepthStencilState, MTLDevice, MTLDrawable, MTLIndexType,
     MTLLanguageVersion, MTLLibrary, MTLPrimitiveType, MTLReadWriteTextureTier,
     MTLRenderCommandEncoder, MTLRenderPipelineState, MTLRenderStages, MTLResource,
     MTLResourceUsage, MTLSamplerState, MTLSharedEvent, MTLSize, MTLTexture, MTLTextureType,
@@ -1384,10 +1384,94 @@ impl crate::DynCommandBuffer for CommandBuffer {}
 unsafe impl Send for CommandBuffer {}
 unsafe impl Sync for CommandBuffer {}
 
+/// A pipeline cache backed by an [`MTLBinaryArchive`].
+///
+/// The archive holds the compiled code of the pipelines created with it, so a pipeline
+/// compiled in one run is loaded from the archive instead of compiled by the driver in the
+/// next. [`crate::Device::pipeline_cache_get_data`] serializes it to the bytes wgpu-core
+/// persists; [`crate::Device::create_pipeline_cache`] seeds a new archive from those bytes.
+///
+/// Metal's own per-app pipeline cache already accelerates a second launch of the same build;
+/// an archive is what makes a pipeline the driver has never compiled for this app cheap. See
+/// the note on runtime population in `docs/metal-pipeline-cache.md`.
 #[derive(Debug)]
-pub struct PipelineCache;
+pub struct PipelineCache {
+    archive: Retained<ProtocolObject<dyn MTLBinaryArchive>>,
+    /// Serializes mutation of `archive`. wgpu allows pipelines to be created from several
+    /// threads against one cache, but Apple documents neither `add*PipelineFunctions` nor
+    /// `serializeToURL` as thread-safe (Vulkan's `VkPipelineCache` is). Loading from the
+    /// archive takes the read lock, so cached compiles still run in parallel; growing it and
+    /// serializing it take the write lock, so neither races a load or another grow.
+    archive_lock: RwLock<()>,
+}
+
+// SAFETY: `MTLBinaryArchive` is an Objective-C object usable across threads; the one
+// non-thread-safe part, its mutators, is serialized through `archive_lock`.
+unsafe impl Send for PipelineCache {}
+unsafe impl Sync for PipelineCache {}
+
+impl PipelineCache {
+    pub(super) fn new(archive: Retained<ProtocolObject<dyn MTLBinaryArchive>>) -> Self {
+        Self {
+            archive,
+            archive_lock: RwLock::new(()),
+        }
+    }
+
+    /// The archive to hand a pipeline descriptor, and the read guard that keeps a grow from
+    /// changing it while the driver reads it.
+    pub(super) fn load_guard(
+        &self,
+    ) -> (
+        Retained<ProtocolObject<dyn MTLBinaryArchive>>,
+        parking_lot::RwLockReadGuard<'_, ()>,
+    ) {
+        (self.archive.clone(), self.archive_lock.read())
+    }
+
+    pub(super) fn archive(&self) -> &ProtocolObject<dyn MTLBinaryArchive> {
+        &self.archive
+    }
+
+    pub(super) fn write_guard(&self) -> parking_lot::RwLockWriteGuard<'_, ()> {
+        self.archive_lock.write()
+    }
+}
 
 impl crate::DynPipelineCache for PipelineCache {}
+
+/// A uniquely-named file in the temp dir, removed on drop.
+///
+/// `MTLBinaryArchive` only loads from and serializes to a file URL; it has no in-memory API.
+/// wgpu's cache HAL is byte-oriented (`PipelineCacheDescriptor::data` in,
+/// `pipeline_cache_get_data` out), so seed bytes are written here to be loaded and
+/// serialization targets here to be read back.
+pub(super) struct PipelineCacheScratch {
+    path: std::path::PathBuf,
+}
+
+impl PipelineCacheScratch {
+    pub(super) fn new() -> Self {
+        use core::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "wgpu-metal-pipeline-cache-{}-{unique}.bin",
+            std::process::id(),
+        ));
+        Self { path }
+    }
+
+    pub(super) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for PipelineCacheScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
 
 #[derive(Debug)]
 pub struct AccelerationStructure {

@@ -1,5 +1,5 @@
 [workspace]
-exclude = ["launcher", "crates/horizon-telemetry-server", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys"]
+exclude = ["launcher", "crates/horizon-telemetry-server", "crates/horizon-mod-registry", "third_party/wgpu-core", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys"]
 members = [
     "crates/horizon-addresses",
     "crates/horizon-core",
@@ -83,6 +83,12 @@ large_enum_variant = "allow"
 # Drop this and the folder once a wgpu release has these fixes.
 [patch.crates-io]
 wgpu-hal = { path = "third_party/wgpu-hal" }
+# wgpu-core 30.0.1 with a Metal arm in `pipeline_cache::adapter_key`, so a Metal pipeline
+# cache can be validated and persisted instead of being refused as unsupported. The Metal
+# backend itself (the `MTLBinaryArchive` cache) is the wgpu-hal patch above; without both, a
+# cache is created but never seeded or saved (gfx-rs/wgpu#9623). Drop both and their folders
+# once a wgpu release carries a Metal pipeline cache.
+wgpu-core = { path = "third_party/wgpu-core" }
 # naga 30.0.1, with the fixes to its GLSL frontend that shader packs need (THIRD_PARTY_NOTICES.md).
 naga = { path = "third_party/naga" }
 # libmimalloc-sys 0.1.49 whose mimalloc v3 counts bits without POPCNT when MSVC builds it: the

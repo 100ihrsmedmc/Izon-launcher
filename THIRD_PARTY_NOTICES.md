@@ -49,7 +49,19 @@ developers, with upstream fixes applied
 [gfx-rs/wgpu#10714](https://github.com/gfx-rs/wgpu/pull/10714)). Its GL backend also reports
 the context's sampled textures and samplers per shader stage (usually 32 on desktop GL,
 where WebGL2's minimum 16 was reported before), so a pipeline layout the driver accepts is
-not refused. It is licensed under MIT or Apache-2.0; both licenses are in that folder
+not refused. Its Metal backend implements the pipeline cache over `MTLBinaryArchive`
+([gfx-rs/wgpu#9623](https://github.com/gfx-rs/wgpu/pull/9623)), which upstream 30.0.1 left as
+a stub returning an error, so compiled Metal pipelines survive a restart. It is licensed
+under MIT or Apache-2.0; both licenses are in that folder
+(`LICENSE.MIT`, `LICENSE.APACHE`).
+
+## wgpu-core
+
+`third_party/wgpu-core` is [wgpu-core](https://github.com/gfx-rs/wgpu) 30.0.1 by the gfx-rs
+developers, with one change: `pipeline_cache::adapter_key` has a Metal arm
+([gfx-rs/wgpu#11241](https://github.com/gfx-rs/wgpu/pull/11241)), so a Metal pipeline cache
+can be validated and persisted instead of being refused as an unsupported backend. It is
+licensed under MIT or Apache-2.0; both licenses are in that folder
 (`LICENSE.MIT`, `LICENSE.APACHE`).
 
 ## naga

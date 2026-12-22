@@ -1,4 +1,6 @@
-use alloc::{borrow::ToOwned as _, string::String, sync::Arc, vec::Vec};
+use alloc::{
+    borrow::ToOwned as _, string::String, string::ToString as _, sync::Arc, vec::Vec,
+};
 use core::{mem::align_of, ptr::NonNull};
 
 use bytemuck::TransparentWrapper;
@@ -7,12 +9,12 @@ use objc2::{
     rc::{autoreleasepool, Retained},
     runtime::ProtocolObject,
 };
-use objc2_foundation::{ns_string, NSError, NSRange, NSString, NSUInteger};
+use objc2_foundation::{ns_string, NSArray, NSError, NSRange, NSString, NSUInteger, NSURL};
 use objc2_metal::{
-    MTLAccelerationStructure, MTLAccelerationStructureInstanceOptions, MTLBuffer,
-    MTLCaptureManager, MTLCaptureScope, MTLCompileOptions, MTLComputePipelineDescriptor,
-    MTLComputePipelineState, MTLCounterSampleBufferDescriptor, MTLCounterSet, MTLDepthClipMode,
-    MTLDepthStencilDescriptor, MTLDevice, MTLFunction,
+    MTLAccelerationStructure, MTLAccelerationStructureInstanceOptions, MTLBinaryArchive,
+    MTLBinaryArchiveDescriptor, MTLBuffer, MTLCaptureManager, MTLCaptureScope, MTLCompileOptions,
+    MTLComputePipelineDescriptor, MTLComputePipelineState, MTLCounterSampleBufferDescriptor,
+    MTLCounterSet, MTLDepthClipMode, MTLDepthStencilDescriptor, MTLDevice, MTLFunction,
     MTLIndirectAccelerationStructureInstanceDescriptor, MTLLanguageVersion, MTLLibrary,
     MTLMeshRenderPipelineDescriptor, MTLMutability, MTLPackedFloat3, MTLPackedFloat4x3,
     MTLPipelineBufferDescriptorArray, MTLPipelineOption, MTLPixelFormat, MTLPrimitiveTopologyClass,
@@ -1817,10 +1819,37 @@ impl crate::Device for super::Device {
 
             // Create the pipeline from descriptor
             let raw = match descriptor {
-                MetalGenericRenderPipelineDescriptor::Standard(d) => self
-                    .shared
-                    .device
-                    .newRenderPipelineStateWithDescriptor_error(&d),
+                MetalGenericRenderPipelineDescriptor::Standard(d) => {
+                    // Hand the cache's archive to the driver so a pipeline compiled in an
+                    // earlier run is loaded from it instead of compiled again. A miss just
+                    // compiles. The read lock is held across creation so a concurrent grow
+                    // or serialize cannot change the archive while the driver reads it.
+                    let loaded = desc.cache.map(|cache| cache.load_guard());
+                    if let Some((archive, _read)) = &loaded {
+                        let archives = NSArray::from_slice(&[&**archive]);
+                        d.setBinaryArchives(Some(&archives));
+                    }
+                    let raw = self
+                        .shared
+                        .device
+                        .newRenderPipelineStateWithDescriptor_error(&d);
+                    drop(loaded);
+                    // Keep the compiled pipeline in the archive, so
+                    // `pipeline_cache_get_data` serializes it for the next run. Best effort:
+                    // a pipeline the archive refuses is still created and drawn.
+                    if let Some(cache) = desc.cache {
+                        let _write = cache.write_guard();
+                        if let Err(e) = cache
+                            .archive()
+                            .addRenderPipelineFunctionsWithDescriptor_error(&d)
+                        {
+                            log::debug!(
+                                "metal: could not add a render pipeline to the binary archive: {e:?}"
+                            );
+                        }
+                    }
+                    raw
+                }
                 MetalGenericRenderPipelineDescriptor::Mesh(d) => self
                     .shared
                     .device
@@ -1927,6 +1956,14 @@ impl crate::Device for super::Device {
                 descriptor.setLabel(Some(&NSString::from_str(name)));
             }
 
+            // Load from the cache's archive when it holds this pipeline; see
+            // `create_render_pipeline` for why the read lock spans creation.
+            let loaded = desc.cache.map(|cache| cache.load_guard());
+            if let Some((archive, _read)) = &loaded {
+                let archives = NSArray::from_slice(&[&**archive]);
+                descriptor.setBinaryArchives(Some(&archives));
+            }
+
             let raw = self
                 .shared
                 .device
@@ -1935,6 +1972,7 @@ impl crate::Device for super::Device {
                     MTLPipelineOption::empty(),
                     None,
                 );
+            drop(loaded);
 
             let raw: Retained<ProtocolObject<dyn MTLComputePipelineState>> =
                 raw.map_err(|e: Retained<NSError>| {
@@ -1943,6 +1981,19 @@ impl crate::Device for super::Device {
                         format!("new_compute_pipeline_state: {e:?}"),
                     )
                 })?;
+
+            // Keep the compiled pipeline in the archive for the next run; best effort.
+            if let Some(cache) = desc.cache {
+                let _write = cache.write_guard();
+                if let Err(e) = cache
+                    .archive()
+                    .addComputePipelineFunctionsWithDescriptor_error(&descriptor)
+                {
+                    log::debug!(
+                        "metal: could not add a compute pipeline to the binary archive: {e:?}"
+                    );
+                }
+            }
 
             self.counters.compute_pipelines.add(1);
 
@@ -1979,11 +2030,83 @@ impl crate::Device for super::Device {
 
     unsafe fn create_pipeline_cache(
         &self,
-        _desc: &crate::PipelineCacheDescriptor<'_>,
+        desc: &crate::PipelineCacheDescriptor<'_>,
     ) -> Result<super::PipelineCache, crate::PipelineCacheError> {
-        Ok(super::PipelineCache)
+        autoreleasepool(|_| {
+            // `MTLBinaryArchive` only seeds from a file URL, so previously serialized bytes
+            // go through a scratch file first. A stale or corrupt archive (another GPU, OS or
+            // Metal version) makes creation fail; that is not an error the caller should see —
+            // an empty archive compiles every pipeline and the run is merely a cold one.
+            let seeded = desc.data.and_then(|data| {
+                let scratch = super::PipelineCacheScratch::new();
+                std::fs::write(scratch.path(), data).ok()?;
+                let url = NSURL::from_file_path(scratch.path())?;
+                let archive_desc = MTLBinaryArchiveDescriptor::new();
+                archive_desc.setUrl(Some(&url));
+                self.shared
+                    .device
+                    .newBinaryArchiveWithDescriptor_error(&archive_desc)
+                    .ok()
+            });
+            let archive = match seeded {
+                Some(archive) => archive,
+                None => {
+                    if desc.data.is_some() {
+                        log::warn!(
+                            "metal: the pipeline cache data was rejected by MTLBinaryArchive; starting a cold cache"
+                        );
+                    }
+                    let archive_desc = MTLBinaryArchiveDescriptor::new();
+                    self.shared
+                        .device
+                        .newBinaryArchiveWithDescriptor_error(&archive_desc)
+                        .map_err(|_| {
+                            crate::PipelineCacheError::Device(crate::DeviceError::Unexpected)
+                        })?
+                }
+            };
+            Ok(super::PipelineCache::new(archive))
+        })
     }
-    unsafe fn destroy_pipeline_cache(&self, _: super::PipelineCache) {}
+
+    fn pipeline_cache_validation_key(&self) -> Option<[u8; 16]> {
+        // wgpu-core compares this before it hands the bytes to `create_pipeline_cache`, so a
+        // blob from another GPU or another Horizon build never reaches the driver. The GPU's
+        // name ("Apple M4") is stable across reboots, unlike `registryID`, which can change
+        // (eGPU hot-plug) and would throw away a good cache every launch. The OS and Metal
+        // version are covered by `MTLBinaryArchive`'s own validation and the empty-archive
+        // fallback in `create_pipeline_cache`.
+        const SCHEMA: u64 = 0x7767_7075_6d70_6c63;
+        let name = self.shared.device.name().to_string();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in name.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        let mut key = [0u8; 16];
+        key[..8].copy_from_slice(&hash.to_le_bytes());
+        key[8..].copy_from_slice(&SCHEMA.to_le_bytes());
+        Some(key)
+    }
+
+    unsafe fn pipeline_cache_get_data(&self, cache: &super::PipelineCache) -> Option<Vec<u8>> {
+        // `MTLBinaryArchive` only serializes to a file URL. The write lock keeps a concurrent
+        // pipeline creation from growing the archive mid-serialize.
+        autoreleasepool(|_| {
+            let _write = cache.write_guard();
+            let scratch = super::PipelineCacheScratch::new();
+            let url = NSURL::from_file_path(scratch.path())?;
+            if let Err(e) = cache.archive().serializeToURL_error(&url) {
+                log::warn!("metal: could not serialize the pipeline cache: {e:?}");
+                return None;
+            }
+            std::fs::read(scratch.path()).ok()
+        })
+    }
+
+    unsafe fn destroy_pipeline_cache(&self, _cache: super::PipelineCache) {
+        // Dropping the `PipelineCache` releases the `MTLBinaryArchive`.
+    }
 
     unsafe fn create_query_set(
         &self,
