@@ -64,6 +64,17 @@ produced black frames, which is why `frame_generation_offered` returns false for
 `target_os = "ios"` and why the FSR path stops itself at the first sign of trouble
 (`FrameGen::paused`).
 
+Checked against winit 0.30.13 rather than assumed, because the details decide the design:
+
+- `pre_present_notify` is an empty function on iOS (`platform_impl/ios/window.rs`), so it is
+  not what stalls; the background thread's `get_current_texture` and `present` are.
+- `WindowEvent::RedrawRequested` is delivered from the UIView's `drawRect:`
+  (`platform_impl/ios/view.rs`), on the main thread, and `request_redraw` is `setNeedsDisplay`
+  on that view (`platform_impl/ios/window.rs`). So a redraw callback can present exactly one
+  drawable, and the callbacks arrive at the display's rate as long as something asks for them.
+- 120 Hz is already allowed: `ios/project.yml` sets `CADisableMinimumFrameDuration`, and
+  `DeviceProfile` carries `maxRefreshRate` from `UIScreen.main.maximumFramesPerSecond`.
+
 The same block is what MetalFX would inherit if it were dropped into `FrameGen::generate` in
 place of the WGSL interpolation: the thread, the channel, the sleep pacing, the second
 `get_current_texture`. So an integration that reuses that structure is exactly the integration
@@ -95,9 +106,10 @@ For a renderer at 60 frames a second on a 120 Hz screen, with `n` the frame just
 4. refresh `k+2`: blit `n` itself to the drawable and present. `n` becomes the new
    `prevColorTexture`.
 
-Each refresh gets a new picture, both presents happen in the render thread's own callback where
-presenting already works on iOS, and the layer's drawable count does not change: the held and
-generated frames are offscreen wgpu textures, not drawables. The generated frame is temporally
+Each refresh gets a new picture, and both presents happen inside a `drawRect:` callback on the
+main thread, which is where presenting already works on iOS; the second callback comes from the
+display refresh itself, not from a timer. The layer's drawable count does not change either: the
+held and generated frames are offscreen wgpu textures, not drawables. The generated frame is temporally
 between the two real ones, so it is ahead of repeating `n-1` and behind `n`; the cost is that
 `n` is shown one refresh later than it could be, 8.33 ms at 120 Hz, and one render interval on
 the interpolated path.
